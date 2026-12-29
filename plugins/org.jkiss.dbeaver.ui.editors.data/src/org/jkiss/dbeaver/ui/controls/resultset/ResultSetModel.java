@@ -42,6 +42,7 @@ import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 /**
  * Result set model
@@ -1333,14 +1334,24 @@ public class ResultSetModel implements DBDResultSetModel {
      * @return true if visible attributes were changed. Spreadsheet has to be refreshed
      */
     boolean setDataFilter(@NotNull DBDDataFilter dataFilter) {
+        return setDataFilter(dataFilter, constraint -> false);
+    }
+
+    boolean setDataFilter(
+        @NotNull DBDDataFilter dataFilter,
+        @NotNull Predicate<DBDAttributeConstraint> explicitVisibility
+    ) {
         for (DBDAttributeBinding attribute : attributes) {
-            if (navigatorHiddenPreviouslyVisibleAttributes.contains(new NavigatorAttributeKey(attribute))) {
+            NavigatorAttributeKey key = new NavigatorAttributeKey(attribute);
+            if (navigatorHiddenPreviouslyVisibleAttributes.contains(key)) {
                 DBDAttributeConstraint previousConstraint = this.dataFilter.getConstraint(attribute, true);
                 DBDAttributeConstraint newConstraint = dataFilter.getConstraint(attribute);
                 if (newConstraint == null) {
                     newConstraint = dataFilter.getConstraint(attribute, true);
                 }
-                if (previousConstraint != null && newConstraint != null) {
+                if (newConstraint != null && explicitVisibility.test(newConstraint)) {
+                    navigatorHiddenPreviouslyVisibleAttributes.remove(key);
+                } else if (previousConstraint != null && newConstraint != null) {
                     recordManualVisibilityChange(attribute, previousConstraint.isVisible(), newConstraint.isVisible());
                 }
             }
@@ -1375,14 +1386,14 @@ public class ResultSetModel implements DBDResultSetModel {
     }
 
     void updateDataFilter(@NotNull DBDDataFilter filter, boolean forceUpdate) {
-        updateDataFilter(filter, forceUpdate, null, false);
+        updateDataFilter(filter, forceUpdate, null, constraint -> false);
     }
 
     void updateDataFilter(
         @NotNull DBDDataFilter filter,
         boolean forceUpdate,
         @Nullable NavigatorVisibilityState historyVisibility,
-        boolean restoreSavedVisibility
+        @NotNull Predicate<DBDAttributeConstraint> explicitVisibility
     ) {
         Set<NavigatorAttributeKey> manualVisibilityChanges = forceUpdate ? new HashSet<>() : Collections.emptySet();
         this.visibleAttributes.clear();
@@ -1423,8 +1434,8 @@ public class ResultSetModel implements DBDResultSetModel {
             filterConstraint.setOrderDescending(constraint.isOrderDescending());
             if (forceUpdate && filterConstraint.getAttribute() instanceof DBDAttributeBinding binding) {
                 NavigatorAttributeKey key = new NavigatorAttributeKey(binding);
-                if (metadataChanged || restoreSavedVisibility) {
-                    // Explicit restored visibility is authoritative, even if its value has not changed.
+                if (metadataChanged || explicitVisibility.test(constraint)) {
+                    // Explicit visibility is authoritative, even if its value has not changed.
                     navigatorHiddenPreviouslyVisibleAttributes.remove(key);
                     manualVisibilityChanges.add(key);
                 } else if (recordManualVisibilityChange(binding, filterConstraint.isVisible(), constraint.isVisible())) {

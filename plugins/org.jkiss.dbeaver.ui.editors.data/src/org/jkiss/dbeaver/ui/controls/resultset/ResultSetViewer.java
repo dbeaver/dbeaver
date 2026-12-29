@@ -137,6 +137,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -841,19 +842,22 @@ public class ResultSetViewer extends Viewer
         return model.getDataFilter();
     }
 
-    public void setDataFilter(@NotNull final DBDDataFilter dataFilter, boolean refreshData)
-    {
-        //if (!model.getDataFilter().equals(dataFilter))
-        {
-            //model.setDataFilter(dataFilter);
-            if (refreshData) {
-                refreshWithFilter(dataFilter);
-            } else {
-                fireResultSetRefresh();
-                model.setDataFilter(dataFilter);
-                refreshPresentations(true, false, true);
-                updateFiltersText();
-            }
+    public void setDataFilter(@NotNull final DBDDataFilter dataFilter, boolean refreshData) {
+        setDataFilter(dataFilter, refreshData, constraint -> false);
+    }
+
+    void setDataFilter(
+        @NotNull DBDDataFilter dataFilter,
+        boolean refreshData,
+        @NotNull Predicate<DBDAttributeConstraint> explicitVisibility
+    ) {
+        if (refreshData) {
+            refreshWithFilter(dataFilter, explicitVisibility);
+        } else {
+            fireResultSetRefresh();
+            model.setDataFilter(dataFilter, explicitVisibility);
+            refreshPresentations(true, false, true);
+            updateFiltersText();
         }
     }
 
@@ -4266,7 +4270,7 @@ public class ResultSetViewer extends Viewer
         }
 
         runDataPump(state.dataContainer, state.filter, 0, segmentSize, state.rowNumber, true, false, false, null,
-            state.navigatorVisibility, false);
+            state.navigatorVisibility, constraint -> false);
     }
 
     @Override
@@ -4449,7 +4453,7 @@ public class ResultSetViewer extends Viewer
             dataReceiver.setNextSegmentRead(false);
             // Trick - in fact it is not a refresh but "execute" action
             runDataPump(dataContainer, dataFilter, 0, segmentSize, 0, true, false, false, finalizer,
-                null, dataFilter != null);
+                null, constraint -> true);
         } else {
             DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_execute_query_title, ResultSetMessages.error_viewer_detached);
         }
@@ -4502,6 +4506,13 @@ public class ResultSetViewer extends Viewer
     }
 
     public void refreshWithFilter(@Nullable DBDDataFilter filter) {
+        refreshWithFilter(filter, constraint -> false);
+    }
+
+    private void refreshWithFilter(
+        @Nullable DBDDataFilter filter,
+        @NotNull Predicate<DBDAttributeConstraint> explicitVisibility
+    ) {
         if (!checkForChanges()) {
             return;
         }
@@ -4523,7 +4534,9 @@ public class ResultSetViewer extends Viewer
                 true,
                 false,
                 true,
-                null);
+                null,
+                null,
+                explicitVisibility);
         }
     }
 
@@ -4792,7 +4805,7 @@ public class ResultSetViewer extends Viewer
         @Nullable final Runnable finalizer)
     {
         return runDataPump(dataContainer, dataFilter, offset, maxRows, focusRow, saveHistory, scroll, refresh,
-            finalizer, null, false);
+            finalizer, null, constraint -> false);
     }
 
     private boolean runDataPump(
@@ -4806,7 +4819,7 @@ public class ResultSetViewer extends Viewer
         final boolean refresh,
         @Nullable final Runnable finalizer,
         @Nullable final ResultSetModel.NavigatorVisibilityState historyVisibility,
-        final boolean restoreSavedVisibility)
+        @NotNull final Predicate<DBDAttributeConstraint> explicitVisibility)
     {
         if (!scroll) {
             fireResultSetRefresh();
@@ -4842,7 +4855,7 @@ public class ResultSetViewer extends Viewer
             scroll,
             finalizer,
             historyVisibility,
-            restoreSavedVisibility);
+            explicitVisibility);
         dataPumpJob.setOffset(offset);
         dataPumpJob.setMaxRows(maxRows);
         dataPumpJob.setRefresh(refresh);
@@ -5792,7 +5805,7 @@ public class ResultSetViewer extends Viewer
         private final Runnable finalizer;
         @Nullable
         private final ResultSetModel.NavigatorVisibilityState historyVisibility;
-        private final boolean restoreSavedVisibility;
+        private final Predicate<DBDAttributeConstraint> explicitVisibility;
 
         ResultSetDataPumpJob(
             @NotNull DBSDataContainer dataContainer,
@@ -5804,7 +5817,7 @@ public class ResultSetViewer extends Viewer
             boolean scroll,
             @Nullable Runnable finalizer,
             @Nullable ResultSetModel.NavigatorVisibilityState historyVisibility,
-            boolean restoreSavedVisibility)
+            @NotNull Predicate<DBDAttributeConstraint> explicitVisibility)
         {
             super(dataContainer, executionSource, executionContext, progressControl);
             this.focusRow = focusRow;
@@ -5812,7 +5825,7 @@ public class ResultSetViewer extends Viewer
             this.scroll = scroll;
             this.finalizer = finalizer;
             this.historyVisibility = historyVisibility;
-            this.restoreSavedVisibility = restoreSavedVisibility;
+            this.explicitVisibility = explicitVisibility;
             this.presentationState = savePresentationState();
         }
 
@@ -5956,7 +5969,7 @@ public class ResultSetViewer extends Viewer
                         DBDDataFilter previousFilter = new DBDDataFilter(model.getDataFilter());
                         model.updateDataFilter(dataFilter, true,
                             error == null ? historyVisibility : null,
-                            error == null && restoreSavedVisibility);
+                            error == null ? explicitVisibility : constraint -> false);
                         if (saveHistory && error == null && curState != null) {
                             // Save the baseline after the final visibility merge, before notifying the UI.
                             curState.navigatorVisibility = model.captureNavigatorVisibility();

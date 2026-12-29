@@ -80,6 +80,8 @@ class FilterSettingsDialog extends AbstractPopupPanel {
     private final Comparator<DBDAttributeBinding> activeSorter = POSITION_SORTER;
     private FilterSettingsTreeEditor treeEditor;
     private boolean showAllColumns;
+    // An explicit hide can leave an already excluded column's visibility unchanged.
+    private final Set<DBDAttributeConstraint> visibilityEdits = Collections.newSetFromMap(new IdentityHashMap<>());
 
     FilterSettingsDialog(@NotNull ResultSetViewer resultSetViewer) {
         super(resultSetViewer.getControl().getShell(), ResultSetMessages.controls_resultset_filter_title);
@@ -182,6 +184,7 @@ class FilterSettingsDialog extends AbstractPopupPanel {
                     final DBDAttributeBinding binding = (DBDAttributeBinding) element;
                     final DBDAttributeConstraint constraint = getBindingConstraint(binding);
                     constraint.setVisible((Boolean) value);
+                    visibilityEdits.add(constraint);
                 }
             });
 
@@ -316,6 +319,7 @@ class FilterSettingsDialog extends AbstractPopupPanel {
                     showAllColumns = true;
                     for (DBDAttributeConstraint constraint : constraints) {
                         constraint.setVisible(true);
+                        visibilityEdits.add(constraint);
                     }
                     refreshData();
                 });
@@ -323,6 +327,7 @@ class FilterSettingsDialog extends AbstractPopupPanel {
                 ToolItem showNoneButton = createToolItem(toolbar, ResultSetMessages.dialog_toolbar_show_none, null, () -> {
                     for (DBDAttributeConstraint constraint : constraints) {
                         constraint.setVisible(false);
+                        visibilityEdits.add(constraint);
                     }
                     refreshData();
                 });
@@ -330,6 +335,7 @@ class FilterSettingsDialog extends AbstractPopupPanel {
                 createToolItem(toolbar, ResultSetMessages.dialog_toolbar_reset, UIIcon.ARROW_RESET, () -> {
                     dataFilter.reset();
                     constraints = dataFilter.getConstraints();
+                    Collections.addAll(visibilityEdits, constraints);
                     refreshData();
                     //columnsViewer.refresh();
                     orderText.setText(""); //$NON-NLS-1$
@@ -494,7 +500,8 @@ class FilterSettingsDialog extends AbstractPopupPanel {
         super.okPressed();
         resultSetViewer.setDataFilter(
             dataFilter,
-            filtersChanged);
+            filtersChanged,
+            visibilityEdits::contains);
     }
 
     private void updateButtons() {
