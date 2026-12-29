@@ -56,9 +56,9 @@ public class DatabricksConnectionValidatorTest {
     }
 
     @Test
-    public void acceptsRegularConnection() throws DBCException {
+    public void acceptsRegularConnection() {
         Properties properties = new Properties();
         properties.setProperty("AuthMech", "3");
-        validator.validateConnectionProperties(URL + ";SSL=1", properties);
+        Assertions.assertDoesNotThrow(() -> validator.validateConnectionProperties(URL + ";SSL=1", properties));
     }
 }
