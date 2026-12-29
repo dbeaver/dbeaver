@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.2"?>
+
+<plugin>
+    <extension point="org.jkiss.dbeaver.workbenchHandler">
+        <workbenchWindowInitializer class="org.jkiss.dbeaver.ui.workmode.WorkModeInitializer" order="3"/>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.ui.propertyConfigurator">
+        <propertyConfigurator
+            class="org.eclipse.ui.IPerspectiveRegistry"
+            uiClass="org.jkiss.dbeaver.ui.workmode.WorkModePreferences"/>
+    </extension>
+
+    <extension point="org.eclipse.ui.perspectives">
+        <perspective
+            id="org.jkiss.dbeaver.core.perspective.ai"
+            class="org.jkiss.dbeaver.ui.workmode.AIFirstPerspective"
+            icon="platform:/plugin/org.jkiss.dbeaver.model.ai/icons/ai.svg"
+            name="%work.mode.ai"/>
+    </extension>
+
+    <extension point="org.eclipse.ui.perspectiveExtensions">
+        <perspectiveExtension targetID="org.jkiss.dbeaver.core.perspective.ai">
+            <hiddenToolBarItem id="org.eclipse.ui.edit.text.gotoNextEditPosition"/>
+            <hiddenToolBarItem id="org.eclipse.ui.edit.text.gotoLastEditPosition"/>
+            <editorOnboardingCommand id="org.jkiss.dbeaver.core.new.connection"/>
+            <editorOnboardingCommand id="org.jkiss.dbeaver.core.sql.editor.recent"/>
+            <editorOnboardingCommand id="org.eclipse.ui.edit.text.openLocalFile"/>
+            <editorOnboardingCommand id="org.eclipse.ui.window.showKeyAssist"/>
+            <editorOnboardingCommand id="org.eclipse.ui.window.quickAccess"/>
+        </perspectiveExtension>
+    </extension>
+</plugin>
