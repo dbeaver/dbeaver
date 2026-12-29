@@ -16,14 +16,10 @@
  */
 package org.jkiss.dbeaver.ext.postgresql.model;
 
-import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.redshift.PostgreServerRedshift;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
-import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
-import org.jkiss.dbeaver.model.exec.DBCSavepoint;
-import org.jkiss.dbeaver.model.exec.DBCTransactionListener;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -35,9 +31,6 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 
-import java.sql.SQLException;
-import java.sql.SQLFeatureNotSupportedException;
-import java.sql.Savepoint;
 import java.util.List;
 
 public class PostgreExecutionContextTest extends DBeaverUnitTest {
@@ -85,84 +78,13 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
             ArgumentMatchers.eq(monitor), ArgumentMatchers.eq(DBCExecutionPurpose.META), ArgumentMatchers.anyString());
     }
 
-    private void usePostgreConnection() {
+    @Test
+    public void supportsSavepointsForPostgreSqlButNotRedshift() {
         Mockito.when(dataSource.getServerType()).thenReturn(new PostgreServerPostgreSQL(dataSource));
-        Mockito.doReturn(session).when(context).getConnectionOrNull();
-    }
+        Assertions.assertTrue(context.supportsSavepoints());
 
-    @NotNull
-    private DBCSavepoint createSavepoint() throws DBCException {
-        usePostgreConnection();
-        var savepoint = context.createOperationSavepoint();
-        Assertions.assertNotNull(savepoint);
-        Assertions.assertSame(context, savepoint.getContext());
-        return savepoint;
-    }
-
-    @Test
-    public void skipsSavepointWhenJdbcAutoCommitIsEnabled() throws Exception {
-        usePostgreConnection();
-        Mockito.when(session.getAutoCommit()).thenReturn(true);
-
-        Assertions.assertNull(context.createOperationSavepoint());
-
-        Mockito.verify(session).getAutoCommit();
-        Mockito.verifyNoMoreInteractions(session);
-    }
-
-    @Test
-    public void protectsManualTransactionUsingJdbcSavepoint() throws SQLException, DBCException {
-        var point = Mockito.mock(Savepoint.class);
-        Mockito.when(session.setSavepoint()).thenReturn(point);
-        Mockito.when(point.getSavepointId()).thenReturn(42);
-        var listener = Mockito.mock(DBCTransactionListener.class);
-        context.addTransactionListener(listener);
-
-        var savepoint = createSavepoint();
-        Assertions.assertEquals(42, savepoint.getId());
-        context.rollback(session, savepoint);
-        context.releaseSavepoint(monitor, savepoint);
-
-        var order = Mockito.inOrder(session);
-        order.verify(session).setSavepoint();
-        order.verify(session).rollback(point);
-        order.verify(session).releaseSavepoint(point);
-        Mockito.verifyNoInteractions(listener);
-        Mockito.verify(session, Mockito.never()).prepareStatement(ArgumentMatchers.anyString());
-        Mockito.verify(session, Mockito.never()).rollback();
-        Mockito.verify(session, Mockito.never()).setAutoCommit(ArgumentMatchers.anyBoolean());
-    }
-
-    @Test
-    public void onlyUnsupportedJdbcReleaseIsIgnored() throws SQLException, DBCException {
-        var point = Mockito.mock(Savepoint.class);
-        Mockito.when(session.setSavepoint()).thenReturn(point);
-        var failure = new SQLException("Release failed");
-        Mockito.doThrow(new SQLFeatureNotSupportedException()).doThrow(failure).when(session).releaseSavepoint(point);
-
-        var first = createSavepoint();
-        Assertions.assertDoesNotThrow(() -> context.releaseSavepoint(monitor, first));
-        var second = createSavepoint();
-        var error = Assertions.assertThrows(DBCException.class, () -> context.releaseSavepoint(monitor, second));
-        Assertions.assertSame(failure, error.getCause());
-    }
-
-    @Test
-    public void failedJdbcSavepointCreationDoesNotRetryWithSql() throws SQLException {
-        var failure = new SQLException("Savepoint failed");
-        Mockito.when(session.setSavepoint()).thenThrow(failure);
-
-        Assertions.assertSame(failure, Assertions.assertThrows(DBCException.class, this::createSavepoint).getCause());
-        Mockito.verify(session, Mockito.never()).prepareStatement(ArgumentMatchers.anyString());
-        Mockito.verify(session, Mockito.never()).rollback();
-    }
-
-    @Test
-    public void skipsPostgreSqlSavepointOnRedshift() throws Exception {
         Mockito.when(dataSource.getServerType()).thenReturn(new PostgreServerRedshift(dataSource));
-        Mockito.doReturn(session).when(context).getConnectionOrNull();
-        Assertions.assertNull(context.createOperationSavepoint());
-        Mockito.verify(session, Mockito.never()).prepareStatement(ArgumentMatchers.anyString());
+        Assertions.assertFalse(context.supportsSavepoints());
     }
 
     @Test

@@ -28,7 +28,6 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
-import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCTransactionSavepoint;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.utils.CommonUtils;
@@ -58,11 +57,9 @@ public class PostgreExecutionContext extends JDBCExecutionContext implements DBC
         return (PostgreDataSource) super.getDataSource();
     }
 
-    @Nullable
     @Override
-    public DBCSavepoint createOperationSavepoint() throws DBCException {
-        return getDataSource().getServerType() instanceof PostgreServerPostgreSQL
-            ? JDBCTransactionSavepoint.forManualCommit(this) : null;
+    public boolean supportsSavepoints() {
+        return getDataSource().getServerType() instanceof PostgreServerPostgreSQL;
     }
 
     @Nullable

@@ -35,16 +35,10 @@ public interface DBCTransactionManager {
 
     void setAutoCommit(@NotNull DBRProgressMonitor monitor, boolean autoCommit) throws DBCException;
 
-    /** Creates an internal savepoint in manual commit mode, or returns null if unavailable. */
-    @Nullable
-    default DBCSavepoint createOperationSavepoint() throws DBCException {
-        return null;
-    }
-
     boolean supportsSavepoints();
 
-    @NotNull
-    DBCSavepoint setSavepoint(@NotNull DBRProgressMonitor monitor, @Nullable String name) throws DBCException;
+    DBCSavepoint setSavepoint(@NotNull DBRProgressMonitor monitor, String name)
+        throws DBCException;
 
     void releaseSavepoint(@NotNull DBRProgressMonitor monitor, @NotNull DBCSavepoint savepoint) throws DBCException;
 

@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.exec.DBCFeatureNotSupportedException;
 import org.jkiss.dbeaver.model.exec.DBCSavepoint;
 import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -41,6 +42,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.sql.SQLFeatureNotSupportedException;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -160,7 +162,8 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
         export();
 
-        Mockito.verify(manager).createOperationSavepoint();
+        Mockito.verify(manager).supportsSavepoints();
+        Mockito.verify(manager, Mockito.never()).setSavepoint(Mockito.any(), Mockito.any());
         Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
         Mockito.verify(manager, Mockito.never()).setAutoCommit(Mockito.any(), Mockito.anyBoolean());
         Mockito.verify(context, Mockito.never()).close();
@@ -208,6 +211,35 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     }
 
     @Test
+    void successfulManualExportRollsBackBeforeReleasingItsSavepoint() throws DBException {
+        useManualTransaction();
+
+        export();
+
+        var order = Mockito.inOrder(manager, results);
+        order.verify(manager).setSavepoint(monitor, null);
+        order.verify(results).readData(Mockito.any(), Mockito.any(), Mockito.same(consumer), Mockito.isNull(),
+            Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt());
+        order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
+        order.verify(manager).releaseSavepoint(monitor, point);
+        verifyNoFullRollback();
+    }
+
+    @Test
+    void unsupportedSavepointReleaseDoesNotFailExport() throws DBException {
+        useManualTransaction();
+        Mockito.doThrow(new DBCFeatureNotSupportedException(), new DBCException("Unsupported", new SQLFeatureNotSupportedException()))
+            .when(manager).releaseSavepoint(monitor, point);
+
+        export();
+        export();
+
+        Mockito.verify(manager, Mockito.times(2)).rollback(Mockito.any(), Mockito.same(point));
+        Mockito.verify(manager, Mockito.times(2)).releaseSavepoint(monitor, point);
+        verifyNoFullRollback();
+    }
+
+    @Test
     void failedSavepointReleaseDoesNotFallBackToFullRollback() throws DBException {
         useManualTransaction();
         var failure = new DBCException("Release failed");
@@ -249,7 +281,7 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     @Test
     void failedSavepointCreationNeverFallsBackToFullRollback() throws DBException {
         useManualTransaction();
-        Mockito.doThrow(new DBCException("Cannot create savepoint")).when(manager).createOperationSavepoint();
+        Mockito.doThrow(new DBCException("Cannot create savepoint")).when(manager).setSavepoint(monitor, null);
 
         Assertions.assertThrows(DBCException.class, this::export);
 
@@ -268,7 +300,7 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
         order.verify(manager).rollback(Mockito.any(), Mockito.isNull());
         order.verify(manager).setAutoCommit(monitor, true);
         order.verify(isolated).close();
-        Mockito.verify(manager, Mockito.never()).createOperationSavepoint();
+        Mockito.verify(manager, Mockito.never()).setSavepoint(Mockito.any(), Mockito.any());
     }
 
     @Test
@@ -307,7 +339,8 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     @Test
     void serializesRowCountSavepointsOnManualConnections() throws Exception {
         var second = otherSource(useTransaction());
-        Mockito.when(manager.createOperationSavepoint()).thenReturn(point);
+        Mockito.when(manager.supportsSavepoints()).thenReturn(true);
+        Mockito.when(manager.setSavepoint(Mockito.any(), Mockito.isNull())).thenReturn(point);
         Mockito.when(results.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
         Mockito.when(second.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
 
@@ -315,7 +348,7 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
         var order = Mockito.inOrder(manager);
         for (int i = 0; i < 2; i++) {
-            order.verify(manager).createOperationSavepoint();
+            order.verify(manager).setSavepoint(Mockito.any(), Mockito.isNull());
             order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
             order.verify(manager).releaseSavepoint(Mockito.any(), Mockito.same(point));
         }
@@ -337,7 +370,6 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
         Mockito.verify(second).countData(Mockito.any(), Mockito.any(), Mockito.isNull(), Mockito.anyLong());
         Mockito.verify(manager, Mockito.never()).setSavepoint(Mockito.any(), Mockito.any());
-        Mockito.verify(manager, Mockito.never()).createOperationSavepoint();
     }
 
     private void assertWaitsForRollback(@NotNull QueryResults second) throws Exception {
@@ -442,7 +474,8 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     private void useManualTransaction() throws DBCException {
         useTransaction();
         Mockito.when(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS)).thenReturn(true);
-        Mockito.when(manager.createOperationSavepoint()).thenReturn(point);
+        Mockito.when(manager.supportsSavepoints()).thenReturn(true);
+        Mockito.when(manager.setSavepoint(Mockito.any(), Mockito.isNull())).thenReturn(point);
     }
 
     @NotNull

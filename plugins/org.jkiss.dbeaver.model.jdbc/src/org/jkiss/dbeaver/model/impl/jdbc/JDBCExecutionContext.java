@@ -28,7 +28,6 @@ import org.jkiss.dbeaver.model.exec.*;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.AbstractExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCSavepointImpl;
-import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCTransactionSavepoint;
 import org.jkiss.dbeaver.model.impl.jdbc.internal.JDBCModelMessages;
 import org.jkiss.dbeaver.model.qm.QMUtils;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
@@ -444,23 +443,17 @@ public class JDBCExecutionContext extends AbstractExecutionContext<JDBCDataSourc
         return getDataSource().getInfo().supportsSavepoints();
     }
 
-    @NotNull
-    private static Savepoint unwrapSavepoint(@NotNull DBCSavepoint savepoint) throws SQLException {
-        return switch (savepoint) {
-            case JDBCSavepointImpl jdbc -> jdbc.getOriginal();
-            case Savepoint point -> point;
-            default -> throw new SQLFeatureNotSupportedException(JDBCModelMessages.model_jdbc_exception_bad_savepoint_object);
-        };
-    }
-
     @Override
-    public void releaseSavepoint(@NotNull DBRProgressMonitor monitor, @NotNull DBCSavepoint savepoint) throws DBCException {
+    public void releaseSavepoint(@NotNull DBRProgressMonitor monitor, @NotNull DBCSavepoint savepoint)
+        throws DBCException {
         try {
-            var point = unwrapSavepoint(savepoint);
-            if (point instanceof JDBCTransactionSavepoint internal) {
-                internal.release();
+            Connection dbCon = getConnection();
+            if (savepoint instanceof JDBCSavepointImpl) {
+                dbCon.releaseSavepoint(((JDBCSavepointImpl) savepoint).getOriginal());
+            } else if (savepoint instanceof Savepoint) {
+                dbCon.releaseSavepoint((Savepoint) savepoint);
             } else {
-                getConnection().releaseSavepoint(point);
+                throw new SQLFeatureNotSupportedException(JDBCModelMessages.model_jdbc_exception_bad_savepoint_object);
             }
         } catch (SQLException e) {
             throw new JDBCException(e, this);
@@ -483,28 +476,29 @@ public class JDBCExecutionContext extends AbstractExecutionContext<JDBCDataSourc
     }
 
     @Override
-    public void rollback(@NotNull DBCSession session, @Nullable DBCSavepoint savepoint) throws DBCException {
-        Savepoint point = null;
+    public void rollback(@NotNull DBCSession session, DBCSavepoint savepoint)
+        throws DBCException {
         try {
-            if (savepoint == null) {
-                getConnection().rollback();
-            } else {
-                point = unwrapSavepoint(savepoint);
-                if (point instanceof JDBCTransactionSavepoint internal) {
-                    // These savepoints never enter the user transaction log.
-                    internal.rollback();
-                    return;
+            Connection dbCon = getConnection();
+            if (savepoint != null) {
+                if (savepoint instanceof JDBCSavepointImpl) {
+                    dbCon.rollback(((JDBCSavepointImpl) savepoint).getOriginal());
+                } else if (savepoint instanceof Savepoint) {
+                    dbCon.rollback((Savepoint) savepoint);
+                } else {
+                    throw new SQLFeatureNotSupportedException(JDBCModelMessages.model_jdbc_exception_bad_savepoint_object);
                 }
-                getConnection().rollback(point);
+            } else {
+                dbCon.rollback();
             }
         } catch (SQLException e) {
-            if (!(point instanceof JDBCTransactionSavepoint) && JDBCUtils.isRollbackWarning(e)) {
+            if (JDBCUtils.isRollbackWarning(e)) {
                 log.debug("Rollback warning: " + e.getMessage());
             } else {
                 throw new JDBCException(e, this);
             }
         } finally {
-            if (!(point instanceof JDBCTransactionSavepoint) && session.isLoggingEnabled()) {
+            if (session.isLoggingEnabled()) {
                 QMUtils.getDefaultHandler().handleTransactionRollback(this, savepoint);
             }
         }

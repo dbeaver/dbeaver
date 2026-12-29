@@ -20,13 +20,16 @@ package org.jkiss.dbeaver.tools.transfer.database;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPCloseableObject;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.*;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBInterruptedException;
+import org.jkiss.utils.CommonUtils;
 
+import java.sql.SQLFeatureNotSupportedException;
 import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -37,6 +40,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * Limits export rollback to a transaction started by the exporter or a savepoint in the user's transaction.
  */
 final class ExportTransaction implements DBPCloseableObject {
+    private static final Log log = Log.getLog(ExportTransaction.class);
     private static final Map<DBCExecutionContext, ReentrantLock> READ_LOCKS = Collections.synchronizedMap(new WeakHashMap<>());
 
     private final DBCSession session;
@@ -90,7 +94,8 @@ final class ExportTransaction implements DBPCloseableObject {
         // SQL BEGIN can leave JDBC auto-commit on. Only an isolated connection belongs to the exporter.
         boolean autoCommit = manager.isAutoCommit();
         restoreAutoCommit = isolated && autoCommit;
-        savepoint = isolated || autoCommit ? null : manager.createOperationSavepoint();
+        savepoint = !isolated && !autoCommit && manager.supportsSavepoints()
+            ? manager.setSavepoint(session.getProgressMonitor(), null) : null;
         canRollback = isolated || savepoint != null;
         if (restoreAutoCommit) {
             manager.setAutoCommit(session.getProgressMonitor(), false);
@@ -111,11 +116,25 @@ final class ExportTransaction implements DBPCloseableObject {
     @Override
     public void close() throws DBException {
         if (savepoint != null) {
-            try (DBPCloseableObject release = () -> manager.releaseSavepoint(session.getProgressMonitor(), savepoint)) {
+            try (DBPCloseableObject release = () -> releaseSavepoint(savepoint)) {
                 rollback();
             }
         } else if (rollback() && restoreAutoCommit) {
             manager.setAutoCommit(session.getProgressMonitor(), true);
+        }
+    }
+
+    private void releaseSavepoint(@NotNull DBCSavepoint point) throws DBCException {
+        try {
+            manager.releaseSavepoint(session.getProgressMonitor(), point);
+        } catch (DBCException e) {
+            // Some drivers support rollback to a savepoint but cannot explicitly release it.
+            if (!(e instanceof DBCFeatureNotSupportedException)
+                && CommonUtils.getCauseOfType(e, SQLFeatureNotSupportedException.class) == null
+            ) {
+                throw e;
+            }
+            log.debug("Savepoint release is not supported", e);
         }
     }
 }

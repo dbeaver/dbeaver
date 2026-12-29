@@ -19,20 +19,16 @@ package org.jkiss.dbeaver.model.impl.jdbc.exec;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.exec.DBCException;
-import org.jkiss.dbeaver.model.exec.DBCSavepoint;
-import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Savepoint;
 
 /**
  * Protects a fallible JDBC operation inside an existing transaction.
  */
-public class JDBCTransactionSavepoint implements AutoCloseable, Savepoint {
+public class JDBCTransactionSavepoint implements AutoCloseable {
     private static final Log log = Log.getLog(JDBCTransactionSavepoint.class);
 
     private final Connection connection;
@@ -51,20 +47,6 @@ public class JDBCTransactionSavepoint implements AutoCloseable, Savepoint {
         }
     }
 
-    @Nullable
-    public static DBCSavepoint forManualCommit(@NotNull JDBCExecutionContext context) throws DBCException {
-        Connection connection = context.getConnectionOrNull();
-        if (connection == null) {
-            throw new DBCException("Disconnected");
-        }
-        try {
-            var point = new JDBCTransactionSavepoint(connection);
-            return point.savepoint == null ? null : new JDBCSavepointImpl(context, point);
-        } catch (SQLException e) {
-            throw new DBCException("Cannot create savepoint", e);
-        }
-    }
-
     public void rollback() throws SQLException {
         if (savepoint == null) {
             return;
@@ -80,33 +62,14 @@ public class JDBCTransactionSavepoint implements AutoCloseable, Savepoint {
         }
     }
 
-    public void release() throws SQLException {
+    @Override
+    public void close() {
         if (savepoint != null) {
             try {
                 connection.releaseSavepoint(savepoint);
-            } catch (SQLFeatureNotSupportedException e) {
-                log.debug("Driver does not support savepoint release", e);
+            } catch (SQLException e) {
+                log.error("Error releasing JDBC savepoint", e);
             }
         }
-    }
-
-    @Override
-    public void close() {
-        try {
-            release();
-        } catch (SQLException e) {
-            log.error("Error releasing JDBC savepoint", e);
-        }
-    }
-
-    @Override
-    public int getSavepointId() throws SQLException {
-        return savepoint == null ? 0 : savepoint.getSavepointId();
-    }
-
-    @Nullable
-    @Override
-    public String getSavepointName() {
-        return null;
     }
 }
