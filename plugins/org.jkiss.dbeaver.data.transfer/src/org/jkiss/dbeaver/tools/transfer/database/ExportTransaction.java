@@ -39,7 +39,7 @@ import java.util.concurrent.locks.ReentrantLock;
 /**
  * Limits export rollback to a transaction started by the exporter or a savepoint in the user's transaction.
  */
-final class ExportTransaction implements DBPCloseableObject {
+final class ExportTransaction implements DBPCloseableObject, DBCTransactionListener {
     private static final Log log = Log.getLog(ExportTransaction.class);
     private static final Map<DBCExecutionContext, ReentrantLock> READ_LOCKS = Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -49,6 +49,7 @@ final class ExportTransaction implements DBPCloseableObject {
     @Nullable
     private final DBCSavepoint savepoint;
     private boolean canRollback;
+    private volatile boolean transactionEnded;
 
     // Even rollback to a savepoint can close another producer's cursor on the same connection.
     @Nullable
@@ -99,11 +100,38 @@ final class ExportTransaction implements DBPCloseableObject {
         canRollback = isolated || savepoint != null;
         if (restoreAutoCommit) {
             manager.setAutoCommit(session.getProgressMonitor(), false);
+        } else if (savepoint != null) {
+            // A database consumer can end the same transaction before the producer finishes.
+            manager.addTransactionListener(this);
         }
     }
 
+    @Override
+    public void transactionCommitted() {
+        transactionEnded = true;
+    }
+
+    @Override
+    public void transactionRolledBack(@Nullable DBCSavepoint point) {
+        if (point == null) {
+            transactionEnded = true;
+        }
+    }
+
+    @Override
+    public void autoCommitChanged(boolean autoCommit) {
+        if (autoCommit) {
+            transactionEnded = true;
+        }
+    }
+
+    @Override
+    public void transactionContextClosed() {
+        transactionEnded = true;
+    }
+
     boolean rollback() throws DBCException {
-        if (!canRollback) {
+        if (!canRollback || transactionEnded) {
             return false;
         }
         // Do not retry a failed count rollback or re-enable auto-commit after it fails.
@@ -116,6 +144,10 @@ final class ExportTransaction implements DBPCloseableObject {
     @Override
     public void close() throws DBException {
         if (savepoint != null) {
+            manager.removeTransactionListener(this);
+            if (transactionEnded) {
+                return;
+            }
             try (DBPCloseableObject release = () -> releaseSavepoint(savepoint)) {
                 rollback();
             }
@@ -127,11 +159,11 @@ final class ExportTransaction implements DBPCloseableObject {
     private void releaseSavepoint(@NotNull DBCSavepoint point) throws DBCException {
         try {
             manager.releaseSavepoint(session.getProgressMonitor(), point);
+        } catch (DBCFeatureNotSupportedException e) {
+            log.debug("Transaction manager does not support savepoint release", e);
         } catch (DBCException e) {
             // Some drivers support rollback to a savepoint but cannot explicitly release it.
-            if (!(e instanceof DBCFeatureNotSupportedException)
-                && CommonUtils.getCauseOfType(e, SQLFeatureNotSupportedException.class) == null
-            ) {
+            if (CommonUtils.getCauseOfType(e, SQLFeatureNotSupportedException.class) == null) {
                 throw e;
             }
             log.debug("Savepoint release is not supported", e);

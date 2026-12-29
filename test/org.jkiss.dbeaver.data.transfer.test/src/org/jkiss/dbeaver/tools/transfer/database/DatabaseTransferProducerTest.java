@@ -26,6 +26,7 @@ import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCFeatureNotSupportedException;
 import org.jkiss.dbeaver.model.exec.DBCSavepoint;
+import org.jkiss.dbeaver.model.exec.DBCTransactionListener;
 import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
@@ -40,6 +41,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.sql.SQLFeatureNotSupportedException;
@@ -48,6 +50,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 
 class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
@@ -223,6 +226,38 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
         order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
         order.verify(manager).releaseSavepoint(monitor, point);
         verifyNoFullRollback();
+    }
+
+    @Test
+    void skipsExpiredSavepointWhenConsumerCommitsSharedConnection() throws DBException {
+        assertSavepointExpired(DBCTransactionListener::transactionCommitted);
+    }
+
+    @Test
+    void skipsExpiredSavepointAfterFullRollback() throws DBException {
+        assertSavepointExpired(listener -> listener.transactionRolledBack(null));
+    }
+
+    @Test
+    void skipsExpiredSavepointWhenConsumerEnablesAutoCommit() throws DBException {
+        assertSavepointExpired(listener -> listener.autoCommitChanged(true));
+    }
+
+    private void assertSavepointExpired(@NotNull Consumer<DBCTransactionListener> endTransaction) throws DBException {
+        useManualTransaction();
+        var listener = ArgumentCaptor.forClass(DBCTransactionListener.class);
+        Mockito.doNothing().when(manager).addTransactionListener(listener.capture());
+        Mockito.when(results.readData(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
+            Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt())).thenAnswer(invocation -> {
+                endTransaction.accept(listener.getValue());
+                return null;
+            });
+
+        export();
+
+        Mockito.verify(manager).removeTransactionListener(listener.getValue());
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+        Mockito.verify(manager, Mockito.never()).releaseSavepoint(Mockito.any(), Mockito.any());
     }
 
     @Test
