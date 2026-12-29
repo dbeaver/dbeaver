@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,9 +19,9 @@ package org.jkiss.dbeaver.model.sql.semantics.model.select;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsDataContext;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
-import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 import org.jkiss.utils.Pair;
@@ -36,13 +36,16 @@ public class SQLQueryRowsCteModel extends SQLQueryRowsSourceModel {
 
     @NotNull
     private final List<SQLQueryRowsCteSubqueryModel> subqueries;
-    @NotNull
+    @Nullable
     private final SQLQueryRowsSourceModel resultQuery;
 
+    /**
+     * A standalone WITH prefix has no result query and supplies its scope to the enclosing statement.
+     */
     public SQLQueryRowsCteModel(
         @NotNull STMTreeNode syntaxNode,
         @NotNull List<SQLQueryRowsCteSubqueryModel> subqueries,
-        @NotNull SQLQueryRowsSourceModel resultQuery
+        @Nullable SQLQueryRowsSourceModel resultQuery
     ) {
         super(syntaxNode, resultQuery);
         this.resultQuery = resultQuery;
@@ -52,16 +55,19 @@ public class SQLQueryRowsCteModel extends SQLQueryRowsSourceModel {
     }
 
     /**
-     * Get all subqueries of the CTE and CTE query itself
+     * Get the CTE subqueries and the result query, if present.
      */
     @NotNull
     public List<SQLQueryRowsSourceModel> getAllQueries() {
         List<SQLQueryRowsSourceModel> queries = new ArrayList<>(this.subqueries.size() + 1);
         queries.addAll(this.subqueries);
-        queries.add(this.resultQuery);
+        if (this.resultQuery != null) {
+            queries.add(this.resultQuery);
+        }
         return queries;
     }
 
+    @NotNull
     @Override
     protected SQLQueryRowsSourceContext resolveRowSourcesImpl(
         @NotNull SQLQueryRowsSourceContext context,
@@ -71,16 +77,20 @@ public class SQLQueryRowsCteModel extends SQLQueryRowsSourceModel {
             q -> Pair.of(q.subqueryName, (SQLQueryRowsSourceModel) q)
         ).toList());
         this.subqueries.forEach(q -> q.resolveRowSources(cteContext, statistics));
+        if (this.resultQuery == null) {
+            return cteContext;
+        }
         this.resultQuery.resolveRowSources(cteContext, statistics);
         return context.reset();
     }
 
+    @NotNull
     @Override
     protected SQLQueryRowsDataContext resolveRowDataImpl(
         @NotNull SQLQueryRowsDataContext context,
         @NotNull SQLQueryRecognitionContext statistics
     ) {
-        return this.resultQuery.getRowsDataContext();
+        return this.resultQuery == null ? this.getRowsSources().makeEmptyTuple() : this.resultQuery.getRowsDataContext();
     }
 
     @Nullable

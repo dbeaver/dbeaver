@@ -31,11 +31,15 @@ public final class LSMAnalyzerParameters {
     private final boolean isAnonymousSqlParametersEnabled;
     private final char anonymousParameterMark;
     private final List<Map.Entry<Integer, Set<String>>> namedParameterPrefixes;
-    private final boolean variablesEnabled;
     private final boolean hashLineCommentsEnabled;
+    private final boolean slashLineCommentsEnabled;
+    private final boolean nestedBlockCommentsSupported;
     private final boolean doubleAmpersandForLogicalAnd;
     private final boolean matchAgainstSupported;
     private final boolean limitBySupported;
+    private final boolean clickHouseSelectModifiersSupported;
+    private final boolean oracleBlockStatementsSupported;
+    private final boolean unparenthesizedSelectSourceSupported;
     private final boolean postgreSQLSymbolicOperatorsSupported;
     private final Set<SQLDialectFeatures.VendorExpressionSyntax> vendorExpressionSyntax;
     private final SQLDialectFeatures.ProceduralSyntaxFamily proceduralSyntaxFamily;
@@ -55,11 +59,15 @@ public final class LSMAnalyzerParameters {
         boolean isAnonymousSqlParametersEnabled,
         char anonymousParameterMark,
         @NotNull List<Map.Entry<Integer, Set<String>>> namedParameterPrefixes,
-        boolean variablesEnabled,
         boolean hashLineCommentsEnabled,
+        boolean slashLineCommentsEnabled,
+        boolean nestedBlockCommentsSupported,
         boolean doubleAmpersandForLogicalAnd,
         boolean matchAgainstSupported,
         boolean limitBySupported,
+        boolean clickHouseSelectModifiersSupported,
+        boolean oracleBlockStatementsSupported,
+        boolean unparenthesizedSelectSourceSupported,
         boolean postgreSQLSymbolicOperatorsSupported,
         @NotNull Set<SQLDialectFeatures.VendorExpressionSyntax> vendorExpressionSyntax,
         @NotNull SQLDialectFeatures.ProceduralSyntaxFamily proceduralSyntaxFamily,
@@ -78,11 +86,15 @@ public final class LSMAnalyzerParameters {
         this.isAnonymousSqlParametersEnabled = isAnonymousSqlParametersEnabled;
         this.anonymousParameterMark = anonymousParameterMark;
         this.namedParameterPrefixes = namedParameterPrefixes;
-        this.variablesEnabled = variablesEnabled;
         this.hashLineCommentsEnabled = hashLineCommentsEnabled;
+        this.slashLineCommentsEnabled = slashLineCommentsEnabled;
+        this.nestedBlockCommentsSupported = nestedBlockCommentsSupported;
         this.doubleAmpersandForLogicalAnd = doubleAmpersandForLogicalAnd;
         this.matchAgainstSupported = matchAgainstSupported;
         this.limitBySupported = limitBySupported;
+        this.clickHouseSelectModifiersSupported = clickHouseSelectModifiersSupported;
+        this.oracleBlockStatementsSupported = oracleBlockStatementsSupported;
+        this.unparenthesizedSelectSourceSupported = unparenthesizedSelectSourceSupported;
         this.postgreSQLSymbolicOperatorsSupported = postgreSQLSymbolicOperatorsSupported;
         this.vendorExpressionSyntax = Set.copyOf(vendorExpressionSyntax);
         this.proceduralSyntaxFamily = proceduralSyntaxFamily;
@@ -119,12 +131,16 @@ public final class LSMAnalyzerParameters {
         return this.namedParameterPrefixes;
     }
 
-    public boolean variablesEnabled() {
-        return this.variablesEnabled;
-    }
-
     public boolean hashLineCommentsEnabled() {
         return this.hashLineCommentsEnabled;
+    }
+
+    public boolean slashLineCommentsEnabled() {
+        return this.slashLineCommentsEnabled;
+    }
+
+    public boolean supportsNestedBlockComments() {
+        return this.nestedBlockCommentsSupported;
     }
 
     public boolean usesDoubleAmpersandForLogicalAnd() {
@@ -137,6 +153,18 @@ public final class LSMAnalyzerParameters {
 
     public boolean supportsLimitBy() {
         return this.limitBySupported;
+    }
+
+    public boolean supportsClickHouseSelectModifiers() {
+        return this.clickHouseSelectModifiersSupported;
+    }
+
+    public boolean supportsOracleBlockStatements() {
+        return this.oracleBlockStatementsSupported;
+    }
+
+    public boolean supportsUnparenthesizedSelectSource() {
+        return this.unparenthesizedSelectSourceSupported;
     }
 
     public boolean supportsPostgreSQLSymbolicOperators() {
@@ -214,17 +242,22 @@ public final class LSMAnalyzerParameters {
             .collect(Collectors.toUnmodifiableSet());
 
         SQLDialectFeatures features = dialect.getDialectFeatures();
+        List<String> lineComments = Arrays.asList(Objects.requireNonNullElseGet(dialect.getSingleLineComments(), () -> new String[0]));
         return new LSMAnalyzerParameters(
             identifierQuotPairs,
             syntaxManager.isParametersEnabled(),
             syntaxManager.isAnonymousParametersEnabled(),
             syntaxManager.getAnonymousParameterMark(),
             namedParameterPrefixes,
-            syntaxManager.isVariablesEnabled(),
-            Arrays.asList(Objects.requireNonNullElseGet(dialect.getSingleLineComments(), () -> new String[0])).contains("#"),
+            lineComments.contains("#"),
+            lineComments.contains("//"),
+            dialect.supportsNestedComments(),
             features.usesDoubleAmpersandForLogicalAnd(),
             features.supportsMatchAgainst(),
             features.supportsLimitBy(),
+            features.supportsClickHouseSelectModifiers(),
+            features.supportsOracleBlockStatements(),
+            features.supportsUnparenthesizedSelectSource(),
             features.supportsPostgreSQLSymbolicOperators(),
             features.getVendorExpressionSyntax(),
             features.getProceduralSyntaxFamily(),

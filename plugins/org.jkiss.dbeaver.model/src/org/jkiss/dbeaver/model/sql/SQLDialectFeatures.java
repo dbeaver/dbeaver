@@ -171,6 +171,19 @@ public interface SQLDialectFeatures {
         return false;
     }
 
+    /** Whether SELECT recognizes ClickHouse's {@code FINAL}, {@code PREWHERE}, and {@code SETTINGS} clauses. */
+    default boolean supportsClickHouseSelectModifiers() {
+        return false;
+    }
+
+    default boolean supportsOracleBlockStatements() {
+        return false;
+    }
+
+    default boolean supportsUnparenthesizedSelectSource() {
+        return false;
+    }
+
     /** Default type of an unadorned {@code 0x...} literal, before any implicit coercion. */
     @NotNull
     default DBPDataKind getHexadecimalLiteralDataKind() {

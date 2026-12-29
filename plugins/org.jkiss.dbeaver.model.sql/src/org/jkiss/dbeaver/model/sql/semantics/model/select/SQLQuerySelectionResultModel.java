@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -80,14 +80,30 @@ public class SQLQuerySelectionResultModel extends SQLQueryNodeModel {
      * Add several columns of some table to the selection result model
      */
     public void addTupleSpec(@NotNull STMTreeNode syntaxNode, @NotNull SQLQueryValueTupleReferenceExpression tupleRef) {
-        this.registerSublist(new SQLQuerySelectionResultTupleSpec(syntaxNode, tupleRef));
+        this.addTupleSpec(syntaxNode, tupleRef, null);
+    }
+
+    void addTupleSpec(
+        @NotNull STMTreeNode syntaxNode,
+        @NotNull SQLQueryValueTupleReferenceExpression tupleRef,
+        @Nullable SQLQuerySelectionResultSublistSpec.StarModifiers modifiers
+    ) {
+        this.registerSublist(new SQLQuerySelectionResultTupleSpec(syntaxNode, tupleRef, modifiers));
     }
 
     /**
      * Add all columns of some table to the selection result model
      */
     public void addCompleteTupleSpec(@NotNull STMTreeNode syntaxNode, @NotNull SQLQueryTupleRefEntry tupleRefEntry) {
-        this.registerSublist(new SQLQuerySelectionResultCompleteTupleSpec(syntaxNode, tupleRefEntry));
+        this.addCompleteTupleSpec(syntaxNode, tupleRefEntry, null);
+    }
+
+    void addCompleteTupleSpec(
+        @NotNull STMTreeNode syntaxNode,
+        @NotNull SQLQueryTupleRefEntry tupleRefEntry,
+        @Nullable SQLQuerySelectionResultSublistSpec.StarModifiers modifiers
+    ) {
+        this.registerSublist(new SQLQuerySelectionResultCompleteTupleSpec(syntaxNode, tupleRefEntry, modifiers));
     }
 
     /**

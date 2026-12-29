@@ -26,6 +26,9 @@ import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsDataContext;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModelContent;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsTableDataModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsTableValueModel;
 import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
@@ -35,26 +38,51 @@ import java.util.*;
 
 public class SQLQueryTableCreateModel extends SQLQueryModelContent {
 
+    private record LikeSource(
+        @NotNull SQLQueryRowsTableDataModel table,
+        @Nullable SQLQueryLexicalScope columnScope,
+        @NotNull List<SQLQueryValueExpression> columnExpressions
+    ) {
+    }
+
     @Nullable
     private final SQLQueryComplexName tableName;
     @NotNull
     private final List<SQLQueryColumnSpec> columns;
     @NotNull
     private final List<SQLQueryTableConstraintSpec> constraints;
+    @Nullable
+    private final SQLQueryRowsSourceModel sourceQuery;
+    @NotNull
+    private final List<LikeSource> likeSources;
 
-    public SQLQueryTableCreateModel(
+    private SQLQueryTableCreateModel(
         @NotNull STMTreeNode syntaxNode,
         @Nullable SQLQueryComplexName tableName,
         @NotNull List<SQLQueryColumnSpec> columns,
-        @NotNull List<SQLQueryTableConstraintSpec> constraints
+        @NotNull List<SQLQueryTableConstraintSpec> constraints,
+        @Nullable SQLQueryRowsSourceModel sourceQuery,
+        @NotNull List<LikeSource> likeSources
     ) {
         super(syntaxNode.getRealInterval(), syntaxNode);
         this.tableName = tableName;
         this.columns = List.copyOf(columns);
         this.constraints = List.copyOf(constraints);
+        this.sourceQuery = sourceQuery;
+        this.likeSources = List.copyOf(likeSources);
 
         this.columns.forEach(super::registerSubnode);
         this.constraints.forEach(super::registerSubnode);
+        if (sourceQuery != null) {
+            this.registerSubnode(sourceQuery);
+        }
+        for (LikeSource source : this.likeSources) {
+            this.registerSubnode(source.table());
+            source.columnExpressions().forEach(super::registerSubnode);
+            if (source.columnScope() != null) {
+                this.registerLexicalScope(source.columnScope());
+            }
+        }
     }
 
     @Nullable
@@ -74,6 +102,12 @@ public class SQLQueryTableCreateModel extends SQLQueryModelContent {
 
     @Override
     public void resolveObjectAndRowsReferences(@NotNull SQLQueryRowsSourceContext context, @NotNull SQLQueryRecognitionContext statistics) {
+        if (this.sourceQuery != null) {
+            this.sourceQuery.resolveRowSources(context, statistics);
+        }
+        for (LikeSource source : this.likeSources) {
+            source.table().resolveRowSources(context, statistics);
+        }
         for (SQLQueryColumnSpec columnSpec : this.columns) {
             columnSpec.resolveDeclaredType(context, statistics);
         }
@@ -152,7 +186,25 @@ public class SQLQueryTableCreateModel extends SQLQueryModelContent {
 
     @Override
     public boolean tryResolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
-        return true;
+        for (LikeSource source : this.likeSources) {
+            SQLQueryLexicalScope columnScope = source.columnScope();
+            if (columnScope == null) {
+                continue;
+            }
+            if (!source.table().tryResolveValueRelations(context, statistics)) {
+                return false;
+            }
+            // Each LIKE list sees only its own source, even inside a mixed table element list.
+            SQLQueryRowsDataContext sourceData = source.table().getRowsDataContext();
+            for (SQLQueryValueExpression expression : source.columnExpressions()) {
+                expression.resolveRowSources(sourceData.getRowsSources(), statistics);
+                if (!expression.tryResolveValueRelations(sourceData, statistics)) {
+                    return false;
+                }
+            }
+            columnScope.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(sourceData));
+        }
+        return this.sourceQuery == null || this.sourceQuery.tryResolveValueRelations(context, statistics);
     }
 
     @Override
@@ -160,12 +212,18 @@ public class SQLQueryTableCreateModel extends SQLQueryModelContent {
         return visitor.visitCreateTable(this, arg);
     }
 
-    public static SQLQueryTableCreateModel recognize(SQLQueryModelRecognizer recognizer, STMTreeNode node) {
+    @NotNull
+    public static SQLQueryTableCreateModel recognize(@NotNull SQLQueryModelRecognizer recognizer, @NotNull STMTreeNode node) {
         SQLQueryComplexName tableName = recognizer.collectTableName(node);
 
         LinkedList<SQLQueryColumnSpec> columns = new LinkedList<>();
         LinkedList<SQLQueryTableConstraintSpec> constraints = new LinkedList<>();
+        List<LikeSource> likeSources = new ArrayList<>();
 
+        STMTreeNode likeClause = node.findFirstChildOfName(STMKnownRuleNames.createTableLikeClause);
+        if (likeClause != null) {
+            likeSources.add(recognizeLikeSource(recognizer, likeClause));
+        }
         STMTreeNode elementsNode = node.findFirstChildOfName(STMKnownRuleNames.tableElementList);
         if (elementsNode != null) {
             for (STMTreeNode elementNode : elementsNode.findChildrenOfName(STMKnownRuleNames.tableElement)) {
@@ -176,10 +234,44 @@ public class SQLQueryTableCreateModel extends SQLQueryModelContent {
                             columns.addLast(SQLQueryColumnSpec.recognize(recognizer, payloadNode));
                         case SQLStandardParser.RULE_tableConstraintDefinition ->
                             constraints.addLast(SQLQueryTableConstraintSpec.recognize(recognizer, payloadNode));
+                        case SQLStandardParser.RULE_createTableLikeClause ->
+                            likeSources.add(recognizeLikeSource(recognizer, payloadNode));
                     }
                 }
             }
         }
-        return new SQLQueryTableCreateModel(node, tableName, columns, constraints);
+        STMTreeNode asQuery = node.findFirstChildOfName(STMKnownRuleNames.createTableAsQuery);
+        STMTreeNode query = asQuery == null ? null : asQuery.findFirstChildOfName(STMKnownRuleNames.directSubqueryExpression);
+        SQLQueryRowsSourceModel source = query == null ? null : recognizer.collectQueryExpression(query);
+        return new SQLQueryTableCreateModel(node, tableName, columns, constraints, source, likeSources);
+    }
+
+    @NotNull
+    private static LikeSource recognizeLikeSource(@NotNull SQLQueryModelRecognizer recognizer, @NotNull STMTreeNode clause) {
+        STMTreeNode tableName = clause.findFirstChildOfName(STMKnownRuleNames.tableName);
+        SQLQueryRowsTableDataModel table = tableName == null
+            ? new SQLQueryRowsTableDataModel(clause, null, true)
+            : recognizer.collectTableReference(tableName, true);
+        STMTreeNode columns = clause.findFirstChildOfName(STMKnownRuleNames.createTableLikeColumns);
+        if (columns == null) {
+            return new LikeSource(table, null, List.of());
+        }
+        STMTreeNode selectList = columns.findFirstChildOfName(STMKnownRuleNames.selectList);
+        if (selectList == null) {
+            return new LikeSource(table, null, List.of());
+        }
+
+        try (var holder = recognizer.openScope()) {
+            holder.lexicalScope.setInterval(columns.getRealInterval());
+            List<SQLQueryValueExpression> expressions = new ArrayList<>();
+            for (STMTreeNode item : selectList.findChildrenOfName(STMKnownRuleNames.selectSublist)) {
+                STMTreeNode derivedColumn = item.findFirstChildOfName(STMKnownRuleNames.derivedColumn);
+                STMTreeNode expression = derivedColumn == null ? null : derivedColumn.findFirstChildOfName(STMKnownRuleNames.valueExpression);
+                if (expression != null) {
+                    expressions.add(recognizer.collectValueExpression(expression, holder.lexicalScope));
+                }
+            }
+            return new LikeSource(table, holder.lexicalScope, List.copyOf(expressions));
+        }
     }
 }

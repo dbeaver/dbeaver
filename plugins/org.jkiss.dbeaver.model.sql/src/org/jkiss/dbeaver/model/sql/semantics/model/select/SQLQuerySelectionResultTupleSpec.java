@@ -37,11 +37,12 @@ public class SQLQuerySelectionResultTupleSpec extends SQLQuerySelectionResultSub
     @NotNull
     private final SQLQueryValueTupleReferenceExpression tupleReference;
 
-    public SQLQuerySelectionResultTupleSpec(
+    SQLQuerySelectionResultTupleSpec(
         @NotNull STMTreeNode syntaxNode,
-        @NotNull SQLQueryValueTupleReferenceExpression tupleReference
+        @NotNull SQLQueryValueTupleReferenceExpression tupleReference,
+        @Nullable StarModifiers modifiers
     ) {
-        super(syntaxNode);
+        super(syntaxNode, modifiers);
         this.tupleReference = tupleReference;
         this.registerSubnode(tupleReference);
     }
@@ -73,9 +74,9 @@ public class SQLQuerySelectionResultTupleSpec extends SQLQuerySelectionResultSub
 
         if (this.tupleReference.tryResolveValueRelations(knownValues, statistics)) {
             SQLQueryRowsSourceModel tupleSource = this.tupleReference.getTupleSource();
-            if (tupleSource != null) {
-                this.collectForeignColumns(tupleSource.getRowsDataContext().getColumnsList(), rowsSourceModel, resultColumns);
-            }
+            this.collectStarColumns(
+                tupleSource == null ? null : tupleSource.getRowsDataContext(), knownValues, rowsSourceModel, statistics, resultColumns
+            );
         }
     }
 

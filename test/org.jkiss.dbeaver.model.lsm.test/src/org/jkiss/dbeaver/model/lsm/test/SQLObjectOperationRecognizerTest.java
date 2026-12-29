@@ -93,6 +93,17 @@ public class SQLObjectOperationRecognizerTest extends DBeaverUnitTest {
     }
 
     @Test
+    void recognizesTheCreatedPartitionRatherThanItsParent() {
+        assertOperation(
+            "CREATE TABLE fleet.child PARTITION OF fleet.parent DEFAULT",
+            SQLObjectOperation.Operation.CREATE,
+            SQLObjectOperation.ObjectKind.TABLE,
+            "fleet", "child"
+        );
+        Assertions.assertNull(parse("CREATE TABLE PARTITION OF fleet.parent DEFAULT"));
+    }
+
+    @Test
     void recognizesMultipleDropTargetsInSourceOrder() {
         assertMultipleDropTargets(
             "DROP TABLE schema1.a, schema2.b",

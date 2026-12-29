@@ -197,7 +197,7 @@ public final class SQLObjectOperationRecognizer {
             return createOperation(
                 SQLObjectOperation.Operation.CREATE,
                 SQLObjectOperation.ObjectKind.TABLE,
-                findDescendant(statement, STMKnownRuleNames.tableName)
+                statement.findFirstChildOfName(STMKnownRuleNames.tableName)
             );
         }
         if (statement.getNodeName().equals(STMKnownRuleNames.createViewStatement)) {
@@ -205,6 +205,13 @@ public final class SQLObjectOperationRecognizer {
                 SQLObjectOperation.Operation.CREATE,
                 SQLObjectOperation.ObjectKind.VIEW,
                 findDescendant(statement, STMKnownRuleNames.tableName)
+            );
+        }
+        if (statement.getNodeName().equals(STMKnownRuleNames.alterViewStatement)) {
+            return createOperation(
+                SQLObjectOperation.Operation.ALTER,
+                SQLObjectOperation.ObjectKind.VIEW,
+                statement.findFirstChildOfName(STMKnownRuleNames.tableName)
             );
         }
         if (statement.getNodeName().equals(STMKnownRuleNames.createIndexStatement)) {

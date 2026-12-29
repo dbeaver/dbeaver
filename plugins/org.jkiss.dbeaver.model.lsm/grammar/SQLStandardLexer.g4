@@ -51,6 +51,8 @@ lexer grammar SQLStandardLexer;
     private boolean isAnonymousParametersEnabled;
     private boolean isNamedParametersEnabled;
     private boolean hashLineCommentsEnabled = true;
+    private boolean slashLineCommentsEnabled;
+    private boolean nestedBlockCommentsSupported;
     private boolean postgreSQLSymbolicOperatorsSupported;
 
     private boolean useCustomAnonymousParamMark;
@@ -68,6 +70,8 @@ lexer grammar SQLStandardLexer;
         this.isAnonymousParametersEnabled = parameters.isAnonymousSqlParametersEnabled();
         this.isNamedParametersEnabled = parameters.isSqlParametersEnabled();
         this.hashLineCommentsEnabled = parameters.hashLineCommentsEnabled();
+        this.slashLineCommentsEnabled = parameters.slashLineCommentsEnabled();
+        this.nestedBlockCommentsSupported = parameters.supportsNestedBlockComments();
         this.postgreSQLSymbolicOperatorsSupported = parameters.supportsPostgreSQLSymbolicOperators();
 
         this.useCustomAnonymousParamMark = parameters.isAnonymousSqlParametersEnabled() && Character.compare(parameters.anonymousParameterMark(), SQLConstants.DEFAULT_PARAMETER_MARK) != 0;
@@ -77,6 +81,25 @@ lexer grammar SQLStandardLexer;
             ss -> ss.contains(String.valueOf(SQLConstants.DEFAULT_PARAMETER_PREFIX)) ? ss.size() > 1 : ss.size() > 0
         );
         this.customNamedParamPrefixes = parameters.namedParameterPrefixes();
+    }
+
+    private void consumeNestedBlockComment() {
+        int depth = 1;
+        while (depth > 0 && _input.LA(1) != EOF) {
+            int current = _input.LA(1);
+            int following = _input.LA(2);
+            if (current == '/' && following == '*') {
+                depth++;
+                getInterpreter().consume(_input);
+            } else if (current == '*' && following == '/') {
+                depth--;
+                getInterpreter().consume(_input);
+            }
+            getInterpreter().consume(_input);
+        }
+        if (depth != 0) {
+            notifyListeners(new LexerNoViableAltException(this, _input, _tokenStartCharIndex, null));
+        }
     }
 
     private class QuottedIdentifierConsumer {
@@ -429,6 +452,7 @@ OFFSET: O F F S E T;
 ON: O N ;
 ONLY: O N L Y ;
 OPTION: O P T I O N ;
+OPTIMIZE: O P T I M I Z E ;
 OR: O R ;
 ORDER: O R D E R ;
 OTHERS: O T H E R S ;
@@ -628,6 +652,7 @@ MinusSign: '-';
 PlusSign: '+';
 QuestionMark: '?';
 Underscore: '_';
+PipeArrow: '|>';
 VerticalBar: '|';
 Tilda: '~';
 Hashtag: '#';
@@ -685,10 +710,11 @@ Separator: (NewLine|Space)+ -> channel(HIDDEN);
 Space: [ \t]+;
 
 
+NestedComment: {nestedBlockCommentsSupported}? '/*' {consumeNestedBlockComment();} -> type(Comment), channel(HIDDEN);
 Comment: (LineComment | MultilineComment) -> channel (HIDDEN);
 LineComment : LineCommentPrefix ~ [\r\n]*;
-fragment LineCommentPrefix: '--' | {hashLineCommentsEnabled}? '#';
-MultilineComment: ('/*' .*? '*/');
+fragment LineCommentPrefix: '--' | {hashLineCommentsEnabled}? '#' | {slashLineCommentsEnabled}? '//';
+MultilineComment: {!nestedBlockCommentsSupported}? '/*' .*? '*/';
 
 // Contextual expression keywords remain available to identifier rules.
 XOR: X O R;
@@ -711,6 +737,19 @@ SIZE: S I Z E;
 ADVANCE: A D V A N C E;
 EMIT: E M I T;
 CHANGES: C H A N G E S;
+
+MERGE: M E R G E;
+MATCHED: M A T C H E D;
+OUTPUT: O U T P U T;
+UPSERT: U P S E R T;
+BULK: B U L K;
+MINUS: M I N U S;
+SAVEPOINT: S A V E P O I N T;
+RELEASE: R E L E A S E;
+LOCK: L O C K;
+RESET: R E S E T;
+USE: U S E;
+PREFERRING: P R E F E R R I N G;
 
 Identifier: IdentifierBody;
 fragment IdentifierBody:  IdentifierStart IdentifierPart*;

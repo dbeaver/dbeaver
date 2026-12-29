@@ -53,6 +53,11 @@ public class ClickhouseSQLDialect extends GenericSQLDialect {
             return true;
         }
 
+        @Override
+        public boolean supportsClickHouseSelectModifiers() {
+            return true;
+        }
+
         @NotNull
         @Override
         public Map<String, Set<Integer>> getLambdaCallArgumentPositions() {

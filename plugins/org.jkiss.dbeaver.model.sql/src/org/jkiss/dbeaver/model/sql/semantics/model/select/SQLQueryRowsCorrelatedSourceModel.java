@@ -16,8 +16,10 @@
  */
 package org.jkiss.dbeaver.model.sql.semantics.model.select;
 
+import org.antlr.v4.runtime.misc.Interval;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.sql.semantics.*;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryResultColumn;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsDataContext;
@@ -45,7 +47,17 @@ public class SQLQueryRowsCorrelatedSourceModel extends SQLQueryRowsSourceModel {
         @NotNull SQLQuerySymbolEntry alias,
         @NotNull List<SQLQuerySymbolEntry> correlationColumNames
     ) {
-        super(syntaxNode, source);
+        this(syntaxNode.getRealInterval(), syntaxNode, source, alias, correlationColumNames);
+    }
+
+    public SQLQueryRowsCorrelatedSourceModel(
+        @NotNull Interval range,
+        @NotNull STMTreeNode syntaxNode,
+        @NotNull SQLQueryRowsSourceModel source,
+        @NotNull SQLQuerySymbolEntry alias,
+        @NotNull List<SQLQuerySymbolEntry> correlationColumNames
+    ) {
+        super(range, syntaxNode, source);
         this.source = source;
         this.alias = alias;
         this.correlationColumNames = correlationColumNames;
@@ -115,7 +127,11 @@ public class SQLQueryRowsCorrelatedSourceModel extends SQLQueryRowsSourceModel {
             }
         }
 
-        return this.source.resolveRowSources(context, statistics).replaceWithAlias(this.source, this, this.alias);
+        SQLQueryRowsSourceContext resolved = this.source.resolveRowSources(context, statistics);
+        if (this.getSyntaxNode().getNodeKindId() == SQLStandardParser.RULE_pipeAliasStage) {
+            resolved = resolved.hasUnresolvedSource() ? resolved.resetAsUnresolved() : resolved.reset();
+        }
+        return resolved.replaceWithAlias(this.source, this, this.alias);
     }
 
     @Override

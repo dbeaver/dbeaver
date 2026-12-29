@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.internal.PostgreSQLMessages;
 import org.jkiss.dbeaver.ext.postgresql.model.data.PostgreBinaryFormatter;
+import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.cockroach.PostgreServerCockroachDB;
 import org.jkiss.dbeaver.ext.postgresql.sql.PostgreEscapeStringRule;
 import org.jkiss.dbeaver.model.*;
@@ -58,7 +59,10 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
     @NotNull
     @Override
     public SQLDialectFeatures getDialectFeatures() {
-        return serverExtension instanceof PostgreServerCockroachDB ? CockroachDialectFeatures.INSTANCE : DialectFeatures.INSTANCE;
+        if (serverExtension instanceof PostgreServerCockroachDB) {
+            return CockroachDialectFeatures.INSTANCE;
+        }
+        return DialectFeatures.INSTANCE;
     }
 
     private static class DialectFeatures extends AbstractSQLDialectFeatures {
@@ -916,6 +920,7 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
     //endregion
 
     private PostgreServerExtension serverExtension;
+    private boolean postgreSQLServer = true;
 
     public PostgreDialect() {
         super("PostgreSQL", "postgresql");
@@ -1007,8 +1012,9 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
         removeSQLKeyword("FORMAT");
         removeSQLKeyword("WORK");
 
-        if (dataSource instanceof PostgreDataSource) {
-            serverExtension = ((PostgreDataSource) dataSource).getServerType();
+        if (dataSource instanceof PostgreDataSource postgreDataSource) {
+            postgreSQLServer = PostgreServerPostgreSQL.TYPE_ID.equals(postgreDataSource.getType().getId());
+            serverExtension = postgreDataSource.getServerType();
             serverExtension.configureDialect(this);
         }
 

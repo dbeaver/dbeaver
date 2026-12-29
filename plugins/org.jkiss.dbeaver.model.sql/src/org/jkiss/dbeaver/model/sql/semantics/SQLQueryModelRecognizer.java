@@ -47,11 +47,15 @@ import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryTableCreateModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryTableDropModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryCallModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryDeleteModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryDmlWithModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryInsertModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryMergeModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryUpdateModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.*;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsProjectionModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsTableDataModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQuerySelectionResultModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.SQLQueryProgrammaticalStatementModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.statements.SQLQueryStatementModel;
 import org.jkiss.dbeaver.model.stm.*;
@@ -189,20 +193,17 @@ public class SQLQueryModelRecognizer {
         }
         return switch (queryNode.getNodeKindId()) {
             case SQLStandardParser.RULE_directSqlDataStatement -> {
-                STMTreeNode stmtBodyNode = queryNode.findLastNonErrorChild();
-                // TODO collect CTE for insert-update-delete as well as recursive CTE
-                yield stmtBodyNode == null ? null : switch (stmtBodyNode.getNodeKindId()) {
-                    case SQLStandardParser.RULE_deleteStatement -> SQLQueryDeleteModel.recognize(this, stmtBodyNode);
-                    case SQLStandardParser.RULE_insertStatement -> SQLQueryInsertModel.recognize(this, stmtBodyNode);
-                    case SQLStandardParser.RULE_updateStatement -> SQLQueryUpdateModel.recognize(this, stmtBodyNode);
-                    default -> this.collectQueryExpression(queryNode);
-                };
+                SQLQueryModelContent dml = this.recognizeDml(queryNode);
+                yield dml == null ? this.collectQueryExpression(queryNode) : dml;
             }
             case SQLStandardParser.RULE_sqlSchemaStatement -> {
                 STMTreeNode stmtBodyNode = queryNode.findFirstNonErrorChild();
                 yield stmtBodyNode == null ? null : switch (stmtBodyNode.getNodeKindId()) {
                     case SQLStandardParser.RULE_createTableStatement -> SQLQueryTableCreateModel.recognize(this, stmtBodyNode);
-                    case SQLStandardParser.RULE_createViewStatement -> null;
+                    case SQLStandardParser.RULE_createViewStatement, SQLStandardParser.RULE_alterViewStatement -> {
+                        STMTreeNode sourceQuery = stmtBodyNode.findFirstChildOfName(STMKnownRuleNames.directSubqueryExpression);
+                        yield sourceQuery == null ? null : this.collectQueryExpression(sourceQuery);
+                    }
                     case SQLStandardParser.RULE_dropTableStatement -> SQLQueryTableDropModel.recognize(this, stmtBodyNode, false);
                     case SQLStandardParser.RULE_dropViewStatement -> SQLQueryTableDropModel.recognize(this, stmtBodyNode, true);
                     case SQLStandardParser.RULE_dropProcedureStatement, SQLStandardParser.RULE_dropTriggerStatement,
@@ -223,8 +224,45 @@ public class SQLQueryModelRecognizer {
             case SQLStandardParser.RULE_explicitTable, SQLStandardParser.RULE_tableValueConstructor ->
                 this.collectQueryExpression(queryNode);
             case SQLStandardParser.RULE_callStatement -> SQLQueryCallModel.recognize(this, queryNode);
+            case SQLStandardParser.RULE_sqlUtilityStatement ->
+                queryNode.findFirstNonErrorChild() instanceof SQLStandardParser.ExasolExportStatementContext export
+                    ? this.recognizeExasolExportSource(export)
+                    : null;
             default -> null;
         };
+    }
+
+    @Nullable
+    private SQLQueryRowsSourceModel recognizeExasolExportSource(@NotNull SQLStandardParser.ExasolExportStatementContext export) {
+        var query = export.subquery();
+        if (query != null && query.directSubqueryExpression() != null) {
+            return this.collectQueryExpression(query.directSubqueryExpression());
+        }
+
+        var table = export.exasolTransferTableName();
+        if (table == null) {
+            return null;
+        }
+        var source = new SQLQueryRowsTableDataModel(table, this.collectQualifiedName(table), false);
+        var columnList = export.exasolTransferColumnList();
+        if (columnList == null) {
+            return source;
+        }
+
+        var columnRefs = columnList.exasolTransferColumnReference();
+        var result = new SQLQuerySelectionResultModel(columnList, columnRefs.size());
+        try (var holder = this.openScope()) {
+            holder.lexicalScope.setInterval(columnList.getRealInterval());
+            for (var column : columnRefs) {
+                var name = this.collectQualifiedName(column);
+                result.addColumnSpec(column, new SQLQueryValueReferenceExpression(column, false, name));
+            }
+            return new SQLQueryRowsProjectionModel(
+                export, holder.lexicalScope, source, null,
+                SQLQueryRowsProjectionModel.FiltersData.empty(), SQLQueryRowsProjectionModel.FiltersData.empty(),
+                result, null, null
+            );
+        }
     }
 
     /**
@@ -343,7 +381,10 @@ public class SQLQueryModelRecognizer {
                 STMKnownRuleNames.columnReference,
                 STMKnownRuleNames.columnName,
                 STMKnownRuleNames.tableName,
-                STMKnownRuleNames.correlationName
+                STMKnownRuleNames.correlationName,
+                STMKnownRuleNames.queryOptionClause,
+                STMKnownRuleNames.clickHouseSettingsClause,
+                SQLStandardParser.ruleNames[SQLStandardParser.RULE_exasolExportStatement]
             )
         );
         for (STMTreeNode ref : refs) {
@@ -379,6 +420,35 @@ public class SQLQueryModelRecognizer {
                     SQLQuerySymbolEntry entityAlias = this.collectIdentifier(ref, forceUnquotted, null);
                     if (entityAlias != null) {
                         entityAliasAction.accept(entityAlias);
+                    }
+                }
+                case SQLStandardParser.RULE_queryOptionClause, SQLStandardParser.RULE_clickHouseSettingsClause -> {
+                    // Optimizer hints and settings do not provide table or column names to the simulated row scope.
+                }
+                case SQLStandardParser.RULE_exasolExportStatement -> {
+                    // Visit only the local source: the transfer name rules are also used by remote destinations.
+                    var export = (SQLStandardParser.ExasolExportStatementContext) ref;
+                    var query = export.subquery();
+                    if (query != null) {
+                        this.traverseForIdentifiers(
+                            query, columnAction, entityAction, valueRefAction, entityAliasAction, forceUnquotted
+                        );
+                    }
+                    var table = export.exasolTransferTableName();
+                    if (table != null) {
+                        var name = this.collectQualifiedName(table, forceUnquotted);
+                        if (name != null) {
+                            entityAction.accept(name);
+                        }
+                    }
+                    var columns = export.exasolTransferColumnList();
+                    if (columns != null) {
+                        for (var column : columns.exasolTransferColumnReference()) {
+                            var name = this.collectQualifiedName(column, forceUnquotted);
+                            if (name != null && name.parts.getLast() != null) {
+                                columnAction.accept(name.parts.getLast());
+                            }
+                        }
                     }
                 }
                 default -> throw new IllegalArgumentException("Unexpected value: " + ref.getNodeName());
@@ -469,7 +539,6 @@ public class SQLQueryModelRecognizer {
         STMKnownRuleNames.unionTerm,
         STMKnownRuleNames.exceptTerm,
         STMKnownRuleNames.intersectTerm,
-        STMKnownRuleNames.uniqueConstraintDefinition,
         STMKnownRuleNames.createViewStatement,
         STMKnownRuleNames.insertColumnsAndSource,
 
@@ -478,13 +547,25 @@ public class SQLQueryModelRecognizer {
         STMKnownRuleNames.derivedColumnList,
         STMKnownRuleNames.joinColumnList,
         STMKnownRuleNames.correspondingColumnList,
-        STMKnownRuleNames.uniqueColumnList,
         STMKnownRuleNames.viewColumnList,
         STMKnownRuleNames.insertColumnList
     );
 
     @NotNull
     public List<SQLQuerySymbolEntry> collectColumnNameList(@NotNull STMTreeNode node) {
+        STMTreeNode keyList = switch (node.getNodeKindId()) {
+            case SQLStandardParser.RULE_uniqueColumnList -> node;
+            case SQLStandardParser.RULE_uniqueConstraintDefinition -> node.findFirstChildOfName(STMKnownRuleNames.uniqueColumnList);
+            default -> null;
+        };
+        if (keyList != null) {
+            return keyList.findChildrenOfName(STMKnownRuleNames.uniqueConstraintKey).stream()
+                .map(key -> key.findFirstChildOfName(STMKnownRuleNames.columnName))
+                .filter(Objects::nonNull)
+                .map(column -> this.collectIdentifier(column, null))
+                .filter(Objects::nonNull)
+                .toList();
+        }
         if (!node.getNodeName().equals(STMKnownRuleNames.columnNameList)) {
             if (!columnNameListWrapperNames.contains(node.getNodeName())) {
                 log.debug("columnNameList (or its wrapper) expected while facing with " + node.getNodeName());
@@ -521,6 +602,29 @@ public class SQLQueryModelRecognizer {
     @Nullable
     public SQLQuerySymbolEntry collectIdentifier(@NotNull STMTreeNode node, @Nullable STMTreeNode periodNode) {
         return this.collectIdentifier(node, false, periodNode);
+    }
+
+    @Nullable
+    public SQLQuerySymbolEntry collectProjectionAlias(@Nullable STMTreeNode asClause) {
+        if (asClause == null) {
+            return null;
+        }
+        STMTreeNode columnName = asClause.findFirstChildOfName(STMKnownRuleNames.columnName);
+        if (columnName != null) {
+            return this.collectIdentifier(columnName, null);
+        }
+        STMTreeNode quoted = asClause.findFirstChildOfName(STMKnownRuleNames.projectionQuotedAlias);
+        STMTreeNode literal = quoted == null ? null : quoted.findFirstNonErrorChild();
+        if (literal == null) {
+            return null;
+        }
+        String raw = literal.getTextContent();
+        if (raw.length() < 2) {
+            return null;
+        }
+        String unquoted = raw.substring(1, raw.length() - 1).replace("''", "'");
+        String name = SQLUtils.identifierToCanonicalForm(this.dialect, this.dialect.storesQuotedCase().transform(unquoted), false, true);
+        return this.registerSymbolEntry(literal, name, raw, null);
     }
 
     @Nullable
@@ -659,14 +763,20 @@ public class SQLQueryModelRecognizer {
 
     @Nullable
     private SQLQueryComplexName collectQualifiedName(@NotNull STMTreeNode node, boolean forceUnquotted) {
-        STMTreeNode qualifiedNameNode = qualifiedNameDirectWrapperNames.contains(node.getNodeName())
-            ? node.findFirstChildOfName(STMKnownRuleNames.qualifiedName)
-            : node;
+        STMTreeNode qualifiedNameNode = switch (node.getNodeKindId()) {
+            case SQLStandardParser.RULE_exasolTransferTableName, SQLStandardParser.RULE_exasolTransferColumnReference ->
+                node.findFirstChildOfName(SQLStandardParser.ruleNames[SQLStandardParser.RULE_exasolTransferQualifiedName]);
+            default -> qualifiedNameDirectWrapperNames.contains(node.getNodeName())
+                ? node.findFirstChildOfName(STMKnownRuleNames.qualifiedName)
+                : node;
+        };
         if (qualifiedNameNode == null) {
             return null;
         } else if (!qualifiedNameNode.getNodeName().equals(STMKnownRuleNames.qualifiedName)
+            && !qualifiedNameNode.getNodeName().equals(STMKnownRuleNames.selectStarQualifiedExclusion)
             && !qualifiedNameNode.getNodeName().equals(STMKnownRuleNames.typedLiteralName)
-            && !qualifiedNameNode.getNodeName().equals(STMKnownRuleNames.qualifiedTypedLiteralName)) {
+            && !qualifiedNameNode.getNodeName().equals(STMKnownRuleNames.qualifiedTypedLiteralName)
+            && qualifiedNameNode.getNodeKindId() != SQLStandardParser.RULE_exasolTransferQualifiedName) {
             log.debug("qualifiedName expected while facing with " + node.getNodeName());
             return null;
         }
@@ -750,6 +860,7 @@ public class SQLQueryModelRecognizer {
         STMKnownRuleNames.havingClause,
         STMKnownRuleNames.qualifyClause,
         STMKnownRuleNames.whereClause,
+        STMKnownRuleNames.clickHousePrewhereClause,
         STMKnownRuleNames.groupByClause,
         STMKnownRuleNames.groupingColumnReference,
         STMKnownRuleNames.orderByClause,
@@ -824,6 +935,14 @@ public class SQLQueryModelRecognizer {
     @NotNull
     public SQLQueryValueExpression collectValueExpression(@NotNull STMTreeNode node, @Nullable SQLQueryLexicalScope scope) {
         return this.collectValueExpression(node, scope, false);
+    }
+
+    @NotNull
+    public SQLQueryValueExpression collectPreferringClause(@NotNull STMTreeNode node, @NotNull SQLQueryLexicalScope scope) {
+        // The syntax tree retains preference operators; the model only binds their operands and the partition keys.
+        List<SQLQueryValueExpression> operands = STMUtils.expandSubtree(node, null, Set.of(STMKnownRuleNames.valueExpression))
+            .stream().map(operand -> this.collectValueExpression(operand, scope)).toList();
+        return new SQLQueryValueFlattenedExpression(node, operands);
     }
 
     @NotNull
@@ -955,6 +1074,24 @@ public class SQLQueryModelRecognizer {
     }
 
     public record RowTypeField(@Nullable SQLQuerySymbolEntry name, @NotNull TypeReference type) {
+    }
+
+    @Nullable
+    SQLQueryModelContent recognizeDml(@NotNull STMTreeNode statement) {
+        for (STMTreeNode body : statement.findNonErrorChildren()) {
+            SQLQueryModelContent dml = switch (body.getNodeKindId()) {
+                case SQLStandardParser.RULE_deleteStatement -> SQLQueryDeleteModel.recognize(this, body);
+                case SQLStandardParser.RULE_insertStatement -> SQLQueryInsertModel.recognize(this, body);
+                case SQLStandardParser.RULE_updateStatement -> SQLQueryUpdateModel.recognize(this, body);
+                case SQLStandardParser.RULE_mergeStatement -> SQLQueryMergeModel.recognize(this, body);
+                default -> null;
+            };
+            if (dml != null) {
+                STMTreeNode with = statement.findFirstChildOfName(STMKnownRuleNames.withClause);
+                return with == null ? dml : SQLQueryDmlWithModel.recognize(this, statement, with, dml);
+            }
+        }
+        return null;
     }
 
     /** Immutable recognition result; an empty nameParts list forbids structural object lookup. */
@@ -1998,6 +2135,11 @@ public class SQLQueryModelRecognizer {
             }
         }
         return new SQLQueryValueIndexingExpression.IndexStep(slice != null, lower, upper);
+    }
+
+    @Nullable
+    public SQLQueryValueTupleReferenceExpression collectQualifiedSelectStar(@NotNull STMTreeNode node) {
+        return this.collectColumnReferenceExpression(node, false) instanceof SQLQueryValueTupleReferenceExpression tuple ? tuple : null;
     }
 
     @Nullable

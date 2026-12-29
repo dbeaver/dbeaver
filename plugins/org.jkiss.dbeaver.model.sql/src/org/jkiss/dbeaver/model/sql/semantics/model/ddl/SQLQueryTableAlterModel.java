@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.sql.semantics.model.ddl;
 
+import org.antlr.v4.runtime.misc.Interval;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.semantics.*;
@@ -23,6 +24,7 @@ import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsDataContext;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModelContent;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsTableDataModel;
 import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
@@ -139,7 +141,9 @@ public class SQLQueryTableAlterModel extends SQLQueryModelContent {
                                 .map(recognizer::collectQualifiedName).orElse(null);
                     }
 
-                    alterActions.addLast(new SQLQueryTableAlterActionSpec(
+                    SQLQueryTableAlterActionSpec usingAction = actionKind == SQLQueryTableAlterActionKind.ALTER_COLUMN
+                        ? recognizeColumnUsingAction(recognizer, actionNode, columnName) : null;
+                    alterActions.addLast(usingAction != null ? usingAction : new SQLQueryTableAlterActionSpec(
                         actionNode, actionKind, columnSpec, columnName, tableConstraintSpec, tableConstraintName
                     ));
                 }
@@ -147,5 +151,64 @@ public class SQLQueryTableAlterModel extends SQLQueryModelContent {
         }
 
         return new SQLQueryTableAlterModel(node, targetTable, alterActions);
+    }
+
+    @Nullable
+    private static SQLQueryTableAlterActionSpec recognizeColumnUsingAction(
+        @NotNull SQLQueryModelRecognizer recognizer,
+        @NotNull STMTreeNode actionNode,
+        @Nullable SQLQuerySymbolEntry columnName
+    ) {
+        STMTreeNode columnAction = actionNode.findFirstChildOfName(STMKnownRuleNames.alterColumnAction);
+        STMTreeNode typeClause = columnAction == null ? null : columnAction.findFirstChildOfName(STMKnownRuleNames.setColumnTypeClause);
+        STMTreeNode usingClause = typeClause == null ? null : typeClause.findFirstChildOfName(STMKnownRuleNames.alterColumnUsingClause);
+        STMTreeNode expressionNode = usingClause == null ? null : usingClause.findFirstChildOfName(STMKnownRuleNames.valueExpression);
+        if (expressionNode == null) {
+            return null;
+        }
+
+        try (SQLQueryModelRecognizer.LexicalScopeHolder holder = recognizer.openScope()) {
+            SQLQueryLexicalScope scope = holder.lexicalScope;
+            scope.setInterval(Interval.of(usingClause.getChildNode(0).getRealInterval().b + 1, usingClause.getRealInterval().b + 1));
+            SQLQueryValueExpression expression = recognizer.collectValueExpression(expressionNode, scope);
+            return new ColumnUsingActionSpec(actionNode, columnName, expression, scope);
+        }
+    }
+
+    private static final class ColumnUsingActionSpec extends SQLQueryTableAlterActionSpec {
+        @NotNull
+        private final SQLQueryValueExpression expression;
+        @NotNull
+        private final SQLQueryLexicalScope scope;
+
+        private ColumnUsingActionSpec(
+            @NotNull STMTreeNode syntaxNode,
+            @Nullable SQLQuerySymbolEntry columnName,
+            @NotNull SQLQueryValueExpression expression,
+            @NotNull SQLQueryLexicalScope scope
+        ) {
+            super(syntaxNode, SQLQueryTableAlterActionKind.ALTER_COLUMN, null, columnName, null, null);
+            this.expression = expression;
+            this.scope = scope;
+            this.registerSubnode(expression);
+            this.registerLexicalScope(scope);
+        }
+
+        @Override
+        public boolean tryResolveRelations(
+            @NotNull SQLQueryRowsSourceContext dataContext,
+            @Nullable SQLQueryRowsDataContext tableContext,
+            @NotNull SQLQueryRecognitionContext statistics
+        ) {
+            if (!super.tryResolveRelations(dataContext, tableContext, statistics)) {
+                return false;
+            }
+            if (tableContext == null) {
+                return true;
+            }
+            this.scope.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(tableContext));
+            this.expression.resolveRowSources(tableContext.getRowsSources(), statistics);
+            return this.expression.tryResolveValueRelations(tableContext, statistics);
+        }
     }
 }

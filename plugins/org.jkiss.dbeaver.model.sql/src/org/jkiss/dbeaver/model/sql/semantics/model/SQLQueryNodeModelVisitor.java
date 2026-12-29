@@ -406,6 +406,46 @@ public interface SQLQueryNodeModelVisitor<T, R> {
         return statement.getResultQuery().apply(this, arg);
     }
 
+    @Nullable
+    default R visitRowsResultTail(@NotNull SQLQueryRowsResultTailModel model, T arg) {
+        return model.getResultQuery().apply(this, arg);
+    }
+
+    @Nullable
+    default R visitRowsPipeWhere(@NotNull SQLQueryRowsPipeWhereModel model, @Nullable T arg) {
+        return model.getSource().apply(this, arg);
+    }
+
+    @Nullable
+    default R visitRowsUnmodeledTransform(@NotNull SQLQueryRowsUnmodeledTransform model, @Nullable T arg) {
+        return null;
+    }
+
+    @Nullable
+    default R visitMerge(@NotNull SQLQueryMergeModel model, @Nullable T arg) {
+        return null;
+    }
+
+    @Nullable
+    default R visitDmlWith(@NotNull SQLQueryDmlWithModel model, @Nullable T arg) {
+        return model.getStatement().apply(this, arg);
+    }
+
+    @Nullable
+    default R visitMultiInsert(@NotNull SQLQueryMultiInsertModel model, @Nullable T arg) {
+        return null;
+    }
+
+    @Nullable
+    default R visitDmlResult(@NotNull SQLQueryDmlResultModel model, @Nullable T arg) {
+        return null;
+    }
+
+    @Nullable
+    default R visitRowsDml(@NotNull SQLQueryRowsDmlModel model, @Nullable T arg) {
+        return model.getStatement().apply(this, arg);
+    }
+
     R visitRowsProjectionIntoTargetsList(SQLQuerySelectIntoModel.SQLQuerySelectIntoTargetsList targetsList, T arg);
 
     /**
