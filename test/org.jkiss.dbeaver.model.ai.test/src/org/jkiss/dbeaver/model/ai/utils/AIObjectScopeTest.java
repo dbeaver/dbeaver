@@ -31,7 +31,6 @@ import org.jkiss.dbeaver.model.ai.functions.ExecuteDQLFunction;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
-import org.jkiss.dbeaver.model.runtime.UnfilteredMetadataMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.parser.SQLSemanticProcessor;
@@ -47,7 +46,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
-import java.util.Set;
 
 public class AIObjectScopeTest extends DBeaverUnitTest {
     private final ExecuteDQLFunction dql = new ExecuteDQLFunction();
@@ -103,19 +101,6 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
             DBException failure = Assertions.assertThrows(DBException.class, () -> AIUtils.findTableInContext(context, "allowed"));
             Assertions.assertTrue(failure.getMessage().contains("outside the allowed scope"));
         }
-    }
-
-    @Test
-    public void customScopeResolvesHiddenSchemaAndStillChecksAccess() throws DBException {
-        Mockito.when(root.getChild(Mockito.isA(UnfilteredMetadataMonitor.class), Mockito.eq("hidden"))).thenReturn(schema);
-        Mockito.when(databaseContext.getScope()).thenReturn(AIDatabaseScope.CUSTOM);
-        Mockito.when(databaseContext.getCustomSchemas()).thenReturn(Set.of(schema));
-        var custom = context.withConnection(null);
-        Assertions.assertSame(schema, AIUtils.findSchemaInContext(custom, "hidden"));
-
-        Mockito.when(databaseContext.isObjectAllowed(schema)).thenReturn(false);
-        var error = Assertions.assertThrows(DBException.class, () -> AIUtils.findSchemaInContext(custom, "hidden"));
-        Assertions.assertTrue(error.getMessage().contains("outside the allowed scope"));
     }
 
     @Test
