@@ -441,7 +441,10 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
         SQLDialect dialect = Mockito.mock(SQLDialect.class);
         Mockito.when(dialect.getDialectName()).thenReturn("Unregistered dialect");
         Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(dialect);
-        fixture.assertUnparseable(new ExecuteDQLFunction(), "SELECT 1");
+        var failure = Assertions.assertThrows(ExecuteSQLFunction.RejectedQueryException.class,
+            () -> fixture.verify(new ExecuteDQLFunction(), "SELECT 1"));
+        Assertions.assertTrue(failure.getMessage().contains("cannot be parsed and therefore cannot be verified"));
+        Assertions.assertTrue(failure.getMessage().contains(dialect.getDialectName()));
     }
 
     @Test
@@ -479,14 +482,14 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
     void showUsesTheParsedTableAndFilter() throws DBException {
         ScopeFixture fixture = new ScopeFixture();
         ExecuteDQLFunction function = new ExecuteDQLFunction();
-        fixture.verify(function, "SHOW COLUMNS FROM public.orders");
-        fixture.verify(function, "SHOW CREATE TABLE public.orders");
+        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SHOW COLUMNS FROM public.orders"));
+        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SHOW CREATE TABLE public.orders"));
         fixture.assertRestricted(function, "SHOW COLUMNS FROM private.orders");
         fixture.assertRestricted(function, "SHOW FULL COLUMNS FROM public.orders WHERE EXISTS (SELECT 1 FROM private.orders)");
         fixture.assertRestricted(function, "SHOW TABLES");
         Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
-        fixture.verify(function, "SHOW TABLES LIKE 'orders%'");
-        fixture.verify(function, "SHOW GRANTS");
+        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SHOW TABLES LIKE 'orders%'"));
+        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SHOW GRANTS"));
         fixture.assertRestricted(new ExecuteDMLFunction(), "SHOW TABLES");
     }
 
@@ -495,7 +498,8 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
         ScopeFixture fixture = new ScopeFixture();
         ExecuteDDLFunction function = new ExecuteDDLFunction();
         fixture.assertUnparseable(function, "ALTER TABLE public.orders ATTACH PARTITION public.source FOR VALUES IN (1)");
-        fixture.assertRestricted(function, "ALTER TABLE public.orders ATTACH PARTITION private.orders FOR VALUES IN (1)");
+        Assertions.assertThrows(ExecuteSQLFunction.RejectedQueryException.class,
+            () -> fixture.verify(function, "ALTER TABLE public.orders ATTACH PARTITION private.orders FOR VALUES IN (1)"));
         fixture.assertUnparseable(function, "ALTER TABLE public.orders EXCHANGE PARTITION p WITH TABLE private.orders");
         fixture.assertUnparseable(function, "ALTER TABLE public.orders SWITCH PARTITION 1 TO private.orders");
     }
@@ -656,7 +660,7 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
     @Test
     void parserRespectsDialectBracketsAndRejectsUnsupportedStringEscapes() throws DBException {
         ScopeFixture fixture = new ScopeFixture();
-        fixture.verify(new ExecuteDQLFunction(), "SELECT ARRAY[1,2] FROM public.orders");
+        Assertions.assertDoesNotThrow(() -> fixture.verify(new ExecuteDQLFunction(), "SELECT ARRAY[1,2] FROM public.orders"));
         fixture.assertRestricted(new ExecuteDQLFunction(), "SELECT ARRAY[private.read_payroll()] FROM public.orders");
         Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(new BasicSQLDialect() {
             @Override
@@ -672,7 +676,8 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
                 return new String[][] {{"[", "]"}};
             }
         });
-        fixture.verify(new ExecuteDQLFunction(), "SELECT [private.read_payroll()] FROM [public].[orders]");
+        Assertions.assertDoesNotThrow(() ->
+            fixture.verify(new ExecuteDQLFunction(), "SELECT [private.read_payroll()] FROM [public].[orders]"));
         fixture.assertRestricted(new ExecuteDQLFunction(), "SELECT * FROM [private].[orders]");
     }
 

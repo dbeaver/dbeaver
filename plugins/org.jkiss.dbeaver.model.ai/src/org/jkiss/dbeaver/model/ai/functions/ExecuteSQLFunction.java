@@ -131,10 +131,10 @@ public abstract class ExecuteSQLFunction implements AIFunction {
                 throw new RejectedQueryException("This function only accepts " + queryCategory + " statements");
             }
             verifyStatement(context, executionContext, statement);
+        } catch (CancellationException e) {
+            throw e;
         } catch (RuntimeException e) {
-            if (!(e instanceof CancellationException)) {
-                log.warn("Unexpected error verifying an AI query for " + dataSource.getSQLDialect().getDialectName(), e);
-            }
+            log.warn("Unexpected error verifying an AI query for " + dataSource.getSQLDialect().getDialectName(), e);
             throw e;
         }
     }
