@@ -39,9 +39,26 @@ class StatusDetailsDialog extends AbstractPopupPanel {
     private final String message;
     private Table warnTable;
 
-    public StatusDetailsDialog(@NotNull Shell shell, @NotNull String message, @NotNull List<Throwable> warnings) {
+    static void show(@NotNull Shell parent, @NotNull String message, @NotNull List<Throwable> warnings) {
+        for (Shell shell : parent.getDisplay().getShells()) {
+            if (shell.getData() instanceof StatusDetailsDialog dialog) {
+                if (shell.getParent() == parent && dialog.message.equals(message) && dialog.warnings.equals(warnings)) {
+                    shell.setMinimized(false);
+                    shell.forceActive();
+                    return;
+                }
+                if (!dialog.close()) {
+                    return;
+                }
+                break;
+            }
+        }
+        new StatusDetailsDialog(parent, message, warnings).open();
+    }
+
+    private StatusDetailsDialog(@NotNull Shell shell, @NotNull String message, @NotNull List<Throwable> warnings) {
         super(shell, ResultSetMessages.dialog_title_status_details);
-        this.warnings = warnings;
+        this.warnings = List.copyOf(warnings);
         this.message = message;
         setModeless(true);
     }

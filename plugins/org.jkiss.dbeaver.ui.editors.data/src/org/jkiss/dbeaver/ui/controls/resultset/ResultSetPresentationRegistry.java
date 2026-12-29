@@ -70,6 +70,7 @@ public class ResultSetPresentationRegistry {
                 panels.add(descriptor);
             }
         }
+        panels.sort(Comparator.comparingInt(ResultSetPanelDescriptor::getOrder).thenComparing(ResultSetPanelDescriptor::getId));
     }
 
     public ResultSetPresentationDescriptor getPresentation(String id)
@@ -130,7 +131,6 @@ public class ResultSetPresentationRegistry {
                 result.add(panel);
             }
         }
-        result.sort(Comparator.comparing(ResultSetPanelDescriptor::getLabel));
         return result;
     }
 
