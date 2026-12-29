@@ -25,11 +25,15 @@ import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.*;
+import org.eclipse.ui.IPerspectiveRegistry;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.preferences.IWorkbenchPreferenceContainer;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.core.CoreMessages;
 import org.jkiss.dbeaver.model.DBConstants;
@@ -37,10 +41,12 @@ import org.jkiss.dbeaver.model.app.DBPPlatformDesktop;
 import org.jkiss.dbeaver.model.app.DBPPlatformLanguage;
 import org.jkiss.dbeaver.model.app.DBPPlatformLanguageManager;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
+import org.jkiss.dbeaver.registry.configurator.UIPropertyConfiguratorRegistry;
 import org.jkiss.dbeaver.registry.language.PlatformLanguageDescriptor;
 import org.jkiss.dbeaver.registry.language.PlatformLanguageRegistry;
 import org.jkiss.dbeaver.registry.timezone.TimezoneRegistry;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.ui.IObjectPropertyConfigurator;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.contentassist.ContentAssistUtils;
 import org.jkiss.dbeaver.utils.GeneralUtils;
@@ -61,6 +67,8 @@ public class PrefPageGeneral extends AbstractPrefPage implements IWorkbenchPrefe
     private static final String PRODUCT_CONFIGURATION_PAGE_ID =
         "org.jkiss.dbeaver.preferences.productConfiguration"; //$NON-NLS-1$
 
+    @Nullable
+    private IObjectPropertyConfigurator<IPerspectiveRegistry, DBPPreferenceStore> perspectiveConfigurator;
     private Combo workspaceLanguage;
     private Combo clientTimezone;
 
@@ -77,6 +85,7 @@ public class PrefPageGeneral extends AbstractPrefPage implements IWorkbenchPrefe
     protected Control createPreferenceContent(@NotNull Composite parent) {
         Composite composite = UIUtils.createPlaceholder(parent, 1, 5);
         createRegionalSettings(composite);
+        createPerspectiveSettings(composite);
         createProductConfigurationLink(composite);
         setSettings();
         injectConfigurators(composite);
@@ -150,6 +159,23 @@ public class PrefPageGeneral extends AbstractPrefPage implements IWorkbenchPrefe
         ));
     }
 
+    private void createPerspectiveSettings(@NotNull Composite parent) {
+        var descriptor = UIPropertyConfiguratorRegistry.getInstance().getDescriptor(IPerspectiveRegistry.class.getName());
+        if (descriptor != null) {
+            try {
+                perspectiveConfigurator = descriptor.createConfigurator();
+                perspectiveConfigurator.createControl(
+                    parent,
+                    PlatformUI.getWorkbench().getPerspectiveRegistry(),
+                    this::updateApplyButton
+                );
+                perspectiveConfigurator.loadSettings(DBWorkbench.getPlatform().getPreferenceStore());
+            } catch (DBException e) {
+                Log.getLog(PrefPageGeneral.class).error(e);
+            }
+        }
+    }
+
     private void createProductConfigurationLink(@NotNull Composite parent) {
         if (!(getContainer() instanceof IWorkbenchPreferenceContainer container)
             || PlatformUI.getWorkbench().getPreferenceManager().getElements(PreferenceManager.POST_ORDER).stream()
@@ -187,12 +213,18 @@ public class PrefPageGeneral extends AbstractPrefPage implements IWorkbenchPrefe
     protected void performDefaults() {
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
         UIUtils.setComboSelection(clientTimezone, store.getDefaultString(ModelPreferences.CLIENT_TIMEZONE));
+        if (perspectiveConfigurator != null) {
+            perspectiveConfigurator.resetSettings(store);
+        }
         super.performDefaults();
     }
 
     @Override
     public boolean performOk() {
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
+        if (perspectiveConfigurator != null) {
+            perspectiveConfigurator.saveSettings(store);
+        }
         PrefUtils.savePreferenceStore(store);
 
         if (DBConstants.DEFAULT_TIMEZONE.equals(clientTimezone.getText())) {
