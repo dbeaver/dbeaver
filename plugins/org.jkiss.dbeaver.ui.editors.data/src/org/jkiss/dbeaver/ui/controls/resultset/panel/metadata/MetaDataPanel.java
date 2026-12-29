@@ -216,16 +216,17 @@ public class MetaDataPanel extends ResultSetPanelBase {
     }
 
     private class MetaDataTable extends DatabaseObjectListControl<DBDAttributeBinding> {
-        MetaDataTable(Composite parent) {
-            super(parent, SWT.SHEET | SWT.BORDER, presentation.getController().getSite(), new TreeContentProvider() {
+        MetaDataTable(@NotNull Composite parent) {
+            super(parent, SWT.SHEET, presentation.getController().getSite(), new TreeContentProvider() {
+                @NotNull
                 @Override
-                public Object[] getChildren(Object parentElement) {
+                public Object[] getChildren(@NotNull Object parentElement) {
                     List<DBDAttributeBinding> nested = ((DBDAttributeBinding) parentElement).getNestedBindings();
                     return nested == null ? new Object[0] : nested.toArray(new Object[0]);
                 }
 
                 @Override
-                public boolean hasChildren(Object element) {
+                public boolean hasChildren(@NotNull Object element) {
                     return !CommonUtils.isEmpty(((DBDAttributeBinding) element).getNestedBindings());
                 }
             });
