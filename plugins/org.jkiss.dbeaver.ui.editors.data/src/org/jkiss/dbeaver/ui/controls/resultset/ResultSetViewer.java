@@ -260,9 +260,6 @@ public class ResultSetViewer extends Viewer
     private boolean actionsDisabled;
     private volatile boolean isUIUpdateRunning;
 
-    private final boolean isDarkHighContrast;
-    private final Color defaultBackground;
-    private final Color defaultForeground;
     private VerticalButton recordModeButton;
 
     // Theme listener
@@ -299,9 +296,6 @@ public class ResultSetViewer extends Viewer
         }
 
         loadPresentationSettings();
-        isDarkHighContrast = UIStyles.isDarkHighContrastTheme();
-        this.defaultBackground = isDarkHighContrast ? UIStyles.getDefaultWidgetBackground() : UIStyles.getDefaultTextBackground();
-        this.defaultForeground = isDarkHighContrast ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground();
 
         boolean supportsPanels = supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS);
 
@@ -583,8 +577,8 @@ public class ResultSetViewer extends Viewer
             updateToolbar();
         }
 
-        applySwitchFolderTheme(presentationSwitchFolder);
-        applySwitchFolderTheme(panelSwitchFolder);
+        UIUtils.applyMainFont(presentationSwitchFolder);
+        UIUtils.applyMainFont(panelSwitchFolder);
 
         for (var presentation : presentationManager.instances()) {
             if (presentation instanceof AbstractPresentation abstractPresentation) {
@@ -602,13 +596,6 @@ public class ResultSetViewer extends Viewer
         folder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
         CSSUtils.markConnectionTypeColor(folder);
         return folder;
-    }
-
-    private static void applySwitchFolderTheme(@Nullable VerticalFolder folder) {
-        if (folder != null && !folder.isDisposed()) {
-            UIUtils.applyMainFont(folder);
-            folder.setSelectionBackground(ResultSetThemeSettings.instance.cellHeaderBackground);
-        }
     }
 
     private void scheduleThemeUpdate() {
@@ -890,19 +877,13 @@ public class ResultSetViewer extends Viewer
     @NotNull
     @Override
     public Color getDefaultBackground() {
-        if (filtersPanel == null) {
-            return defaultBackground;
-        }
-        return isDarkHighContrast ? UIStyles.getDefaultWidgetBackground() : UIStyles.getDefaultTextBackground();
+        return UIStyles.isDarkHighContrastTheme() ? UIStyles.getDefaultWidgetBackground() : UIStyles.getDefaultTextBackground();
     }
 
     @NotNull
     @Override
     public Color getDefaultForeground() {
-        if (filtersPanel == null) {
-            return defaultForeground;
-        }
-        return UIStyles.getDefaultTextForeground();
+        return UIStyles.isDarkHighContrastTheme() ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground();
     }
 
     public void persistConfig() {

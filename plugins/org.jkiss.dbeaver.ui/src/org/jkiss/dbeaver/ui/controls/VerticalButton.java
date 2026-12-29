@@ -22,7 +22,7 @@ import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.*;
-import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
@@ -34,7 +34,7 @@ import org.eclipse.ui.services.IServiceLocator;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ui.ActionUtils;
-import org.jkiss.dbeaver.ui.UIColors;
+import org.jkiss.dbeaver.ui.BaseThemeSettings;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.utils.CommonUtils;
@@ -50,8 +50,8 @@ public class VerticalButton extends Canvas {
     private static final Insets TEXT_MARGIN = new Insets(4, 0, 4, 0);
     private static final int TEXT_SPACING = TEXT_MARGIN.bottom;
     private static final int MAX_HORIZONTAL_WIDTH = 80;
-    private static final int MIN_SELECTION_GREY_DIFFERENCE = 20;
-    private static final int SELECTION_TINT_PERCENT = 15;
+    private static final RGB LIGHT_SELECTION_BACKGROUND = new RGB(0xea, 0xea, 0xea);
+    private static final int DARK_SELECTION_TINT_PERCENT = 15;
     private static final int HOVER_BLEND_PERCENT = 50;
     private static final String ELLIPSIS = "…"; //$NON-NLS-1$
 
@@ -210,6 +210,12 @@ public class VerticalButton extends Canvas {
         return !CommonUtils.isEmpty(text) && (getFolder().getAppearance().showLabels() || image == null);
     }
 
+    @NotNull
+    private Font getSelectedFont() {
+        BaseThemeSettings theme = BaseThemeSettings.instance;
+        return getFont().equals(theme.partTitleFont) ? theme.partTitleBoldFont : theme.baseFontBold;
+    }
+
     @Override
     public Point computeSize(int wHint, int hHint, boolean changed) {
         GC gc = new GC(this);
@@ -231,6 +237,8 @@ public class VerticalButton extends Canvas {
         }
 
         if (hasText()) {
+            // Reserve the selected label's width so switching items does not change the layout.
+            gc.setFont(getSelectedFont());
             Point extent = gc.stringExtent(text);
             if (isHorizontal()) {
                 return new Point(
@@ -278,8 +286,6 @@ public class VerticalButton extends Canvas {
     private void paint(@NotNull PaintEvent e) {
         boolean selected = isSelected();
         Point size = getSize();
-        RGB background = e.gc.getBackground().getRGB();
-        boolean isDarkBG = UIUtils.isDark(background);
 
         boolean enabled = isEnabled();
         if (enabled && getFolder().isCheckCommandEnablement()) {
@@ -291,15 +297,10 @@ public class VerticalButton extends Canvas {
         }
         e.gc.setAntialias(SWT.ON);
         if (enabled && (selected || isHover)) {
-            Color selectionBackground = getFolder().getSelectionBackground();
-            RGB fill = selectionBackground == null
-                ? UIUtils.getColorRegistry().getRGB(isDarkBG ? UIColors.DARK_BACKGROUND : UIColors.SECONDARY_BACKGROUND)
-                : selectionBackground.getRGB();
-            // The light theme can use the same background for the part sash and the button.
-            if (fill == null || Math.abs(UIUtils.greyLevel(fill) - UIUtils.greyLevel(background)) < MIN_SELECTION_GREY_DIFFERENCE) {
-                Color tint = isDarkBG ? UIStyles.COLOR_WHITE : UIStyles.COLOR_BLACK;
-                fill = UIUtils.blend(tint.getRGB(), background, SELECTION_TINT_PERCENT);
-            }
+            RGB background = UIStyles.getDefaultWidgetBackground().getRGB();
+            RGB fill = UIUtils.isDark(background)
+                ? UIUtils.blend(UIStyles.COLOR_WHITE.getRGB(), background, DARK_SELECTION_TINT_PERCENT)
+                : LIGHT_SELECTION_BACKGROUND;
             if (!selected) {
                 fill = UIUtils.blend(fill, background, HOVER_BLEND_PERCENT);
             }
@@ -346,9 +347,13 @@ public class VerticalButton extends Canvas {
         }
 
         if (hasText()) {
+            if (selected) {
+                e.gc.setFont(getSelectedFont());
+            }
             if (!enabled) {
                 e.gc.setForeground(e.display.getSystemColor(SWT.COLOR_WIDGET_DISABLED_FOREGROUND));
             } else {
+                boolean isDarkBG = UIUtils.isDark(e.gc.getBackground().getRGB());
                 e.gc.setForeground(isDarkBG ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground());
             }
             if (isHorizontal()) {
