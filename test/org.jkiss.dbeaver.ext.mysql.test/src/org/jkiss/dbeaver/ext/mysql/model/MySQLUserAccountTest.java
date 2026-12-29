@@ -254,16 +254,41 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void mariaDBRolesAreExcludedFromLockAndUnlockTargets() throws Exception {
+        JDBCSession session = mariaDBSession(false, false);
+        MySQLDataSource source = (MySQLDataSource) session.getDataSource();
+        Mockito.when(source.getInfo()).thenReturn(Mockito.mock(DBPDataSourceInfo.class));
+        Mockito.when(source.getContainer().hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_METADATA)).thenReturn(true);
+        JDBCResultSet rows = mockUsers(session, MySQLConstants.QUERY_MARIADB_USERS);
+        Mockito.when(rows.next()).thenReturn(true, true, false);
+        Mockito.when(rows.getString("user")).thenReturn("analyst", "app");
+        Mockito.when(rows.getString("host")).thenReturn("", "%");
+        Mockito.when(rows.getString("is_role")).thenReturn("Y", "N");
+
+        List<MySQLUser> users = loadUsers(session, true, true);
+
+        Assertions.assertEquals(2, users.size());
+        MySQLUser role = users.getFirst();
+        Assertions.assertFalse(role.canChangeLockState(true));
+        role.setLocked(true);
+        Assertions.assertFalse(role.canChangeLockState(false));
+        role.refreshObjectState(monitor);
+        Assertions.assertTrue(users.getLast().canChangeLockState(true));
+        Mockito.verify(session).prepareStatement(Mockito.anyString());
+    }
+
+    @Test
     public void mariaDBFallsBackToUserViewWhenGlobalPrivIsDenied() throws Exception {
         JDBCSession session = mariaDBSession(false, false);
         JDBCPreparedStatement joined = Mockito.mock(JDBCPreparedStatement.class);
         Mockito.when(session.prepareStatement(MySQLConstants.QUERY_MARIADB_USERS)).thenReturn(joined);
         Mockito.when(joined.executeQuery()).thenThrow(
             new SQLException("SELECT denied", "42000", MySQLConstants.ER_TABLEACCESS_DENIED_ERROR));
-        mockUsers(session, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
+        JDBCResultSet rows = mockUsers(session, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
 
         List<MySQLUser> users = loadUsers(session, true, true);
 
+        Mockito.verify(rows).getString("is_role");
         Assertions.assertEquals(1, users.size());
         Assertions.assertEquals("app@localhost", users.getFirst().getName());
         Assertions.assertFalse(users.getFirst().isLocked());
@@ -405,6 +430,7 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
         Mockito.when(rows.getString(MySQLConstants.COL_ACCOUNT_LOCKED)).thenReturn("Y");
 
         Assertions.assertTrue(loadUsers(session, false, true).getFirst().isLocked());
+        Mockito.verify(rows, Mockito.never()).getString("is_role");
         Mockito.verify(session).prepareStatement(Mockito.anyString());
     }
 

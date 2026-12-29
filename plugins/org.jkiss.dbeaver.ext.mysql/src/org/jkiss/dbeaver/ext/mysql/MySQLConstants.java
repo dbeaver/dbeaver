@@ -158,7 +158,7 @@ public class MySQLConstants {
     public static final String QUERY_MARIADB_ACCOUNT_LOCKED =
         "SELECT JSON_VALUE(Priv, '$.account_locked') FROM mysql.global_priv WHERE User=? AND Host=?";
     private static final String MARIADB_USER_COLUMNS =
-        "u.User, u.Host, u.Password, u.ssl_type, u.ssl_cipher, u.x509_issuer, u.x509_subject, " +
+        "u.User, u.Host, u.is_role, u.Password, u.ssl_type, u.ssl_cipher, u.x509_issuer, u.x509_subject, " +
         "u.max_questions, u.max_updates, u.max_connections, u.max_user_connections";
     public static final String QUERY_MARIADB_USERS =
         "SELECT " + MARIADB_USER_COLUMNS + ", JSON_VALUE(g.Priv, '$.account_locked') AS account_locked " +

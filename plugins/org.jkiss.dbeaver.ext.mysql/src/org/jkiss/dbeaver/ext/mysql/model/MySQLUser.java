@@ -68,6 +68,7 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
     private int maxConnections;
     private int maxUserConnections;
 
+    private boolean role;
     private boolean locked;
 
     private List<MySQLGrant> grants;
@@ -92,6 +93,7 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
             this.maxUserConnections = JDBCUtils.safeGetInt(resultSet, "max_user_connections");
 
             if (dataSource.supportsAccountLock()) {
+                this.role = dataSource.isMariaDB() && JDBCUtils.safeGetBoolean(resultSet, "is_role", "Y");
                 this.locked = isLockedFlag(JDBCUtils.safeGetString(resultSet, MySQLConstants.COL_ACCOUNT_LOCKED));
             }
         } else {
@@ -326,7 +328,7 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
     }
 
     public boolean canChangeLockState(boolean lock) {
-        return isPersisted() && isLocked() != lock && dataSource.supportsAccountLock()
+        return isPersisted() && !role && isLocked() != lock && dataSource.supportsAccountLock()
             && !DBUtils.isReadOnly(this) && !dataSource.getContainer().isForceUseSingleConnection();
     }
 
@@ -350,7 +352,7 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
 
     @Override
     public void refreshObjectState(@NotNull DBRProgressMonitor monitor) throws DBCException {
-        if (!persisted || !dataSource.supportsAccountLock()) {
+        if (!persisted || role || !dataSource.supportsAccountLock()) {
             return;
         }
         String task = MySQLMessages.task_read_account_lock_state;
