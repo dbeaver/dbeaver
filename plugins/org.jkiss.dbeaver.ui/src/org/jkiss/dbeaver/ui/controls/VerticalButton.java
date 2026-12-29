@@ -237,15 +237,20 @@ public class VerticalButton extends Canvas {
         }
 
         if (hasText()) {
-            // Reserve the selected label's width so switching items does not change the layout.
-            gc.setFont(getSelectedFont());
-            Point extent = gc.stringExtent(text);
             if (isHorizontal()) {
+                // On Windows, enabling antialiasing in paint changes the text metrics.
+                gc.setAntialias(SWT.ON);
+                Point normal = gc.stringExtent(text);
+                gc.setFont(getSelectedFont());
+                Point selected = gc.stringExtent(text);
+                int width = Math.max(size.x, Math.max(normal.x, selected.x));
                 return new Point(
-                    Math.min(MAX_HORIZONTAL_WIDTH, Math.max(size.x, extent.x) + BASE_MARGIN.left + BASE_MARGIN.right),
-                    size.y + extent.y + BASE_MARGIN.top + BASE_MARGIN.bottom
+                    Math.min(MAX_HORIZONTAL_WIDTH, width + BASE_MARGIN.left + BASE_MARGIN.right),
+                    size.y + Math.max(normal.y, selected.y) + BASE_MARGIN.top + BASE_MARGIN.bottom
                 );
             }
+            gc.setFont(getSelectedFont());
+            Point extent = gc.stringExtent(text);
             size.x = size.x + extent.x;
             size.y = Math.max(size.y, extent.y);
 
@@ -266,16 +271,18 @@ public class VerticalButton extends Canvas {
 
     @NotNull
     private static String fitLabel(@NotNull GC gc, @NotNull String label, int width) {
+        // Fractional scaling can round the button width down. Let a full label use the margins.
         if (gc.stringExtent(label).x <= width) {
             return label;
         }
+        int availableWidth = width - BASE_MARGIN.left - BASE_MARGIN.right;
         // Keep combining marks and multi-code-point characters together.
         BreakIterator characters = BreakIterator.getCharacterInstance();
         characters.setText(label);
         String result = ELLIPSIS;
         for (int end = characters.next(); end != BreakIterator.DONE; end = characters.next()) {
             String candidate = label.substring(0, end) + ELLIPSIS;
-            if (gc.stringExtent(candidate).x > width) {
+            if (gc.stringExtent(candidate).x > availableWidth) {
                 break;
             }
             result = candidate;
@@ -357,7 +364,7 @@ public class VerticalButton extends Canvas {
                 e.gc.setForeground(isDarkBG ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground());
             }
             if (isHorizontal()) {
-                String label = fitLabel(e.gc, text, size.x - BASE_MARGIN.left - BASE_MARGIN.right);
+                String label = fitLabel(e.gc, text, Math.min(size.x, MAX_HORIZONTAL_WIDTH));
                 e.gc.drawString(label, (size.x - e.gc.stringExtent(label).x) / 2, offset, true);
             } else {
                 e.gc.drawString(text, offset, (size.x - e.gc.stringExtent(text).y) / 2, true);
