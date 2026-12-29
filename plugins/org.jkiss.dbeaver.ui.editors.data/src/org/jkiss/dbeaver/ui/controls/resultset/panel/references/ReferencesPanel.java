@@ -25,6 +25,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ui.DataEditorFeatures;
 import org.jkiss.dbeaver.ui.UIExecutionQueue;
 import org.jkiss.dbeaver.ui.UIUtils;
@@ -107,6 +108,7 @@ public class ReferencesPanel extends ResultSetPanelBase {
         if (this.resultsContainer == null) {
             this.resultsContainer = new ReferencesResultsContainer(referencesPlaceholder, presentation.getController());
             referencesPlaceholder.layout(true, true);
+            updateControls();
         }
 
         return this.resultsContainer;
@@ -153,8 +155,10 @@ public class ReferencesPanel extends ResultSetPanelBase {
     }
 
     @Override
-    public void contributeActions(IContributionManager manager) {
-
+    public void contributeActions(@NotNull IContributionManager manager) {
+        if (resultsContainer != null) {
+            resultsContainer.contributeActions(manager);
+        }
     }
 
 }

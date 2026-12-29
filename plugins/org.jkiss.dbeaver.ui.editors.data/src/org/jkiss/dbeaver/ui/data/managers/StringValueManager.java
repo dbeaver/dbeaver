@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ui.data.managers;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.data.DBDContentCached;
@@ -37,18 +38,19 @@ import java.util.Collection;
  */
 public class StringValueManager extends ContentValueManager {
 
-    private static final long PLAIN_STRING_MAX_LENGTH = 32;
-
     @NotNull
     @Override
     public IValueController.EditType[] getSupportedEditTypes() {
-        return new IValueController.EditType[] {IValueController.EditType.INLINE, IValueController.EditType.PANEL, IValueController.EditType.EDITOR};
+        return new IValueController.EditType[] {
+            IValueController.EditType.INLINE,
+            IValueController.EditType.PANEL,
+            IValueController.EditType.EDITOR
+        };
     }
 
+    @Nullable
     @Override
-    public IValueEditor createEditor(@NotNull IValueController controller)
-        throws DBException
-    {
+    public IValueEditor createEditor(@NotNull IValueController controller) throws DBException {
         DBPDataKind dataKind = controller.getValueType().getDataKind();
         switch (controller.getEditType()) {
             case INLINE:
@@ -67,8 +69,7 @@ public class StringValueManager extends ContentValueManager {
                     return null;
                 }
             case PANEL:
-                long maxLength = controller.getValueType().getMaxLength();
-                if (dataKind == DBPDataKind.NUMERIC || dataKind == DBPDataKind.DATETIME || dataKind == DBPDataKind.BOOLEAN || (maxLength > 0 && maxLength < PLAIN_STRING_MAX_LENGTH)) {
+                if (dataKind == DBPDataKind.NUMERIC || dataKind == DBPDataKind.DATETIME || dataKind == DBPDataKind.BOOLEAN) {
                     return new StringInlineEditor(controller);
                 } else {
                     return new ContentPanelEditor(controller);

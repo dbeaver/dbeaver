@@ -68,7 +68,6 @@ import org.jkiss.dbeaver.runtime.ui.UIServiceSQL;
 import org.jkiss.dbeaver.ui.*;
 import org.jkiss.dbeaver.ui.contentassist.ContentAssistUtils;
 import org.jkiss.dbeaver.ui.contentassist.ContentProposalExt;
-import org.jkiss.dbeaver.ui.controls.DoubleClickMouseAdapter;
 import org.jkiss.dbeaver.ui.controls.ListContentProvider;
 import org.jkiss.dbeaver.ui.controls.StyledTextUtils;
 import org.jkiss.dbeaver.ui.controls.VerticalButton;
@@ -1013,17 +1012,11 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
             setToolTipText(ResultSetMessages.sql_editor_resultset_filter_panel_btn_open_console);
             //setLayoutData(new GridData(GridData.FILL_BOTH));
 
-            this.addMouseListener(new DoubleClickMouseAdapter() {
-                @Override
-                public void onMouseDoubleClick(@NotNull MouseEvent e) {
-                    openEditorForActiveQuery();
+            addMouseListener(MouseListener.mouseUpAdapter(e -> {
+                if (e.button == 1 && getClientArea().contains(e.x, e.y)) {
+                    showObjectInfoPopup(e);
                 }
-
-                @Override
-                public void onMouseSingleClick(@NotNull MouseEvent e) {
-                    UIUtils.asyncExec(() -> showObjectInfoPopup(e));
-                }
-            });
+            }));
         }
 
         @Override
@@ -1040,7 +1033,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
             }
         }
 
-        private void showObjectInfoPopup(MouseEvent e) {
+        private void showObjectInfoPopup(@NotNull MouseEvent e) {
             if (popup != null) {
                 popup.dispose();
             }
