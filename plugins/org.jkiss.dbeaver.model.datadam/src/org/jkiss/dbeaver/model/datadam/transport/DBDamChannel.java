@@ -31,11 +31,13 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPMessageType;
+import org.jkiss.dbeaver.model.app.DBPPlatformLanguageManager;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSecretStore;
 import org.jkiss.dbeaver.model.datadam.internal.DDConnectionMessages;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.DBeaverNotifications;
 import org.jkiss.utils.BaseWebSocketClient;
 import org.jkiss.utils.HttpConstants;
@@ -50,6 +52,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -62,6 +65,8 @@ import java.util.function.Supplier;
 public final class DBDamChannel implements DDRemoteDamChannel {
 
     private static final Log log = Log.getLog(DBDamChannel.class);
+
+    private static final String HEADER_ACCEPT_LANGUAGE = "Accept-Language";
 
     // The limit applies to the complete UTF-8 WebSocket message, including RPC JSON and Base64 ciphertext.
     private static final int MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
@@ -85,6 +90,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private final RegistrationProvider registrations;
     private volatile String clientDamId;
     private final Supplier<BaseWebSocketClient> clients;
+    private final Supplier<String> uiLanguageTag;
     private final Duration heartbeatTimeout;
     private final long retryDelayMillis;
     private final List<Registration<DDRemoteDamMessageListener>> messageListeners = new ArrayList<>();
@@ -160,6 +166,20 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @NotNull Duration heartbeatTimeout,
         @NotNull Duration retryDelay
     ) throws DBException {
+        this(endpoint, hello, tokens, registrations, clients, DBDamChannel::getWorkbenchLanguageTag,
+            heartbeatTimeout, retryDelay);
+    }
+
+    DBDamChannel(
+        @NotNull URI endpoint,
+        @NotNull DDRemoteDamHandshakeRequest hello,
+        @NotNull TokenProvider tokens,
+        @NotNull RegistrationProvider registrations,
+        @NotNull Supplier<BaseWebSocketClient> clients,
+        @NotNull Supplier<String> uiLanguageTag,
+        @NotNull Duration heartbeatTimeout,
+        @NotNull Duration retryDelay
+    ) throws DBException {
         DDEndpoints.requireSecureWebSocketTransport(endpoint);
         this.endpoint = endpoint;
         this.hello = hello;
@@ -167,6 +187,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         this.tokens = tokens;
         this.registrations = registrations;
         this.clients = clients;
+        this.uiLanguageTag = uiLanguageTag;
         this.heartbeatTimeout = heartbeatTimeout;
         this.retryDelayMillis = retryDelay.toMillis();
         if (DDRemoteDamProtocol.encodeHandshakeRequest(hello).getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
@@ -423,6 +444,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             }
             Map<String, String> headers = new HashMap<>();
             headers.put(HttpConstants.HEADER_AUTHORIZATION, HttpConstants.BEARER_PREFIX + token);
+            headers.put(HEADER_ACCEPT_LANGUAGE, uiLanguageTag.get());
             if (hello.protocolVersion() != null) {
                 headers.put(DDProtocolVersion.HTTP_HEADER, hello.protocolVersion());
             }
@@ -453,6 +475,14 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         } catch (Exception e) {
             finish(attempt, !isAuthorizationFailure(e), NLS.bind(DDConnectionMessages.connect_failed, e.getClass().getSimpleName()), e);
         }
+    }
+
+    @NotNull
+    private static String getWorkbenchLanguageTag() {
+        if (DBWorkbench.isPlatformStarted() && DBWorkbench.getPlatform() instanceof DBPPlatformLanguageManager languageManager) {
+            return languageManager.getPlatformLanguage().getLanguageTag();
+        }
+        return Locale.ENGLISH.toLanguageTag();
     }
 
     @NotNull
