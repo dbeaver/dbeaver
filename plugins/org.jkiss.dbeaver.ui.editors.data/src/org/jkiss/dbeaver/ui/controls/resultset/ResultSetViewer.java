@@ -192,6 +192,8 @@ public class ResultSetViewer extends Viewer
     private ResultSetFilterPanel filtersPanel;
     @Nullable
     private FilterSettingsDialog filterSettingsDialog;
+    @Nullable
+    private FilterVisibilityEdits pendingVisibilityEdits;
     private final SashForm viewerSash;
 
     private final VerticalFolder panelSwitchFolder;
@@ -843,7 +845,21 @@ public class ResultSetViewer extends Viewer
     }
 
     public void setDataFilter(@NotNull final DBDDataFilter dataFilter, boolean refreshData) {
-        setDataFilter(dataFilter, refreshData, constraint -> false);
+        if (refreshData) {
+            refreshWithFilter(dataFilter);
+        } else {
+            Predicate<DBDAttributeConstraint> explicitVisibility = takeVisibilityEdits(dataFilter);
+            fireResultSetRefresh();
+            model.setDataFilter(dataFilter, explicitVisibility);
+            refreshPresentations(true, false, true);
+            updateFiltersText();
+        }
+    }
+
+    private record FilterVisibilityEdits(
+        @NotNull DBDDataFilter filter,
+        @NotNull Predicate<DBDAttributeConstraint> edits
+    ) {
     }
 
     void setDataFilter(
@@ -851,14 +867,24 @@ public class ResultSetViewer extends Viewer
         boolean refreshData,
         @NotNull Predicate<DBDAttributeConstraint> explicitVisibility
     ) {
-        if (refreshData) {
-            refreshWithFilter(dataFilter, explicitVisibility);
-        } else {
-            fireResultSetRefresh();
-            model.setDataFilter(dataFilter, explicitVisibility);
-            refreshPresentations(true, false, true);
-            updateFiltersText();
+        // Keep the public viewer hooks overridable. Only this apply operation carries the dialog edits.
+        FilterVisibilityEdits previous = pendingVisibilityEdits;
+        pendingVisibilityEdits = new FilterVisibilityEdits(dataFilter, explicitVisibility);
+        try {
+            setDataFilter(dataFilter, refreshData);
+        } finally {
+            pendingVisibilityEdits = previous;
         }
+    }
+
+    @NotNull
+    private Predicate<DBDAttributeConstraint> takeVisibilityEdits(@Nullable DBDDataFilter filter) {
+        FilterVisibilityEdits pending = pendingVisibilityEdits;
+        if (pending == null || pending.filter() != filter) {
+            return constraint -> false;
+        }
+        pendingVisibilityEdits = null;
+        return pending.edits();
     }
 
     @Override
@@ -4506,13 +4532,7 @@ public class ResultSetViewer extends Viewer
     }
 
     public void refreshWithFilter(@Nullable DBDDataFilter filter) {
-        refreshWithFilter(filter, constraint -> false);
-    }
-
-    private void refreshWithFilter(
-        @Nullable DBDDataFilter filter,
-        @NotNull Predicate<DBDAttributeConstraint> explicitVisibility
-    ) {
+        Predicate<DBDAttributeConstraint> explicitVisibility = takeVisibilityEdits(filter);
         if (!checkForChanges()) {
             return;
         }
