@@ -18,6 +18,8 @@ package org.jkiss.dbeaver.model.sql;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.mssql.model.SQLServerDialectMssql;
+import org.jkiss.dbeaver.ext.oracle.model.OracleSQLDialect;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -118,6 +120,23 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
             List<String> unresolved = new ArrayList<>();
             metadata.recognize(sql).collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
             Assertions.assertEquals(List.of("missing"), unresolved, sql);
+        }
+    }
+
+    @Test
+    void resolvesImplicitRecursiveCtesInSqlServerAndOracle() {
+        for (SQLDialect dialect : List.of(new SQLServerDialectMssql(), new OracleSQLDialect())) {
+            var syntax = new SQLSyntaxManager();
+            syntax.init(dialect, DBWorkbench.getPlatform().getPreferenceStore());
+            var context = new SQLQueryRecognitionContext(new VoidProgressMonitor(), null, false, false, syntax, dialect);
+            var model = SQLQueryModelRecognizer.recognizeQuery(context, """
+                WITH numbers(n) AS (SELECT id FROM seed UNION ALL SELECT n + 1 FROM numbers WHERE n < 3)
+                SELECT * FROM numbers
+                """);
+            Assertions.assertNotNull(model);
+            List<String> unresolved = new ArrayList<>();
+            model.collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
+            Assertions.assertEquals(List.of("seed"), unresolved, dialect.getDialectName());
         }
     }
 

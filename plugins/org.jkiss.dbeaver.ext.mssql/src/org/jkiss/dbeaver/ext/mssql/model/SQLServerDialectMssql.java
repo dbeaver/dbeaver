@@ -50,6 +50,11 @@ public class SQLServerDialectMssql extends SQLServerDialectBase {
             return GLOBAL_VARIABLES;
         }
 
+        @Override
+        public boolean supportsImplicitRecursiveCte() {
+            return true;
+        }
+
         @NotNull
         @Override
         public Set<String> getSignatureModifierKeywords() {

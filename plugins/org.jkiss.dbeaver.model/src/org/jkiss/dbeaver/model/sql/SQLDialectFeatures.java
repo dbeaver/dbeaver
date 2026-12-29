@@ -114,6 +114,11 @@ public interface SQLDialectFeatures {
         return ArraySubquerySemantics.DEFAULT;
     }
 
+    /** Whether a CTE can reference itself without an explicit RECURSIVE keyword. */
+    default boolean supportsImplicitRecursiveCte() {
+        return false;
+    }
+
     /**
      * Whether RETURNS TABLE column names are visible as variables in the routine body.
      */
