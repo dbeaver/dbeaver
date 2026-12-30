@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ui.controls.resultset.actions;
 
 import org.eclipse.jface.dialogs.IDialogConstants;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Shell;
 import org.jkiss.code.NotNull;
@@ -26,6 +27,7 @@ import org.jkiss.dbeaver.model.data.hints.DBDValueHint;
 import org.jkiss.dbeaver.registry.configurator.UIPropertyConfiguratorDescriptor;
 import org.jkiss.dbeaver.ui.IObjectPropertyConfigurator;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetViewer;
+import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.dialogs.BaseDialog;
 
 public class HintConfigurationAction extends AbstractResultSetViewerAction {
@@ -41,7 +43,7 @@ public class HintConfigurationAction extends AbstractResultSetViewerAction {
         @NotNull DBDValueHint hint,
         @NotNull UIPropertyConfiguratorDescriptor configDescriptor
     ) {
-        super(resultSetViewer, hint.getHintDescription() + " ...");
+        super(resultSetViewer, NLS.bind(ResultSetMessages.hints_configure_action, hint.getHintDescription()));
         this.attr = attr;
         this.hint = hint;
         this.configDescriptor = configDescriptor;

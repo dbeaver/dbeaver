@@ -103,7 +103,7 @@ record ValueHintReference(@NotNull List<Reference> references) implements DBDVal
     @Override
     public String getActionText() {
         if (references.size() > 1) {
-            return ResultSetMessages.hints_navigate_to + "...";
+            return ResultSetMessages.hints_navigate_to_action;
         } else {
             return NLS.bind(ResultSetMessages.hints_navigate_to_target, references.getFirst().toDisplayString());
         }
