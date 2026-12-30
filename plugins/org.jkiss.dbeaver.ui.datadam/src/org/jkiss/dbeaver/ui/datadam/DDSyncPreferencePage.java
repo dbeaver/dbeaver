@@ -308,9 +308,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         Composite group = UIUtils.createTitledComposite(
             parent, DDTrackingUIMessages.sync_preference_page_dam_information_group, 2, GridData.FILL_HORIZONTAL
         );
-        damIdText = UIUtils.createLabelText(
-            group, DDTrackingUIMessages.sync_preference_page_dam_id_label, "", SWT.READ_ONLY | SWT.BORDER
-        );
+        damIdText = UIUtils.createLabelText(group, "ID", "", SWT.READ_ONLY | SWT.BORDER); //$NON-NLS-1$
         damNameText = UIUtils.createLabelText(group, DDTrackingUIMessages.sync_preference_page_dam_name_label, "");
         damNameText.setMessage(DDTrackingUIMessages.sync_preference_page_dam_name_not_set);
         damNameText.addVerifyListener(e -> {
