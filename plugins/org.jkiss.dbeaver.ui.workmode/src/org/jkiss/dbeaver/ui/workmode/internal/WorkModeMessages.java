@@ -14,12 +14,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.ui.workmode;
+package org.jkiss.dbeaver.ui.workmode.internal;
 
 import org.eclipse.osgi.util.NLS;
 
 public final class WorkModeMessages extends NLS {
-    private static final String BUNDLE_NAME = "org.jkiss.dbeaver.ui.workmode.WorkModeMessages"; //$NON-NLS-1$
+    private static final String BUNDLE_NAME = "org.jkiss.dbeaver.ui.workmode.internal.WorkModeMessages"; //$NON-NLS-1$
 
     public static String work_mode_sql;
     public static String work_mode_title;

@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.ui.IObjectPropertyConfigurator;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.workmode.internal.WorkModeMessages;
 
 public final class WorkModePreferences implements IObjectPropertyConfigurator<IPerspectiveRegistry, DBPPreferenceStore> {
     static final String AI_FIRST = "ui.workMode.aiFirst";
