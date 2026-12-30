@@ -309,7 +309,9 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             parent, DDTrackingUIMessages.sync_preference_page_dam_information_group, 2, GridData.FILL_HORIZONTAL
         );
         damIdText = UIUtils.createLabelText(group, "ID", "", SWT.READ_ONLY | SWT.BORDER); //$NON-NLS-1$
+        damIdText.setToolTipText(DDTrackingUIMessages.sync_preference_page_dam_id_hint);
         damNameText = UIUtils.createLabelText(group, DDTrackingUIMessages.sync_preference_page_dam_name_label, "");
+        damNameText.setToolTipText(DDTrackingUIMessages.sync_preference_page_dam_name_hint);
         damNameText.setMessage(DDTrackingUIMessages.sync_preference_page_dam_name_not_set);
         damNameText.addVerifyListener(e -> {
             String text = damNameText.getText();
@@ -350,8 +352,10 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             parent,
             DDTrackingUIMessages.sync_preference_page_dam_description_label,
             "");
-        damDescriptionText.setToolTipText(NLS.bind(DDTrackingUIMessages.sync_preference_page_dam_description_max_length,
-            DDRemoteDam.MAX_DAM_DESCRIPTION_LENGTH));
+        String lengthWarning = NLS.bind(
+            DDTrackingUIMessages.sync_preference_page_dam_description_max_length, DDRemoteDam.MAX_DAM_DESCRIPTION_LENGTH
+        );
+        damDescriptionText.setToolTipText(DDTrackingUIMessages.sync_preference_page_dam_description_hint + "\n" + lengthWarning);
         damDescriptionText.addVerifyListener(e -> {
             String text = damDescriptionText.getText();
             String description = text.substring(0, e.start) + e.text + text.substring(e.end);
@@ -371,9 +375,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         spacerLayout.exclude = true;
         damDescriptionWarningSpacer.setLayoutData(spacerLayout);
         damDescriptionWarningSpacer.setVisible(false);
-        damDescriptionWarning = new CInfoLabel(parent,
-            NLS.bind(DDTrackingUIMessages.sync_preference_page_dam_description_max_length, DDRemoteDam.MAX_DAM_DESCRIPTION_LENGTH),
-            DBIcon.SMALL_WARNING, 480);
+        damDescriptionWarning = new CInfoLabel(parent, lengthWarning, DBIcon.SMALL_WARNING, 480);
         GridData warningLayout = (GridData) damDescriptionWarning.getLayoutData();
         warningLayout.exclude = true;
         damDescriptionWarning.setVisible(false);
