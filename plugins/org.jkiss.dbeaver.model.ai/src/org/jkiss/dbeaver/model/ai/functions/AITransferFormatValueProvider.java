@@ -52,8 +52,8 @@ public abstract class AITransferFormatValueProvider implements AIFunctionParamet
             .distinct()
             .collect(Collectors.joining(", "));
         String aliases = processors.stream()
-            .filter(processor -> !processor.getAIFormatId().equalsIgnoreCase(processor.getName()))
-            .map(processor -> "'" + processor.getAIFormatId() + "' selects '" + processor.getName() + "'")
+            .filter(processor -> !processor.getAIFormatId().equalsIgnoreCase(processor.getAIFormatName()))
+            .map(processor -> "'" + processor.getAIFormatId() + "' selects '" + processor.getAIFormatName() + "'")
             .collect(Collectors.joining(", "));
         String description = "Every registered " + getDirection() + " format identifier is supported. " +
             "When listing or offering formats, include every identifier: " + identifiers;

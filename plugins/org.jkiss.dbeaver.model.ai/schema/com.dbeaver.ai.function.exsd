@@ -57,7 +57,12 @@
          </attribute>
          <attribute name="name" type="string" use="required">
             <annotation>
-               <documentation>Function name used by AI assistant</documentation>
+               <documentation>Localized display name</documentation>
+            </annotation>
+         </attribute>
+         <attribute name="aiName" type="string">
+            <annotation>
+               <documentation>Original English title for MCP tools. Defaults to name for existing contributions.</documentation>
             </annotation>
          </attribute>
          <attribute name="class" type="string">

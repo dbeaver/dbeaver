@@ -39,9 +39,8 @@
 .confirmation-title {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
     font-weight: 400;
     font-size: var(--font-size);
 }

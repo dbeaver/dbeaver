@@ -84,7 +84,7 @@ public class DDMcpAiFunctionCatalog {
         List<DDMcpFunctionParameter> parameters = new ArrayList<>(connectionParameters);
         Arrays.stream(function.getParameters()).map(this::describeParameter).forEach(parameters::add);
         return new DDMcpFunctionDescriptor(
-            getFunctionId(function), function.getName(), function.getAiDescription(), parameters,
+            getFunctionId(function), function.getAiName(), function.getAiDescription(), parameters,
             function.isReadOnlyHint(), function.isDestructiveHint(), function.isIdempotentHint()
         );
     }

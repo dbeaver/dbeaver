@@ -45,6 +45,7 @@ public class DataTransferProcessorDescriptor extends AbstractDescriptor implemen
     private final String id;
     private final String shortId;
     private final String aiFormatId;
+    private final String aiFormatName;
     private final ObjectType processorType;
     private final List<ObjectType> sourceTypes = new ArrayList<>();
     private final String name;
@@ -65,6 +66,7 @@ public class DataTransferProcessorDescriptor extends AbstractDescriptor implemen
         this.id = config.getAttribute("id");
         this.shortId = config.getAttribute("shortId");
         this.aiFormatId = config.getAttribute("aiFormatId");
+        this.aiFormatName = config.getAttribute("aiFormatName");
         this.processorType = new ObjectType(config.getAttribute("class"));
         this.name = config.getAttribute("label");
         this.description = config.getAttribute("description");
@@ -102,6 +104,11 @@ public class DataTransferProcessorDescriptor extends AbstractDescriptor implemen
             return shortId;
         }
         return getProcessorFileExtension();
+    }
+
+    @NotNull
+    public String getAIFormatName() {
+        return CommonUtils.isEmpty(aiFormatName) ? getAIFormatId() : aiFormatName;
     }
 
     @NotNull

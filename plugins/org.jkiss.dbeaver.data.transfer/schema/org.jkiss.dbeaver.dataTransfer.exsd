@@ -41,6 +41,9 @@
          <attribute name="id" type="string" use="required"><annotation><appInfo><meta.attribute kind="identifier"/></appInfo></annotation></attribute>
          <attribute name="shortId" type="string"/>
          <attribute name="aiFormatId" type="string"/>
+         <attribute name="aiFormatName" type="string">
+            <annotation><documentation>English format name for AI providers when it differs from the format identifier.</documentation></annotation>
+         </attribute>
          <attribute name="class" type="string" use="required"><annotation><appInfo><meta.attribute kind="java" basedOn=":org.jkiss.dbeaver.tools.transfer.IDataTransferProcessor"/></appInfo></annotation></attribute>
          <attribute name="label" type="string" use="required"><annotation><appInfo><meta.attribute translatable="true"/></appInfo></annotation></attribute>
          <attribute name="description" type="string"><annotation><appInfo><meta.attribute translatable="true"/></appInfo></annotation></attribute>

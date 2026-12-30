@@ -45,6 +45,20 @@ class AITextExportFormatValueProviderTest {
     }
 
     @Test
+    void formatAliasesUseEnglishNamesRegardlessOfDisplayLanguage() {
+        DataTransferNodeDescriptor node = Mockito.mock(DataTransferNodeDescriptor.class);
+        DataTransferProcessorDescriptor php = processor("php", false);
+        Mockito.when(php.getName()).thenReturn("Исходный код");
+        Mockito.when(php.getAIFormatName()).thenReturn("Source code");
+        Mockito.when(node.getProcessors()).thenReturn(new DataTransferProcessorDescriptor[] {php});
+
+        String description = provider(node).getValidValuesDescription();
+        Assertions.assertNotNull(description);
+        Assertions.assertTrue(description.contains("'php' selects 'Source code'"));
+        Assertions.assertFalse(description.contains(php.getName()));
+    }
+
+    @Test
     void fileExportProviderStillIncludesBinaryFormats() {
         DataTransferNodeDescriptor node = Mockito.mock(DataTransferNodeDescriptor.class);
         DataTransferProcessorDescriptor csv = processor("csv", false);
@@ -86,6 +100,7 @@ class AITextExportFormatValueProviderTest {
     private static DataTransferProcessorDescriptor processor(@NotNull String format, boolean binary) {
         DataTransferProcessorDescriptor processor = Mockito.mock(DataTransferProcessorDescriptor.class);
         Mockito.when(processor.getAIFormatId()).thenReturn(format);
+        Mockito.when(processor.getAIFormatName()).thenReturn(format);
         Mockito.when(processor.isBinaryFormat()).thenReturn(binary);
         return processor;
     }
