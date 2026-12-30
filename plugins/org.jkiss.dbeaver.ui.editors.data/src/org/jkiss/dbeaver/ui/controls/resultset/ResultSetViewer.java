@@ -165,7 +165,6 @@ public class ResultSetViewer extends Viewer
     private static final int MIN_PANEL_TOOLBAR_HEIGHT = 28;
     private static final int THEME_UPDATE_DELAY_MS = 250;
     static final int PANEL_MARGIN = 4;
-    private static final int VERTICAL_BUTTON_SPACING = 2;
 
     public static final String EMPTY_TRANSFORMER_NAME = "Default";
     public static final String CONTROL_ID = ResultSetViewer.class.getSimpleName();
@@ -591,9 +590,6 @@ public class ResultSetViewer extends Viewer
     @NotNull
     private VerticalFolder createSwitchFolder(int side, @Nullable String preferenceKey) {
         VerticalFolder folder = new VerticalFolder(mainPanel, side, preferenceKey);
-        GridLayout layout = (GridLayout) folder.getLayout();
-        layout.marginWidth = PANEL_MARGIN;
-        layout.verticalSpacing = VERTICAL_BUTTON_SPACING;
         folder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
         CSSUtils.markConnectionTypeColor(folder);
         return folder;
@@ -1176,9 +1172,7 @@ public class ResultSetViewer extends Viewer
                 // Add all panels
                 for (final ResultSetPanelDescriptor panel : availablePanels) {
                     VerticalButton panelButton = new VerticalButton(panelSwitchFolder, SWT.RIGHT | SWT.CHECK);
-                    GridData gd = new GridData(GridData.VERTICAL_ALIGN_BEGINNING);
-                    gd.verticalIndent = 2;
-                    panelButton.setLayoutData(gd);
+                    panelButton.setLayoutData(new GridData(GridData.VERTICAL_ALIGN_BEGINNING));
                     panelButton.setData(panel);
                     panelButton.setImage(DBeaverIcons.getImage(panel.getIcon()));
                     panelButton.setToolTipText(panel.getLabel());
@@ -3638,7 +3632,7 @@ public class ResultSetViewer extends Viewer
 
         {
             menuManager.add(new Separator());
-            MenuManager configLevelMenu = new MenuManager("Configure for");
+            MenuManager configLevelMenu = new MenuManager(ResultSetMessages.hints_configure_for);
             configLevelMenu.setRemoveAllWhenShown(true);
             configLevelMenu.addMenuListener(this::fillAttributeHintsConfigLevelMenu);
             menuManager.add(configLevelMenu);
@@ -3667,7 +3661,7 @@ public class ResultSetViewer extends Viewer
         if (hdList.isEmpty()) {
             return;
         }
-        menuManager.add(new EmptyAction(getHintObjectLabel(ho) + " hints"));
+        menuManager.add(new EmptyAction(getHintObjectLabel(ho)));
         int hintOptions = DBDValueHintProvider.OPTION_APPROXIMATE;
         if (this.isRecordMode()) {
             hintOptions |= DBDValueHintProvider.OPTION_RECORD_MODE;
@@ -3696,11 +3690,11 @@ public class ResultSetViewer extends Viewer
         }
     }
 
-    private static @NotNull String getHintObjectLabel(DBDValueHintProvider.HintObject ho) {
+    private static @NotNull String getHintObjectLabel(@NotNull DBDValueHintProvider.HintObject ho) {
         return switch (ho) {
-            case CELL -> "Cell";
-            case COLUMN -> "Column";
-            case ROW -> "Row";
+            case CELL -> ResultSetMessages.hints_cell;
+            case COLUMN -> ResultSetMessages.hints_column;
+            case ROW -> ResultSetMessages.hints_row;
         };
     }
 
