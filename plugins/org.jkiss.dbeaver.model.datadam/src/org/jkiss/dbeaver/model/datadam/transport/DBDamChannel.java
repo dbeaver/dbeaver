@@ -363,6 +363,15 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         return streams;
     }
 
+    public boolean supportsStreaming() throws DBException {
+        synchronized (lock) {
+            if (current == null || current.session == null) {
+                throw new DBException("Desktop message channel is not connected");
+            }
+            return current.wireVersion == WireVersion.V2;
+        }
+    }
+
     @NotNull
     private CompletionStage<Void> send(@NotNull DDRemoteDamMessage message, @NotNull Attempt source) {
         var frame = new TextFrame(DDRemoteDamProtocol.encode(message));
