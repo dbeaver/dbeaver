@@ -43,6 +43,12 @@ CTabFolder, .EditorStack, .MPartStack {
     swt-tab-renderer: url('bundleclass://org.jkiss.dbeaver.core/org.jkiss.dbeaver.ui.e4.DBeaverCTabFolderRenderer');
 }
 
+CTabFolder,
+#org-eclipse-ui-editorss CTabFolder,
+#org-eclipse-ui-editorss CTabFolder.active {
+    swt-selected-tab-fill: '#org-eclipse-ui-workbench-INACTIVE_TAB_BG_START';
+}
+
 #org-eclipse-ui-editorss CTabFolder.coloredByConnectionType {
     /* Workaround for org.eclipse.e4.ui.workbench.renderers.swt.CTabRendering.TAB_OUTLINE_WIDTH */
     padding: 0px -1px -1px -1px;
