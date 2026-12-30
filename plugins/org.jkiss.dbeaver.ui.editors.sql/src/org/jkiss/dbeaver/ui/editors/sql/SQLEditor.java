@@ -3802,7 +3802,8 @@ public class SQLEditor extends SQLEditorBase implements
             DatabaseEditorUtils.setPartBackground(this, sqlEditorPanel);
         }
         if (resultTabs != null && !resultTabs.isDisposed()) {
-            // The folder inherits the datasource from resultsSash. Only the tab renderer needs a refresh.
+            // Result controls resolve their connection color from resultsSash when CSS is applied.
+            CSSUtils.applyStyles(resultTabs);
             resultTabs.redraw();
         }
         // Native toolbar items must be restyled after the datasource marker is set.
