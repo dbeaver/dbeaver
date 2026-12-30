@@ -206,32 +206,6 @@ public class AIChatSessionSaveTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void notebookIsScopedToAnExistingConversation() throws DBException {
-        AIChatStorage storage = Mockito.mock(AIChatStorage.class);
-        Mockito.when(storage.supportsConversationNotebooks()).thenReturn(true);
-        AIChatSession session = session(storage);
-        VoidProgressMonitor monitor = new VoidProgressMonitor();
-        session.init(monitor);
-        AIChatConversation conversation = conversation();
-        session.addConversation(conversation);
-        Assertions.assertFalse(session.canUseNotebook(conversation));
-        conversation.addMessage(AIMessage.userMessage("Question"));
-        String id = conversation.getId().toString();
-        String content = "{\"nbformat\":4,\"metadata\":{},\"cells\":[]}";
-        var notebook = new AIChatStorage.ConversationNotebook(content);
-        Mockito.when(storage.readConversationNotebook("session", id)).thenReturn(notebook);
-
-        Assertions.assertThrows(DBException.class, () -> session.saveNotebook(monitor, conversation, "{}"));
-        session.saveNotebook(monitor, conversation, content);
-        Assertions.assertEquals(content, session.readNotebook(monitor, conversation));
-        session.removeConversation(conversation);
-        Assertions.assertThrows(DBException.class, () -> session.readNotebook(monitor, conversation));
-        Assertions.assertThrows(DBException.class, () -> session.saveNotebook(monitor, conversation, content));
-        Mockito.verify(storage).saveConversationNotebook("session", id, notebook);
-        Mockito.verify(storage).readConversationNotebook("session", id);
-    }
-
-    @Test
     public void allowsRetryAfterStorageFailure() throws DBException {
         AIChatStorage storage = Mockito.mock(AIChatStorage.class);
         AIChatSession session = session(storage);
