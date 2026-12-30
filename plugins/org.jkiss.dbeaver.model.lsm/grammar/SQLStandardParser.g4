@@ -3205,7 +3205,8 @@ dollarBodyElement: proceduralTryCatch|proceduralBlock|proceduralIf|proceduralCas
 proceduralBlock: (DECLARE proceduralDeclarations)? BEGIN (NOT? ATOMIC)? proceduralStatements proceduralExceptionSection?
     (END identifier? | EOF);
 proceduralDeclarations: (proceduralDeclaration Semicolon)*;
-proceduralStatements: (proceduralStatement Semicolon?)*;
+// Recover orphan commas only at list entry or after a consumed semicolon, not after a potentially incomplete SELECT.
+proceduralStatements: proceduralStrayComma* (proceduralStatement (Semicolon proceduralStrayComma*)?)*;
 proceduralStatement: proceduralTryCatch|proceduralBlock|proceduralIf|proceduralCase|proceduralLoop|proceduralRepeat|localRoutineDeclaration
     |cursorDeclaration|cursorOperation|localRelationDeclaration|declaredLocalVariable
     |createTableStatement|dropTableStatement|selectStatementSingleRow|directSqlDataStatement
@@ -3238,7 +3239,7 @@ oracleExceptionHandler: WHEN oracleExceptionName (OR oracleExceptionName)* THEN 
 oracleExceptionName: OTHERS | qualifiedName;
 proceduralCondition: (~(THEN|DO|LOOP|Semicolon|BEGIN|DECLARE|END|ELSE|ELSEIF|ELSIF|EXCEPTION))+;
 // Structured statement starts must not also enter the unknown-statement fallback.
-proceduralStatementTokens: ~(Semicolon|Period|BEGIN|DECLARE|END|ELSE|ELSEIF|ELSIF|THEN|WHEN|IF|CASE|LOOP|WHILE|FOR|REPEAT|UNTIL|EXCEPTION|
+proceduralStatementTokens: ~(Semicolon|Period|Comma|BEGIN|DECLARE|END|ELSE|ELSEIF|ELSIF|THEN|WHEN|IF|CASE|LOOP|WHILE|FOR|REPEAT|UNTIL|EXCEPTION|
     SELECT|WITH|INSERT|UPDATE|DELETE|MERGE|CALL|EXEC|EXECUTE|OPEN|FETCH|CLOSE|DEALLOCATE|FUNCTION|PROCEDURE|PROC)
     (~(Semicolon|BEGIN|END|ELSE|ELSEIF|ELSIF|THEN|WHEN|IF|CASE|LOOP|WHILE|FOR|REPEAT|UNTIL|EXCEPTION))*;
 
@@ -3424,3 +3425,4 @@ localVariableDeclarationContents: VARIABLE? (
     | identifier (DEFAULT valueExpression)?
 );
 explainJsonFormatName: JSON;
+proceduralStrayComma: bad=Comma {notifyErrorListeners($bad, "Unexpected comma between procedural statements", null);};
