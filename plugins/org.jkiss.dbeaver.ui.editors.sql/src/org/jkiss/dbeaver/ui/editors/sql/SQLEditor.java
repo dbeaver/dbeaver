@@ -28,6 +28,7 @@ import org.eclipse.core.filesystem.IFileStore;
 import org.eclipse.core.resources.*;
 import org.eclipse.core.runtime.*;
 import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.e4.ui.model.application.ui.menu.MToolItem;
 import org.eclipse.jface.action.*;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.MessageDialog;
@@ -189,6 +190,7 @@ public class SQLEditor extends SQLEditorBase implements
 
     private static final String SIDE_TOP_TOOLBAR_CONTRIBUTION_ID = "toolbar:org.jkiss.dbeaver.ui.editors.sql.toolbar.side.top";
     private static final String SIDE_BOTTOM_TOOLBAR_CONTRIBUTION_ID = "toolbar:org.jkiss.dbeaver.ui.editors.sql.toolbar.side.bottom";
+    private static final String E4_MODEL_ELEMENT = "modelElement";
 
     private static final String MULTIPLE_RESULTS_PER_TAB_PROPERTY = "org.jkiss.dbeaver.ui.editors.sql.multipleResultsPerTab.isEnabled";
 
@@ -1584,10 +1586,12 @@ public class SQLEditor extends SQLEditorBase implements
         ToolItem toolItem = getViewToolItem(SQLEditorCommands.CMD_MULTIPLE_RESULTS_PER_TAB);
         if (toolItem != null) {
             boolean multipleResultsPerTab = this.isMultipleResultsPerTabEnabled();
-            toolItem.setImage(multipleResultsPerTab
-                ? MultipleResultsPerTabMenuContribution.FALSE_IMAGE
-                : MultipleResultsPerTabMenuContribution.TRUE_IMAGE
-            );
+            DBIcon icon = multipleResultsPerTab ? UIIcon.SQL_MULTIPLE_RESULTS_PER_TAB_TRUE : UIIcon.SQL_MULTIPLE_RESULTS_PER_TAB_FALSE;
+            // IconThemeManager reads the toolbar model on repaint, so keep it in sync with this editor.
+            if (toolItem.getData(E4_MODEL_ELEMENT) instanceof MToolItem model && !icon.getLocation().equals(model.getIconURI())) {
+                model.setIconURI(icon.getLocation());
+            }
+            toolItem.setImage(DBeaverIcons.getImage(icon));
             toolItem.setSelection(multipleResultsPerTab);
         }
     }
