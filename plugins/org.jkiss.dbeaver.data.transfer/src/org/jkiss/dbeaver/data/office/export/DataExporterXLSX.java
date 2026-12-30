@@ -149,7 +149,12 @@ public class DataExporterXLSX extends StreamExporterAbstract implements IAppenda
             default -> "thin";
         };
         headerFont = CommonUtils.toString(properties.get(PROP_HEADER_FONT), "BOLD");
-        header = CommonUtils.toString(properties.get(PROP_HEADER), "label");
+        header = switch (CommonUtils.toString(properties.get(PROP_HEADER), "label")) {
+            case "none" -> "none";
+            case "description" -> "description";
+            case "both" -> "both";
+            default -> "label";
+        };
         rowNumber = CommonUtils.getBoolean(properties.get(PROP_ROWNUMBER), false);
         boolTrue = CommonUtils.toString(properties.get(PROP_TRUESTRING), "true");
         boolFalse = CommonUtils.toString(properties.get(PROP_FALSESTRING), "false");
