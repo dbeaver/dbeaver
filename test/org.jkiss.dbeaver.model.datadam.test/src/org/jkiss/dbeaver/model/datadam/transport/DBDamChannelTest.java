@@ -131,9 +131,37 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         }
     }
 
+    @Test
+    void acceptsLegacyReadyAndNegotiatesStreamingAgainOnResume() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        try (var channel = channel(clients, resource -> "token")) {
+            channel.observeState(events);
+            channel.start();
+            Peer legacy = clients.next();
+            legacy.open();
+            expectHello(legacy.nextSent());
+            legacy.text("""
+                {"type":"ready","payload":{"damSessionId":"session","accountId":"%s"}}
+                """.formatted(ACCOUNT_ID));
+            Assertions.assertEquals(ACCOUNT_ID, take(events.connected).accountId());
+
+            UUID id = UUID.randomUUID();
+            channel.streams().open(id).close();
+            channel.send(MESSAGE).toCompletableFuture().get(1, TimeUnit.SECONDS);
+            Assertions.assertEquals(DDRemoteDamProtocol.encode(MESSAGE), legacy.nextSent().text());
+
+            legacy.listener.onClose(legacy.socket, 1008, "Disconnected");
+            Assertions.assertEquals("session", take(events.disconnected).damSessionId());
+            Peer upgraded = resumed(clients, events, "session");
+            channel.streams().open(id).close();
+            Assertions.assertEquals(encodeStreamControl(Command.ABORT, id), upgraded.nextSent().text());
+        }
+    }
+
     @ParameterizedTest
     @NullSource
-    @ValueSource(strings = {"", ",\"wireVersion\":1"})
+    @ValueSource(strings = {",\"wireVersion\":3", ",\"wireVersion\":null"})
     void stopsWithoutRetryingOnWireVersionMismatch(@Nullable String readyVersionField) throws Exception {
         Clients clients = new Clients();
         Events events = new Events();

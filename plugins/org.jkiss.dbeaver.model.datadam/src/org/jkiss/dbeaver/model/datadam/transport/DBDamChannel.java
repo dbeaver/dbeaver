@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.model.datadam.transport;
 
 import com.dbeaver.datadam.api.base.DDProtocolVersion;
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamProtocol;
+import com.dbeaver.datadam.dam.remote.api.DDRemoteDamProtocol.WireVersion;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
@@ -404,6 +405,9 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             if (attempt == null || attempt.session == null) {
                 return failed("Desktop message channel is not connected");
             }
+            if (attempt.wireVersion != WireVersion.V2) {
+                return failed("The server does not support streaming");
+            }
         }
         var outgoing = new Outgoing(frame);
         String rejection = enqueueOutgoing(outgoing, attempt);
@@ -691,14 +695,14 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     }
 
     private void deliverBinary(@NotNull Attempt attempt, @NotNull ByteBuffer payload) {
-        boolean ready;
+        boolean streaming;
         synchronized (lock) {
             if (current != attempt) {
                 return;
             }
-            ready = attempt.session != null;
+            streaming = attempt.wireVersion == WireVersion.V2;
         }
-        if (!ready) {
+        if (!streaming) {
             finish(attempt, true, DDConnectionMessages.binary_message);
             return;
         }
@@ -714,7 +718,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             session = attempt.session;
         }
         if (session == null) {
-            var response = DDRemoteDamProtocol.decodeHandshakeResponse(text);
+            var negotiation = DDRemoteDamProtocol.negotiateReady(text);
+            var response = negotiation.response();
             if (attempt.resumeSessionId != null && !attempt.resumeSessionId.equals(response.damSessionId())) {
                 finish(attempt, false, DDConnectionMessages.invalid_message);
                 return;
@@ -728,6 +733,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 resumeSessionId = response.damSessionId();
                 allowNewRegistration = false;
                 attempt.session = ready;
+                attempt.wireVersion = negotiation.version();
                 attempt.authenticationRefresh = response.authenticationRefresh();
                 if (attempt.authenticationRequested && attempt.authenticationRefresh) {
                     attempt.authentication.schedule();
@@ -741,7 +747,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             notifyStateObservers();
         } else {
             DDRemoteDamMessage message = DDRemoteDamProtocol.decode(text);
-            var control = DDRemoteDamStreamProtocol.decode(message);
+            var control = attempt.wireVersion == WireVersion.V2 ? DDRemoteDamStreamProtocol.decode(message) : null;
             if (control != null) {
                 streams.receive(control);
                 return;
@@ -998,6 +1004,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         private WebSocket socket;
         @Nullable
         private DDRemoteDamSessionInfo session;
+        @Nullable
+        private WireVersion wireVersion;
         @Nullable
         private Outgoing sending;
         @Nullable
