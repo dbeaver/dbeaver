@@ -298,9 +298,6 @@ final class WebViewMessageRenderer {
                 : NLS.bind(AIChatMessagesUI.ai_chat_confirm_auto_approved, toolName)
         );
         args.put("toolName", toolName);
-        if (function != null) {
-            args.put("description", function.getUserDescription());
-        }
         args.put("functionName", functionCall.getFunctionName());
         args.put("functionCallId", functionCall.getId().toString());
         args.put("confirmed", confirmed);

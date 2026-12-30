@@ -65,7 +65,7 @@ public interface AIFunctionDescriptor {
     @Nullable
     String getAiDescription();
 
-    /** Optional short description for confirmation prompts. */
+    /** Optional localized tooltip for the function in settings. */
     @Nullable
     default String getUserDescription() {
         return null;

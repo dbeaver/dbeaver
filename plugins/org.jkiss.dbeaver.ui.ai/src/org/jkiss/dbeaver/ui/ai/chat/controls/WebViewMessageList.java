@@ -688,9 +688,6 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
             args.put("messageId", message.id());
             args.put("text", text);
             args.put("toolName", toolName);
-            if (descriptor != null) {
-                args.put("description", descriptor.getUserDescription());
-            }
             args.put("functionName", functionName);
             args.put("functionCallId", fc.getId().toString());
             args.put("confirmed", true);
@@ -742,7 +739,6 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
                 args.put("arguments", arguments);
             }
             if (descriptor != null) {
-                args.put("description", descriptor.getUserDescription());
                 if (descriptor.isDangerous()) {
                     args.put("warning", AIChatMessagesUI.ai_chat_confirm_dangerous);
                 }

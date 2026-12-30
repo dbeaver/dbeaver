@@ -80,7 +80,7 @@
          </attribute>
          <attribute name="userDescription" type="string">
             <annotation>
-               <documentation>Optional shorter user-facing description shown in UI. If omitted, description is used</documentation>
+               <documentation>Optional localized tooltip in function settings. If omitted, the tooltip uses description.</documentation>
             </annotation>
          </attribute>
          <attribute name="defaultAllowMode">
