@@ -124,6 +124,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
     @NotNull
     private final ResultSetViewer viewer;
 
+    @Nullable
     private final ActiveObjectPanel activeObjectPanel;
     @Nullable
     private final Sash querySash;
@@ -184,8 +185,15 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
             this.filterComposite.setLayout(gl);
             this.filterComposite.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false));
 
-            this.activeObjectPanel = new ActiveObjectPanel(filterComposite, compactMode);
-            this.querySash = compactMode ? null : createQuerySash();
+            if (viewer.isEmbedded()) {
+                // The SQL cell already displays the statement directly above the filter.
+                this.activeObjectPanel = null;
+                this.querySash = null;
+                gl.numColumns -= compactMode ? 1 : 2;
+            } else {
+                this.activeObjectPanel = new ActiveObjectPanel(filterComposite, compactMode);
+                this.querySash = compactMode ? null : createQuerySash();
+            }
             this.filterExpandPanel = compactMode ? null : new FilterExpandPanel(filterComposite);
 
             this.filtersTextViewer = new TextViewer(filterComposite, SWT.MULTI);
@@ -514,7 +522,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         gc.fillRectangle(area);
         gc.setAntialias(SWT.ON);
         int arc = VerticalButton.BACKGROUND_ARC_SIZE;
-        if (activeObjectPanel.hover) {
+        if (activeObjectPanel != null && activeObjectPanel.hover) {
             // Continue the query highlight through the padding, retaining only the outer rounded corners.
             int divider = Math.clamp(getQueryDividerX(), 0, area.width);
             gc.setClipping(0, 0, divider, area.height);
@@ -1429,7 +1437,11 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         GridData gd = (GridData) filtersText.getLayoutData();
         gd.heightHint = filtersText.getLineHeight() * (filterExpanded ? 5 : 1);
         filtersText.redraw();
-        this.getParent().getParent().layout(true);
+        if (viewer.isEmbedded()) {
+            filtersText.requestLayout();
+        } else {
+            this.getParent().getParent().layout(true);
+        }
     }
 
     private abstract class ToolItemPanel extends FilterPanel {

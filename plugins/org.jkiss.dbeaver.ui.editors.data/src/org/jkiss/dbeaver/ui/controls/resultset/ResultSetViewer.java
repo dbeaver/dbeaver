@@ -188,6 +188,8 @@ public class ResultSetViewer extends Viewer
     private final Composite mainPanel;
     private final Composite viewerPanel;
     private final IResultSetDecorator decorator;
+    private final boolean embedded;
+    private boolean compact;
     @Nullable
     private Composite filtersPanelComposite;
     @Nullable
@@ -215,6 +217,7 @@ public class ResultSetViewer extends Viewer
     private final DynamicFindReplaceTarget findReplaceTarget;
 
     // Presentation
+    private final IDialogSettings presentationSections;
     private final ResultSetPresentationManager presentationManager;
     private final AtomicBoolean pendingEditRefresh = new AtomicBoolean();
     @Nullable
@@ -276,11 +279,12 @@ public class ResultSetViewer extends Viewer
     private boolean refreshAfterSavePending;
 
     public ResultSetViewer(@NotNull Composite parent, @NotNull IWorkbenchPartSite site, @NotNull IResultSetContainer container) {
-        super();
         this.site = site;
         this.recordMode = false;
         this.container = container;
         this.decorator = container.createResultSetDecorator();
+        Composite filterParent = container.getFilterPanelParent();
+        this.embedded = filterParent != null;
         this.dataReceiver = new ResultSetDataReceiver(this);
         this.dataPropertyListener = event -> {
             DBPDataSourceContainer dataSourceContainer = null;
@@ -295,6 +299,7 @@ public class ResultSetViewer extends Viewer
             this.filterManager = new SimpleFilterManager();
         }
 
+        this.presentationSections = container.createViewerSettings(SETTINGS_SECTION_PRESENTATIONS);
         loadPresentationSettings();
 
         boolean supportsPanels = supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS);
@@ -306,7 +311,8 @@ public class ResultSetViewer extends Viewer
         } else {
             this.mainPanel = new ConComposite(parent);
         }
-        GridLayoutFactory.fillDefaults().numColumns(supportsPanels ? 3 : 2).spacing(0, 0).applyTo(mainPanel);
+        int columns = supportsPanels ? 3 : 2;
+        GridLayoutFactory.fillDefaults().numColumns(columns).spacing(0, 0).applyTo(mainPanel);
 
         this.autoRefreshControl = new AutoRefreshControl(
             this.mainPanel, ResultSetViewer.class.getSimpleName(), monitor -> refreshData(null));
@@ -331,9 +337,9 @@ public class ResultSetViewer extends Viewer
 
         if (supportsDecoratorFeature(IResultSetDecorator.FEATURE_FILTERS)) {
             var gd = new GridData(GridData.FILL_HORIZONTAL);
-            gd.horizontalSpan = ((GridLayout) mainPanel.getLayout()).numColumns;
+            gd.horizontalSpan = embedded ? 1 : columns;
 
-            var composite = createFilterPanel();
+            var composite = createFilterPanel(filterParent == null ? mainPanel : filterParent);
             composite.setLayoutData(gd);
             updateFilterPanelVisibility();
         }
@@ -373,8 +379,7 @@ public class ResultSetViewer extends Viewer
 
             this.presentationPanel = UIUtils.createPlaceholder(this.viewerSash, 1);
             this.presentationPanel.setLayoutData(new GridData(GridData.FILL_BOTH));
-            this.presentationManager = new ResultSetPresentationManager(
-                this, presentationPanel, ResultSetUtils.getViewerSettings(SETTINGS_SECTION_PRESENTATIONS));
+            this.presentationManager = new ResultSetPresentationManager(this, presentationPanel, presentationSections);
 
             if (supportsPanels) {
                 this.panelFolder = new CTabFolder(this.viewerSash, SWT.FLAT | SWT.TOP);
@@ -443,7 +448,7 @@ public class ResultSetViewer extends Viewer
 
             if (supportsStatusBar()) {
                 GridData gd = new GridData(GridData.FILL_HORIZONTAL);
-                gd.horizontalSpan = ((GridLayout) mainPanel.getLayout()).numColumns;
+                gd.horizontalSpan = columns;
                 if (panelSwitchFolder != null) {
                     // Extend the sidebar so layout buttons sit alongside the status bar.
                     ((GridData) panelSwitchFolder.getLayoutData()).verticalSpan = 2;
@@ -468,6 +473,18 @@ public class ResultSetViewer extends Viewer
             });
 
             changeMode(false);
+            if (embedded) {
+                setCompact(true);
+                // The notebook builds the buttons while the viewer is hidden. Invalidate their
+                // canvases once SWT has shown and laid out the result.
+                if (presentationSwitchFolder != null) {
+                    mainPanel.addListener(SWT.Show, event -> UIUtils.asyncExec(() -> {
+                        if (!presentationSwitchFolder.isDisposed()) {
+                            presentationSwitchFolder.redraw();
+                        }
+                    }));
+                }
+            }
         } finally {
             this.viewerPanel.setRedraw(true);
         }
@@ -935,7 +952,7 @@ public class ResultSetViewer extends Viewer
             } else {
                 // Regular results
                 if (statusBar != null) {
-                    UIUtils.setControlVisible(statusBar.getParent(), true);
+                    UIUtils.setControlVisible(statusBar.getParent(), !compact);
                 }
                 IResultSetContext context = new ResultSetContextImpl(this, resultSet);
                 final List<ResultSetPresentationDescriptor> newPresentations;
@@ -962,7 +979,8 @@ public class ResultSetViewer extends Viewer
                         fireResultSetModelPrepared();
                         return;
                     }
-                    String defaultId = getPreferenceStore().getString(ResultSetPreferences.RESULT_SET_PRESENTATION);
+                    String defaultId = embedded ? null
+                        : getPreferenceStore().getString(ResultSetPreferences.RESULT_SET_PRESENTATION);
                     var fallback = newPresentations.stream()
                         .filter(pd -> pd.getId().equals(defaultId))
                         .findFirst().orElse(newPresentations.getFirst());
@@ -1145,7 +1163,10 @@ public class ResultSetViewer extends Viewer
                 if (settings.panelRatio > 0) {
                     panelWeights = new int[] {1000 - settings.panelRatio, settings.panelRatio};
                 }
-                activateDefaultPanels(settings);
+                // Create embedded panels on demand so their first value comes from the current selection.
+                if (!embedded || panelsVisible) {
+                    activateDefaultPanels(settings);
+                }
             }
             viewerSash.setOrientation(verticalLayout ? SWT.VERTICAL : SWT.HORIZONTAL);
             viewerSash.setWeights(panelWeights);
@@ -1338,7 +1359,10 @@ public class ResultSetViewer extends Viewer
                 changeMode(false);
                 updatePresentationButtons();
             }
-            if (next.id() != null && activePresentationDescriptor.getPresentationType().isPersistent()) {
+            if (embedded) {
+                // The host can measure the new presentation once its content has been populated.
+                fireResultSetChange();
+            } else if (next.id() != null && activePresentationDescriptor.getPresentationType().isPersistent()) {
                 DBWorkbench.getPlatform().getPreferenceStore().setValue(
                     ResultSetPreferences.RESULT_SET_PRESENTATION, activePresentationDescriptor.getId());
             }
@@ -1356,8 +1380,7 @@ public class ResultSetViewer extends Viewer
     }
 
     private void loadPresentationSettings() {
-        IDialogSettings pSections = ResultSetUtils.getViewerSettings(SETTINGS_SECTION_PRESENTATIONS);
-        for (IDialogSettings pSection : ArrayUtils.safeArray(pSections.getSections())) {
+        for (IDialogSettings pSection : ArrayUtils.safeArray(presentationSections.getSections())) {
             String pId = pSection.getName();
             ResultSetPresentationDescriptor presentation = ResultSetPresentationRegistry.getInstance().getPresentation(pId);
             if (presentation == null) {
@@ -1384,7 +1407,7 @@ public class ResultSetViewer extends Viewer
         PresentationSettings settings = this.presentationSettings.get(descriptor);
         if (settings == null) {
             settings = new PresentationSettings();
-            settings.panelsVisible = descriptor != null && descriptor.showPanelsByDefault();
+            settings.panelsVisible = !embedded && descriptor != null && descriptor.showPanelsByDefault();
             this.presentationSettings.put(descriptor, settings);
         }
         return settings;
@@ -1392,7 +1415,6 @@ public class ResultSetViewer extends Viewer
 
     private void savePresentationSettings() {
         if (supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS)) {
-            IDialogSettings presentationSections = ResultSetUtils.getViewerSettings(SETTINGS_SECTION_PRESENTATIONS);
             for (Map.Entry<ResultSetPresentationDescriptor, PresentationSettings> entry : presentationSettings.entrySet()) {
                 ResultSetPresentationDescriptor descriptor = entry.getKey();
                 if (descriptor == null || !descriptor.supportsPanels()) {
@@ -2183,8 +2205,8 @@ public class ResultSetViewer extends Viewer
     };
 
     @NotNull
-    private Composite createFilterPanel() {
-        var composite = new ConComposite(mainPanel);
+    private Composite createFilterPanel(@NotNull Composite parent) {
+        var composite = new ConComposite(parent);
         filtersPanelComposite = composite;
         composite.setLayout(new FillLayout());
 
@@ -2214,6 +2236,59 @@ public class ResultSetViewer extends Viewer
         );
     }
 
+    boolean isEmbedded() {
+        return embedded;
+    }
+
+    /** Measure the whole result with its wrapping toolbar, even when the grid currently fills its space. */
+    public int computeEmbeddedHeight(int width, int gridHeight, boolean manual) {
+        if (!embedded) {
+            return mainPanel.computeSize(width, SWT.DEFAULT).y;
+        }
+        ((GridData) viewerPanel.getLayoutData()).heightHint = gridHeight;
+        updateSidebarHeight(presentationSwitchFolder, manual);
+        updateSidebarHeight(panelSwitchFolder, manual);
+        if (!compact || statusBar == null || activePresentation instanceof StatisticsPresentation) {
+            return mainPanel.computeSize(width, SWT.DEFAULT, true).y;
+        }
+        // Include the hidden toolbar only in the size calculation, without showing it or moving focus.
+        var footer = (GridData) statusBar.getParent().getLayoutData();
+        footer.exclude = false;
+        try {
+            return mainPanel.computeSize(width, SWT.DEFAULT, true).y;
+        } finally {
+            footer.exclude = true;
+        }
+    }
+
+    private static void updateSidebarHeight(@Nullable VerticalFolder folder, boolean manual) {
+        if (folder == null) {
+            return;
+        }
+        var layout = (GridData) folder.getLayoutData();
+        // On manual resize reserve one button's height instead of the full stack.
+        layout.heightHint = SWT.DEFAULT;
+        if (manual) {
+            int minimum = 0;
+            for (var button : folder.getItems()) {
+                minimum = Math.max(minimum, button.computeSize(SWT.DEFAULT, SWT.DEFAULT).y);
+            }
+            layout.heightHint = minimum;
+        }
+    }
+
+    /** Share a fixed result area between the grid and the toolbar as focus changes. */
+    public void setCompact(boolean compact) {
+        if (!embedded || this.compact == compact) {
+            return;
+        }
+        this.compact = compact;
+        if (statusBar != null) {
+            UIUtils.setControlVisible(statusBar.getParent(), !compact && !(activePresentation instanceof StatisticsPresentation));
+            mainPanel.layout(true, true);
+        }
+    }
+
     private void updateFilterPanelVisibility() {
         if (filtersPanelComposite == null || filtersPanelComposite.isDisposed()) {
             return;
@@ -2223,7 +2298,7 @@ public class ResultSetViewer extends Viewer
             !(getActivePresentation() instanceof StatisticsPresentation) &&
                 getPreferenceStore().getBoolean(ResultSetPreferences.RESULT_SET_SHOW_FILTER_PANEL)
         );
-        mainPanel.layout(true, true);
+        filtersPanelComposite.getParent().layout(true, true);
     }
 
     @NotNull
@@ -2275,7 +2350,7 @@ public class ResultSetViewer extends Viewer
             // Refresh
             getAutoRefresh().populateRefreshButton(
                 rsToolbar,
-                ActionUtils.findCommandName(IWorkbenchCommandConstants.FILE_REFRESH),
+                embedded ? null : ActionUtils.findCommandName(IWorkbenchCommandConstants.FILE_REFRESH),
                 ResultSetMessages.controls_resultset_viewer_action_refresh + " (" +
                     ActionUtils.findCommandDescription(IWorkbenchCommandConstants.FILE_REFRESH, getSite(), true) + ")",
                 UIIcon.REFRESH,

@@ -34,8 +34,10 @@ import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.FileDialog;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Listener;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.ISaveablePart2;
@@ -48,10 +50,12 @@ import org.eclipse.ui.part.EditorPart;
 import org.eclipse.ui.part.FileEditorInput;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPContextProvider;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPEventListener;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.data.resultset.ResultSetSaveSettings;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.navigator.NavigatorResources;
 import org.jkiss.dbeaver.model.runtime.DBRProgressListener;
@@ -62,6 +66,8 @@ import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.actions.DataSourcePropertyTester;
 import org.jkiss.dbeaver.ui.controls.SelectDataSourceCombo;
+import org.jkiss.dbeaver.ui.controls.resultset.IResultSetProvider;
+import org.jkiss.dbeaver.ui.controls.resultset.ResultSetViewer;
 import org.jkiss.dbeaver.ui.editors.EditorUtils;
 import org.jkiss.dbeaver.ui.editors.IRevertableEditor;
 import org.jkiss.dbeaver.ui.editors.StringEditorInput;
@@ -80,10 +86,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntConsumer;
 
-public final class JupyterNotebookEditor extends EditorPart implements NotebookHost, DBPContextProvider, ISaveablePart2, IRevertableEditor {
+public final class JupyterNotebookEditor extends EditorPart
+    implements NotebookHost, DBPContextProvider, ISaveablePart2, IRevertableEditor, IResultSetProvider {
     static final String ID = "org.jkiss.dbeaver.ui.editors.notebook.editor";
 
     private NotebookSqlEditor sqlEditor;
@@ -107,6 +116,8 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
     };
     private Button save;
     private boolean dirty;
+    private final Map<NotebookCell, ResultSetViewer> dirtyResults = new LinkedHashMap<>();
+    private NotebookResult activeResult;
 
     // Distinguish successive attempts even when both have no waiting SQL cells.
     private static final class ConnectionAttempt {
@@ -200,6 +211,62 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
             applyConnection(EditorUtils.getInputDataSource(getEditorInput()));
         }
         view = new JupyterNotebookWidget(content, this);
+        trackResultFocus();
+    }
+
+    private void trackResultFocus() {
+        var display = content.getDisplay();
+        var listener = new Listener() {
+            private boolean selecting;
+
+            @Override
+            public void handleEvent(@NotNull Event event) {
+                if (event.type == SWT.MouseUp && event.button == 1) {
+                    selecting = false;
+                }
+                if (!(event.widget instanceof Control target) || !UIUtils.isParent(content, target) ||
+                    target.getShell() != content.getShell()) {
+                    return;
+                }
+                // Keep the target under the pointer until the grid or SQL preview has handled MouseUp.
+                if (event.type == SWT.MouseDown && event.button == 1) {
+                    selecting = true;
+                    return;
+                }
+                boolean focusIn = event.type == SWT.FocusIn;
+                if (!selecting && (focusIn || event.type == SWT.MouseUp && event.button == 1)) {
+                    display.asyncExec(() -> {
+                        // A presentation switch can briefly give focus to an ancestor of the old control.
+                        if (!selecting && !target.isDisposed() && !content.isDisposed() &&
+                            (!focusIn || target.isFocusControl())) {
+                            activate(target);
+                        }
+                    });
+                }
+            }
+
+            private void activate(@NotNull Control target) {
+                var next = NotebookResult.findResult(target);
+                if (activeResult == next) {
+                    return;
+                }
+                if (activeResult != null) {
+                    activeResult.setExpanded(false);
+                }
+                activeResult = next;
+                if (activeResult != null) {
+                    activeResult.setExpanded(true);
+                }
+            }
+        };
+        display.addFilter(SWT.FocusIn, listener);
+        display.addFilter(SWT.MouseDown, listener);
+        display.addFilter(SWT.MouseUp, listener);
+        content.addDisposeListener(event -> {
+            display.removeFilter(SWT.FocusIn, listener);
+            display.removeFilter(SWT.MouseDown, listener);
+            display.removeFilter(SWT.MouseUp, listener);
+        });
     }
 
     private void openSourceEditor() {
@@ -220,6 +287,10 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
 
     void selectConnection(@Nullable DBPDataSourceContainer source) {
         if (observedConnection != source) {
+            if (!confirmAllResultChanges()) {
+                connection.select(observedConnection);
+                return;
+            }
             saveConnection(getEditorInput(), source);
         }
         applyConnection(source);
@@ -351,7 +422,7 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
     @Override
     public boolean delete(@NotNull NotebookCell cell) {
         if (!MessageDialog.openQuestion(getSite().getShell(), NotebookMessages.deleteCell, NotebookMessages.confirmDelete)
-            || !document.delete(cell)) {
+            || !confirmResultChanges(cell) || !document.delete(cell)) {
             return false;
         }
         setDirty(document.isModified());
@@ -395,6 +466,9 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
 
     @Override
     public int promptToSaveOnClose() {
+        if (!confirmAllResultChanges()) {
+            return CANCEL;
+        }
         if (!dirty) {
             return NO;
         }
@@ -466,7 +540,7 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
 
     @Override
     public void doRevertToSaved() {
-        if (!dirty) {
+        if (!confirmAllResultChanges() || !dirty) {
             return;
         }
         try {
@@ -581,7 +655,63 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
 
     @Override
     public boolean isDirty() {
-        return dirty;
+        return dirty || !dirtyResults.isEmpty();
+    }
+
+    @Nullable
+    @Override
+    public ResultSetViewer getResultSetController() {
+        return activeResult == null ? null : activeResult.getResultSetController();
+    }
+
+    boolean resultChanged(@NotNull NotebookCell cell, @NotNull ResultSetViewer viewer) {
+        boolean changed = viewer.isDirty()
+            ? dirtyResults.put(cell, viewer) == null
+            : dirtyResults.remove(cell, viewer);
+        if (changed) {
+            firePropertyChange(ISaveablePart2.PROP_DIRTY);
+        }
+        return changed;
+    }
+
+    void resultDisposed(@NotNull NotebookCell cell, @NotNull ResultSetViewer viewer) {
+        dirtyResults.remove(cell, viewer);
+        if (getResultSetController() == viewer) {
+            activeResult = null;
+        }
+    }
+
+    private boolean confirmAllResultChanges() {
+        // Saving or discarding a result removes it from the map.
+        for (var cell : List.copyOf(dirtyResults.keySet())) {
+            if (!confirmResultChanges(cell)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    boolean confirmResultChanges(@NotNull NotebookCell cell) {
+        var viewer = dirtyResults.get(cell);
+        if (viewer == null) {
+            return true;
+        }
+        if (viewer.getModel().isUpdateInProgress()) {
+            return false;
+        }
+        view.showControl(viewer.getControl());
+        int answer = viewer.promptToSaveOnClose();
+        if (answer != YES) {
+            return answer == NO;
+        }
+        // Wait for the database before replacing the result. File autosave must never write rows.
+        try {
+            return Boolean.TRUE.equals(UIUtils.runWithMonitor(monitor -> viewer.applyChanges(monitor, new ResultSetSaveSettings())))
+                && !viewer.isDirty();
+        } catch (DBException e) {
+            MessageDialog.openError(getSite().getShell(), NotebookMessages.error, e.getMessage());
+            return false;
+        }
     }
 
     @Override
