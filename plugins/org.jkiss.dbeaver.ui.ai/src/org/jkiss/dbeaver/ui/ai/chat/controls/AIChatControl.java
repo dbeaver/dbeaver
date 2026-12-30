@@ -40,6 +40,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Listener;
 import org.eclipse.ui.progress.IProgressConstants;
+import org.eclipse.ui.themes.IThemeManager;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -151,8 +152,6 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
             promptComposite = null;
         }
 
-        ProfileModelComposite profileModelComposite = new ProfileModelComposite(this, this);
-
         List<Control> tabList = new ArrayList<>();
         tabList.add(messageListComposite);
         if (promptComposite != null) {
@@ -161,7 +160,9 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
         if (contextComposite != null) {
             tabList.add(contextComposite);
         }
-        tabList.add(profileModelComposite);
+        if (promptComposite == null) {
+            tabList.add(new ProfileModelComposite(this, this));
+        }
         setTabList(tabList.toArray(new Control[0]));
 
         createConnectionDropOverlay();
@@ -169,7 +170,17 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
 
         UIUtils.installAndUpdateMainFont(this);
         if (promptComposite != null) {
+            promptComposite.applyEditorColors();
             promptComposite.updatePromptEditorSize();
+            BaseThemeSettings.instance.addPropertyListener(
+                IThemeManager.CHANGE_CURRENT_THEME,
+                s -> UIUtils.asyncExec(() -> {
+                    if (!promptComposite.isDisposed()) {
+                        promptComposite.applyEditorColors();
+                    }
+                }),
+                promptComposite
+            );
             BaseThemeSettings.instance.addPropertyListener(
                 UIFonts.DBeaver.MAIN_FONT,
                 s -> promptComposite.updatePromptEditorSize(),
@@ -1302,7 +1313,7 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
     @NotNull
     private PromptComposite createPromptControl(@NotNull Composite parent) {
         PromptComposite composite = new PromptComposite(this, parent);
-        composite.setBackgroundMode(SWT.INHERIT_DEFAULT);
+        composite.setBackgroundMode(SWT.INHERIT_FORCE);
         composite.setLayoutData(new GridData(SWT.FILL, SWT.END, true, false));
         return composite;
     }

@@ -26,6 +26,7 @@ import org.eclipse.swt.events.FocusListener;
 import org.eclipse.swt.events.KeyListener;
 import org.eclipse.swt.events.MouseListener;
 import org.eclipse.swt.events.SelectionListener;
+import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
@@ -152,6 +153,13 @@ class ProfileModelComposite extends Composite {
         });
     }
 
+    void applyPromptColors() {
+        Color foreground = getParent().getForeground();
+        Color background = getParent().getBackground();
+        profileSelector.textLabel.setForeground(UIUtils.getSharedColor(UIUtils.blend(foreground.getRGB(), background.getRGB(), 70)));
+        modelSelector.textLabel.setForeground(UIUtils.getSharedColor(UIUtils.blend(foreground.getRGB(), background.getRGB(), 85)));
+    }
+
     private void refresh() {
         AISettings settings = AISettingsManager.getStaticSettings();
         AIConfigurationProfile profile = getProfile();
@@ -197,10 +205,12 @@ class ProfileModelComposite extends Composite {
         modelSelector.setSelectorToolTip(AIChatMessagesUI.ai_chat_model_label + ": " + modelText);
         boolean visible = settings.getProperty(AIConstants.AI_CHAT_SHOW_PROFILE_AND_MODEL, true);
         GridData data = (GridData) getLayoutData();
-        boolean visibilityChanged = data.exclude == visible;
-        data.exclude = !visible;
+        // In the prompt the selector slot also keeps the send button at the right edge.
+        boolean exclude = !visible && getParent() == chat;
+        boolean layoutChanged = data.exclude != exclude;
+        data.exclude = exclude;
         setVisible(visible);
-        if (visibilityChanged) {
+        if (layoutChanged) {
             getParent().layout(true, true);
         } else {
             layout(true);
@@ -451,6 +461,7 @@ class ProfileModelComposite extends Composite {
 
         void setSelectorEnabled(boolean enabled) {
             setEnabled(enabled);
+            setCursor(enabled ? getDisplay().getSystemCursor(SWT.CURSOR_HAND) : null);
             textLabel.setEnabled(enabled);
             arrowLabel.setEnabled(enabled);
         }
@@ -497,7 +508,7 @@ class ProfileModelComposite extends Composite {
             int available = Math.max(0, area.width);
             int profileWidth = Math.min(
                 profileSelector.computeSize(SWT.DEFAULT, SWT.DEFAULT).x,
-                Math.max(0, available - MIN_MODEL_WIDTH)
+                available - Math.min(MIN_MODEL_WIDTH, available / 2)
             );
             int modelWidth = Math.min(modelSelector.computeSize(SWT.DEFAULT, SWT.DEFAULT).x, available - profileWidth);
             profileSelector.setBounds(area.x, area.y, profileWidth, area.height);
