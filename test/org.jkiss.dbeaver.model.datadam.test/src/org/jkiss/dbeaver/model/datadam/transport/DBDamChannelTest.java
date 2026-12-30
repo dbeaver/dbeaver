@@ -25,9 +25,19 @@ import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
+import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamGsonRpcCodec;
+import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamRpcTransport;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelStatus;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamMessageListener;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Command;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamRefs;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
+import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
+import com.google.gson.Gson;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.core.runtime.jobs.JobChangeAdapter;
@@ -42,11 +52,14 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
@@ -115,6 +128,59 @@ public class DBDamChannelTest extends DBeaverUnitTest {
                 .filter(event -> event.type() == DDConnectionMonitor.EventType.ERROR).count());
         } finally {
             Job.getJobManager().removeJobChangeListener(jobs);
+        }
+    }
+
+    @Test
+    void acceptsLegacyReadyAndNegotiatesStreamingAgainOnResume() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        try (var channel = channel(clients, resource -> "token")) {
+            channel.observeState(events);
+            channel.start();
+            final Peer legacy = legacyReady(clients, events);
+            Assertions.assertFalse(channel.supportsStreaming());
+
+            UUID id = UUID.randomUUID();
+            channel.streams().open(id).close();
+            channel.send(MESSAGE).toCompletableFuture().get(1, TimeUnit.SECONDS);
+            Assertions.assertEquals(DDRemoteDamProtocol.encode(MESSAGE), legacy.nextSent().text());
+
+            legacy.listener.onClose(legacy.socket, 1008, "Disconnected");
+            Assertions.assertEquals("session", take(events.disconnected).damSessionId());
+            Peer upgraded = resumed(clients, events, "session");
+            Assertions.assertTrue(channel.supportsStreaming());
+            channel.streams().open(id).close();
+            Assertions.assertEquals(encodeStreamControl(Command.ABORT, id), upgraded.nextSent().text());
+        }
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {",\"wireVersion\":3", ",\"wireVersion\":null"})
+    void stopsWithoutRetryingOnWireVersionMismatch(@Nullable String readyVersionField) throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        try (var channel = channel(clients, resource -> "token")) {
+            channel.observeState(events);
+            channel.start();
+            Peer peer = clients.next();
+            peer.open();
+            expectHello(peer.nextSent());
+            if (readyVersionField == null) {
+                peer.listener.onClose(
+                    peer.socket, DDRemoteDamProtocol.PROTOCOL_VERSION_UNSUPPORTED, "Update DBeaver to connect to DataDam");
+            } else {
+                peer.text("""
+                    {"type":"ready","payload":{"damSessionId":"session","accountId":"%s"%s}}
+                    """.formatted(ACCOUNT_ID, readyVersionField));
+            }
+
+            Mockito.verify(peer.client, Mockito.timeout(1_000)).close();
+            Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
+            Assertions.assertNotNull(channel.getMonitor().getRegistrationRejection());
+            Assertions.assertNotNull(channel.getMonitor().getProtocolVersionRejection());
+            Assertions.assertTrue(events.connected.isEmpty());
         }
     }
 
@@ -576,6 +642,118 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Assertions.assertEquals(2, tokens.get());
             Mockito.verify(first.client).close();
             Mockito.verify(first.socket, Mockito.never()).sendClose(ArgumentMatchers.anyInt(), ArgumentMatchers.anyString());
+        }
+    }
+
+    @Test
+    void keepsDirectMessagesSeparateFromTopicSubscriptions() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        var directMessages = new LinkedBlockingQueue<DDRemoteDamMessage>();
+        var topicMessages = new LinkedBlockingQueue<DDRemoteDamMessage>();
+        var direct = new DDRemoteDamMessage(null, "test.direct", Map.of());
+        try (var channel = channel(clients, resource -> "token");
+             var directSubscription = channel.subscribeDirect((session, message) -> directMessages.add(message));
+             var topicSubscription = channel.subscribe("topic", (session, message) -> topicMessages.add(message))) {
+            channel.observeState(events);
+            channel.start();
+            var peer = ready(clients, events, "session");
+            peer.text(DDRemoteDamProtocol.encode(direct));
+            peer.text(DDRemoteDamProtocol.encode(MESSAGE));
+
+            Assertions.assertEquals(direct, take(directMessages));
+            Assertions.assertEquals(MESSAGE, take(topicMessages));
+            Assertions.assertTrue(directMessages.isEmpty());
+        }
+    }
+
+    @Test
+    void routesLegacyRpcInBothDirectionsAndSwitchesToDirectRepliesOnResume() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        try (var channel = channel(clients, resource -> "token");
+             var worker = Executors.newVirtualThreadPerTaskExecutor()) {
+            channel.observeState(events);
+            channel.start();
+            Peer legacy = legacyReady(clients, events);
+            try (var rpc = MessagingRpcEndpoint.open(topic -> DDRemoteDamRpcTransport.forChannel(channel, topic),
+                new DDRemoteDamGsonRpcCodec(new Gson(), channel.streams()));
+                 var handler = rpc.register("echo", Echo.class, value -> "desktop:" + value)) {
+                var proxy = rpc.proxy("echo", Echo.class, Duration.ofSeconds(3));
+                final var call = worker.submit(() -> proxy.echo("hello"));
+                var request = DDRemoteDamProtocol.decode(legacy.nextSent().text());
+                final String client = UUID.fromString((String) request.payload().get("replyTo")).toString();
+                String server = UUID.randomUUID().toString();
+                String prefix = "datadam.reply.v1.092c79e8f80e559e404bcf660c48f3522b67aba9ff1484b0367e1a4ddef7431d.";
+                var reverse = new LinkedHashMap<>(request.payload());
+                reverse.put("replyTo", server);
+                legacy.text(DDRemoteDamProtocol.encode(new DDRemoteDamMessage("echo", request.type(), reverse)));
+                var reply = DDRemoteDamProtocol.decode(legacy.nextSent().text());
+                Assertions.assertEquals(prefix + server, reply.topic());
+                Assertions.assertEquals(server, reply.payload().get("replyTo"));
+                Assertions.assertEquals(request.payload().get("requestId"), reply.payload().get("requestId"));
+                Assertions.assertEquals("desktop:hello", ((Map<?, ?>) reply.payload().get("data")).get("data"));
+
+                legacy.text(DDRemoteDamProtocol.encode(new DDRemoteDamMessage(prefix + client, reply.type(), reply.payload())));
+                var response = new LinkedHashMap<>(reply.payload());
+                response.put("replyTo", client);
+                legacy.text(DDRemoteDamProtocol.encode(new DDRemoteDamMessage("wrong." + client, reply.type(), response)));
+                response.put("data", Map.of("protocol", "dbeaver.rpc.v2", "type", "RESPONSE", "data", "server"));
+                legacy.text(DDRemoteDamProtocol.encode(new DDRemoteDamMessage(prefix + client, reply.type(), response)));
+                Assertions.assertEquals("server", call.get(1, TimeUnit.SECONDS));
+
+                legacy.listener.onClose(legacy.socket, 1008, "Disconnected");
+                take(events.disconnected);
+                Peer upgraded = resumed(clients, events, "session");
+                final var next = worker.submit(() -> proxy.echo("again"));
+                var direct = DDRemoteDamProtocol.decode(upgraded.nextSent().text());
+                Assertions.assertFalse(direct.payload().containsKey("replyTo"));
+                response.remove("replyTo");
+                response.put("requestId", direct.payload().get("requestId"));
+                upgraded.text(DDRemoteDamProtocol.encode(new DDRemoteDamMessage(null, direct.type(), response)));
+                Assertions.assertEquals("server", next.get(1, TimeUnit.SECONDS));
+            }
+        }
+    }
+
+    @Test
+    void repliesUseTheSourceSocketEvenWhenTheSessionCanBeResumed() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        BlockingQueue<DDRemoteDamMessageListener.ReplySender> senders = new LinkedBlockingQueue<>();
+        try (var channel = channel(clients, resource -> "token")) {
+            channel.observeState(events);
+            channel.subscribe("topic", new DDRemoteDamMessageListener() {
+                @Override
+                public void onMessage(@NotNull DDRemoteDamSessionInfo session, @NotNull DDRemoteDamMessage message) {
+                    Assertions.fail("Messages from the socket must carry a reply sender");
+                }
+
+                @Override
+                public void onMessage(
+                    @NotNull DDRemoteDamSessionInfo session,
+                    @NotNull DDRemoteDamMessage message,
+                    @NotNull DDRemoteDamMessageListener.ReplySender replySender
+                ) {
+                    senders.add(replySender);
+                }
+            });
+            channel.start();
+            Peer first = ready(clients, events, "first");
+            first.text(DDRemoteDamProtocol.encode(MESSAGE));
+            var original = take(senders);
+            original.send(MESSAGE).toCompletableFuture().get(3, TimeUnit.SECONDS);
+            Assertions.assertEquals(MESSAGE, DDRemoteDamProtocol.decode(first.nextSent().text));
+
+            first.listener.onClose(first.socket, 1008, "expired");
+            Assertions.assertEquals("first", take(events.disconnected).damSessionId());
+            Peer replacement = resumed(clients, events, "first");
+            fails(original.send(message("topic", "late")));
+            Assertions.assertTrue(replacement.sent.isEmpty());
+
+            replacement.text(DDRemoteDamProtocol.encode(MESSAGE));
+            take(senders).send(MESSAGE).toCompletableFuture().get(3, TimeUnit.SECONDS);
+            Assertions.assertEquals(MESSAGE, DDRemoteDamProtocol.decode(replacement.nextSent().text));
         }
     }
 
@@ -1082,7 +1260,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"not-json", "{}", "{\"type\":\"ready\",\"payload\":{}}"})
+    @ValueSource(strings = {"not-json", "{}", "{\"type\":\"ready\",\"payload\":{\"wireVersion\":"
+        + DDRemoteDamProtocol.WIRE_VERSION + "}}"})
     void malformedHandshakeRetriesWithoutReportingConnected(@NotNull String text) throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
@@ -1099,18 +1278,114 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @Test
-    void binaryFramesAndMalformedMessagesTerminateReadySessions() throws Exception {
+    void malformedBinaryAndTextMessagesTerminateReadySessions() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
         try (var channel = channel(clients, resource -> "token")) {
             channel.observeState(events);
             channel.start();
             Peer first = ready(clients, events, "binary");
-            first.listener.onBinary(first.socket, ByteBuffer.wrap(new byte[] {1}), false);
+            first.listener.onBinary(first.socket, ByteBuffer.wrap(new byte[] {1}), true);
             Assertions.assertEquals("binary", take(events.disconnected).damSessionId());
             Peer second = resumed(clients, events, "binary");
             second.text("{}");
             Assertions.assertEquals("binary", take(events.disconnected).damSessionId());
+        }
+    }
+
+    @Test
+    void servesAnRpcStreamArgumentOneChunkPerPull() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        try (var channel = channel(clients, resource -> "token");
+             var worker = Executors.newVirtualThreadPerTaskExecutor()) {
+            channel.observeState(events);
+            channel.start();
+            Peer peer = ready(clients, events, "upload");
+            BlockingQueue<ByteBuffer> binary = new LinkedBlockingQueue<>();
+            Mockito.when(peer.socket.sendBinary(ArgumentMatchers.any(), ArgumentMatchers.eq(true))).thenAnswer(invocation -> {
+                binary.add(invocation.getArgument(0));
+                return CompletableFuture.completedFuture(peer.socket);
+            });
+
+            try (var rpc = MessagingRpcEndpoint.open(topic -> DDRemoteDamRpcTransport.forChannel(channel, topic),
+                new DDRemoteDamGsonRpcCodec(new Gson(), channel.streams()))) {
+                var proxy = rpc.proxy("upload", Upload.class);
+                var call = worker.submit(() -> proxy.push("example", new ByteArrayInputStream(new byte[] {1, 2, 3})));
+                var request = DDRemoteDamProtocol.decode(peer.nextSent().text());
+                var arguments = (List<?>) ((Map<?, ?>) request.payload().get("data")).get("data");
+                UUID streamId = DDRemoteDamStreamRefs.parse(arguments.get(1));
+
+                peer.text(encodeStreamControl(Command.PULL, streamId));
+                Assertions.assertEquals(DDRemoteDamStreamProtocol.encodeChunk(streamId, new byte[] {1, 2, 3}), take(binary));
+                peer.text(encodeStreamControl(Command.PULL, streamId));
+                Assertions.assertEquals(encodeStreamControl(Command.END, streamId), peer.nextSent().text());
+
+                peer.text(DDRemoteDamProtocol.encode(new DDRemoteDamMessage(null, request.type(), Map.of(
+                    "requestId", request.payload().get("requestId"), "type", "RESPONSE",
+                    "data", Map.of("protocol", "dbeaver.rpc.v2", "type", "RESPONSE", "data", "accepted")))));
+                Assertions.assertEquals("accepted", call.get(1, TimeUnit.SECONDS));
+            }
+        }
+    }
+
+    @Test
+    void readsAStreamFromFragmentedBinaryFramesAndRejectsAnOversizedOne() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        try (var channel = channel(clients, resource -> "token");
+             var worker = Executors.newVirtualThreadPerTaskExecutor()) {
+            channel.observeState(events);
+            channel.start();
+            Peer peer = ready(clients, events, "download");
+            UUID streamId = UUID.randomUUID();
+            var content = worker.submit(() -> {
+                try (var input = channel.streams().open(streamId)) {
+                    return input.readAllBytes();
+                }
+            });
+
+            Assertions.assertEquals(encodeStreamControl(Command.PULL, streamId), peer.nextSent().text());
+            var frame = DDRemoteDamStreamProtocol.encodeChunk(streamId, new byte[] {1, 2, 3});
+            peer.listener.onBinary(peer.socket, frame.slice(0, 7), false);
+            peer.listener.onBinary(peer.socket, frame.slice(7, frame.remaining() - 7), true);
+            Assertions.assertEquals(encodeStreamControl(Command.PULL, streamId), peer.nextSent().text());
+            peer.text(encodeStreamControl(Command.END, streamId));
+            Assertions.assertArrayEquals(new byte[] {1, 2, 3}, content.get(1, TimeUnit.SECONDS));
+
+            peer.listener.onBinary(peer.socket, ByteBuffer.allocate(DDRemoteDamStreamProtocol.MAX_FRAME_BYTES + 1), true);
+            Assertions.assertEquals("download", take(events.disconnected).damSessionId());
+        }
+    }
+
+    @Test
+    void failsAPendingReadAndDropsPublishedStreamsAtDisconnect() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        try (var channel = channel(clients, resource -> "token");
+             var worker = Executors.newVirtualThreadPerTaskExecutor()) {
+            channel.observeState(events);
+            channel.start();
+            Peer first = ready(clients, events, "stream");
+            var closed = new AtomicBoolean();
+            UUID published = channel.streams().publish(new ByteArrayInputStream(new byte[] {1}) {
+                @Override
+                public void close() {
+                    closed.set(true);
+                }
+            });
+            var read = worker.submit(() -> channel.streams().open(UUID.randomUUID()).read());
+            first.nextSent();
+
+            first.listener.onClose(first.socket, 1008, "Interrupted");
+            var failure = Assertions.assertThrows(ExecutionException.class, () -> read.get(1, TimeUnit.SECONDS));
+            Assertions.assertInstanceOf(IOException.class, failure.getCause());
+            Assertions.assertEquals("stream", take(events.disconnected).damSessionId());
+            Assertions.assertTrue(closed.get());
+
+            Peer second = resumed(clients, events, "stream");
+            second.text(encodeStreamControl(Command.PULL, published));
+            Assertions.assertEquals(encodeStreamControl(Command.ABORT, published), second.nextSent().text());
         }
     }
 
@@ -1425,6 +1700,23 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @NotNull
+    private static String encodeStreamControl(@NotNull Command command, @NotNull UUID streamId) {
+        return DDRemoteDamProtocol.encode(DDRemoteDamStreamProtocol.encode(command, streamId));
+    }
+
+    @NotNull
+    private static Peer legacyReady(@NotNull Clients clients, @NotNull Events events) throws Exception {
+        Peer legacy = clients.next();
+        legacy.open();
+        expectHello(legacy.nextSent());
+        legacy.text("""
+            {"type":"ready","payload":{"damSessionId":"session","accountId":"%s"}}
+            """.formatted(ACCOUNT_ID));
+        Assertions.assertEquals(ACCOUNT_ID, take(events.connected).accountId());
+        return legacy;
+    }
+
+    @NotNull
     private static Peer ready(@NotNull Clients clients, @NotNull Events events, @NotNull String damSessionId) throws Exception {
         Peer peer = clients.next();
         peer.open();
@@ -1445,6 +1737,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     private static void expectResume(@NotNull Sent sent, @NotNull String damSessionId) {
+        expectV2(sent);
         var request = Assertions.assertInstanceOf(DDRemoteDamRegistrationRequest.Resume.class,
             DDRemoteDamProtocol.decodeRegistrationRequest(sent.text));
         Assertions.assertEquals(damSessionId, request.damSessionId());
@@ -1452,10 +1745,16 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     private static void expectHello(@NotNull Sent sent) {
+        expectV2(sent);
         var request = Assertions.assertInstanceOf(DDRemoteDamRegistrationRequest.Hello.class,
             DDRemoteDamProtocol.decodeRegistrationRequest(sent.text));
         Assertions.assertEquals(HELLO, request.request());
         Assertions.assertEquals(DAM_SECRET, request.damSecret());
+    }
+
+    private static void expectV2(@NotNull Sent sent) {
+        var payload = JsonParser.parseString(sent.text).getAsJsonObject().getAsJsonObject("payload");
+        Assertions.assertEquals(new JsonPrimitive(2), payload.get("wireVersion"));
     }
 
     private static void fails(@NotNull CompletionStage<Void> result) {
@@ -1605,6 +1904,16 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         private Sent nextSent() throws InterruptedException {
             return take(sent);
         }
+    }
+
+    public interface Echo {
+        @NotNull
+        String echo(@NotNull String value);
+    }
+
+    public interface Upload {
+        @NotNull
+        String push(@NotNull String name, @NotNull InputStream input);
     }
 
     private record Sent(@NotNull String text, @NotNull CompletableFuture<WebSocket> result) {

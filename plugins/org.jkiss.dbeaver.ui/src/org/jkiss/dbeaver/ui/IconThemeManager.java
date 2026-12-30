@@ -424,11 +424,14 @@ public final class IconThemeManager {
                     column.setImage(image);
                 }
             }
-            if ((tree.getStyle() & SWT.VIRTUAL) == 0) {
+            boolean virtual = (tree.getStyle() & SWT.VIRTUAL) != 0;
+            if (!virtual) {
                 for (TreeItem item : tree.getItems()) {
                     refreshTreeItem(item, Math.max(1, tree.getColumnCount()), true);
                 }
-            } else {
+            }
+            // Owner-drawn icons such as navigator row actions aren't stored on the TreeItem.
+            if (virtual || tree.isListening(SWT.PaintItem)) {
                 tree.redraw();
             }
         } else if (control instanceof Table table) {

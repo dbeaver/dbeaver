@@ -133,6 +133,9 @@ public interface SMAdminController extends SMController {
     @NotNull
     SMTeam[] readAllTeams() throws DBException;
 
+    @NotNull
+    SMTeam[] findTeams(@NotNull SMTeamFilter filter) throws DBException;
+
     SMTeam findTeam(String teamId) throws DBException;
 
     /**

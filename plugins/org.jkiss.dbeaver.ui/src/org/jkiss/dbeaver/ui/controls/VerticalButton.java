@@ -22,7 +22,6 @@ import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.*;
-import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
@@ -35,6 +34,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
+import org.jkiss.dbeaver.ui.UIFonts;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.utils.CommonUtils;
@@ -70,10 +70,13 @@ public class VerticalButton extends Canvas {
     private boolean checked;
 
     public VerticalButton(@NotNull VerticalFolder parent, int style) {
-        super(parent, style | SWT.NO_FOCUS);
+        super(parent, style | SWT.NO_FOCUS | SWT.DOUBLE_BUFFERED);
 
         setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_FILL));
-        setFont(parent.getFont());
+        BaseThemeSettings.instance.addPropertyListener(UIFonts.DBeaver.MAIN_FONT, property -> {
+            requestLayout();
+            redraw();
+        }, this);
         parent.addItem(this);
 
         this.addPaintListener(this::paint);
@@ -211,13 +214,8 @@ public class VerticalButton extends Canvas {
     }
 
     @NotNull
-    private Font getSelectedFont() {
-        BaseThemeSettings theme = BaseThemeSettings.instance;
-        return getFont().equals(theme.partTitleFont) ? theme.partTitleBoldFont : theme.baseFontBold;
-    }
-
     @Override
-    public Point computeSize(int wHint, int hHint, boolean changed) {
+    public Point computeSize(int widthHint, int heightHint, boolean changed) {
         GC gc = new GC(this);
         try {
             return computeSize(gc);
@@ -237,11 +235,13 @@ public class VerticalButton extends Canvas {
         }
 
         if (hasText()) {
+            BaseThemeSettings theme = BaseThemeSettings.instance;
             if (isHorizontal()) {
                 // On Windows, enabling antialiasing in paint changes the text metrics.
                 gc.setAntialias(SWT.ON);
+                gc.setFont(theme.smallFont);
                 Point normal = gc.stringExtent(text);
-                gc.setFont(getSelectedFont());
+                gc.setFont(theme.smallFontBold);
                 Point selected = gc.stringExtent(text);
                 int width = Math.max(size.x, Math.max(normal.x, selected.x));
                 return new Point(
@@ -249,7 +249,7 @@ public class VerticalButton extends Canvas {
                     size.y + Math.max(normal.y, selected.y) + BASE_MARGIN.top + BASE_MARGIN.bottom
                 );
             }
-            gc.setFont(getSelectedFont());
+            gc.setFont(theme.smallFontBold);
             Point extent = gc.stringExtent(text);
             size.x = size.x + extent.x;
             size.y = Math.max(size.y, extent.y);
@@ -354,9 +354,8 @@ public class VerticalButton extends Canvas {
         }
 
         if (hasText()) {
-            if (selected) {
-                e.gc.setFont(getSelectedFont());
-            }
+            BaseThemeSettings theme = BaseThemeSettings.instance;
+            e.gc.setFont(selected ? theme.smallFontBold : theme.smallFont);
             if (!enabled) {
                 e.gc.setForeground(e.display.getSystemColor(SWT.COLOR_WIDGET_DISABLED_FOREGROUND));
             } else {

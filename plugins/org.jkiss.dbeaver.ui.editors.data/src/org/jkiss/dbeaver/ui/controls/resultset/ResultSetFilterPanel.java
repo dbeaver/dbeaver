@@ -399,10 +399,13 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
 
         // The companion panels copy the text background, so style their source before styling them.
         CSSUtils.applyStyles(filtersText);
-        if (!UIStyles.isDarkTheme()) {
-            filtersText.setBackground(UIStyles.getDefaultTextBackground());
-        }
         CSSUtils.applyStyles(filterComposite);
+        if (!UIStyles.isDarkTheme()) {
+            // On Windows, StyledText can paint its parent's background even when getBackground() returns white.
+            Color background = UIStyles.getDefaultTextBackground();
+            filterComposite.setBackground(background);
+            filtersText.setBackground(background);
+        }
 
         enablePanelControls(false);
 

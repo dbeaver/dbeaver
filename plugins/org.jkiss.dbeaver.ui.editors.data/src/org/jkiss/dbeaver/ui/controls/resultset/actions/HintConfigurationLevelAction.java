@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ui.controls.resultset.actions;
 
 import org.eclipse.jface.action.IAction;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.widgets.Event;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBPDataSource;
@@ -25,6 +26,7 @@ import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.data.hints.DBDValueHintContext;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetViewer;
+import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 
 public class HintConfigurationLevelAction extends AbstractResultSetViewerAction {
 
@@ -54,18 +56,19 @@ public class HintConfigurationLevelAction extends AbstractResultSetViewerAction 
         }
     }
 
-
-    private static String getLevelTitle(ResultSetViewer viewer, DBDValueHintContext.HintConfigurationLevel level) {
+    @NotNull
+    private static String getLevelTitle(@NotNull ResultSetViewer viewer, @NotNull DBDValueHintContext.HintConfigurationLevel level) {
         return switch (level) {
-            case GLOBAL -> "Global";
+            case GLOBAL -> ResultSetMessages.hints_scope_global;
             case DATASOURCE -> {
                 DBPDataSource dataSource = viewer.getDataSource();
-                yield dataSource == null ? "N/A" : "Datasource (" + dataSource.getName() + ")";
+                yield dataSource == null ? ResultSetMessages.hints_scope_unavailable
+                    : NLS.bind(ResultSetMessages.hints_scope_datasource, dataSource.getName());
             }
             case ENTITY -> {
                 DBSEntity singleSource = viewer.getModel().getSingleSource();
-                yield singleSource == null ? "N/A" : "Entity (" +
-                    DBUtils.getObjectFullName(singleSource, DBPEvaluationContext.UI) + ")";
+                yield singleSource == null ? ResultSetMessages.hints_scope_unavailable
+                    : NLS.bind(ResultSetMessages.hints_scope_entity, DBUtils.getObjectFullName(singleSource, DBPEvaluationContext.UI));
             }
         };
     }
