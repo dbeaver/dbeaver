@@ -42,6 +42,9 @@ import java.util.function.BiConsumer;
 
 public class VerticalFolder extends Canvas {
 
+    private static final int MARGIN_WIDTH = 4;
+    private static final int BUTTON_SPACING = 2;
+
     private boolean isLeft;
     private List<VerticalButton> items = new ArrayList<>();
     private VerticalButton selectedItem;
@@ -65,9 +68,9 @@ public class VerticalFolder extends Canvas {
 
         GridLayout gl = new GridLayout(1, true);
         gl.horizontalSpacing = 0;
-        gl.verticalSpacing = 0;
+        gl.verticalSpacing = BUTTON_SPACING;
         gl.marginHeight = 0;
-        gl.marginWidth = 2;
+        gl.marginWidth = MARGIN_WIDTH;
         this.setLayout(gl);
 
         if (preferenceKey != null) {
