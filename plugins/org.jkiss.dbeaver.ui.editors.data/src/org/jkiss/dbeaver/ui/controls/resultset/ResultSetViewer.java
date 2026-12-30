@@ -119,6 +119,7 @@ import org.jkiss.dbeaver.ui.data.IValueController;
 import org.jkiss.dbeaver.ui.dialogs.ConfirmationDialog;
 import org.jkiss.dbeaver.ui.editors.data.internal.DataEditorsMessages;
 import org.jkiss.dbeaver.ui.editors.data.preferences.PrefPageResultSetMain;
+import org.jkiss.dbeaver.ui.editors.data.preferences.PrefPageResultSetPresentation;
 import org.jkiss.dbeaver.ui.editors.text.DynamicFindReplaceTarget;
 import org.jkiss.dbeaver.ui.navigator.NavigatorCommands;
 import org.jkiss.dbeaver.utils.GeneralUtils;
@@ -161,7 +162,9 @@ public class ResultSetViewer extends Viewer
 
     private static final String CONFIRM_SERVER_SIDE_ORDERING_UNAVAILABLE = "org.jkiss.dbeaver.sql.resultset.serverSideOrderingUnavailable";
 
+    private static final int MIN_PANEL_TOOLBAR_HEIGHT = 28;
     private static final int THEME_UPDATE_DELAY_MS = 250;
+    static final int PANEL_MARGIN = 4;
 
     public static final String EMPTY_TRANSFORMER_NAME = "Default";
     public static final String CONTROL_ID = ResultSetViewer.class.getSimpleName();
@@ -173,6 +176,7 @@ public class ResultSetViewer extends Viewer
 
     private static final IResultSetListener[] EMPTY_LISTENERS = new IResultSetListener[0];
     private static final String CSS_CLASS_RESULT_SET_VIEWER = "ResultSetViewer";
+    private static final String CSS_CLASS_FETCH_SIZE = "resultSetFetchSize";
 
     // Cached policy value (policy check is expensive)
     public static final boolean DATA_EDIT_DISABLED = ApplicationPolicyProvider.getInstance().isPolicyEnabled(
@@ -181,7 +185,7 @@ public class ResultSetViewer extends Viewer
     private IResultSetFilterManager filterManager;
     @NotNull
     private final IWorkbenchPartSite site;
-    private final ConComposite mainPanel;
+    private final Composite mainPanel;
     private final Composite viewerPanel;
     private final IResultSetDecorator decorator;
     @Nullable
@@ -256,9 +260,6 @@ public class ResultSetViewer extends Viewer
     private boolean actionsDisabled;
     private volatile boolean isUIUpdateRunning;
 
-    private final boolean isDarkHighContrast;
-    private final Color defaultBackground;
-    private final Color defaultForeground;
     private VerticalButton recordModeButton;
 
     // Theme listener
@@ -295,15 +296,17 @@ public class ResultSetViewer extends Viewer
         }
 
         loadPresentationSettings();
-        isDarkHighContrast = UIStyles.isDarkHighContrastTheme();
-        this.defaultBackground = isDarkHighContrast ? UIStyles.getDefaultWidgetBackground() : UIStyles.getDefaultTextBackground();
-        this.defaultForeground = isDarkHighContrast ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground();
 
         boolean supportsPanels = supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS);
 
-        this.mainPanel = new ConComposite(parent);
-        this.mainPanel.setGridLayout(supportsPanels ? 3 : 2);
-        ((GridLayout) this.mainPanel.getLayout()).verticalSpacing = 0;
+        if (parent instanceof CTabFolder) {
+            // Match the theme's Composite page rules instead of showing the tab strip background.
+            this.mainPanel = new Composite(parent, SWT.NONE);
+            CSSUtils.markConnectionTypeColor(mainPanel);
+        } else {
+            this.mainPanel = new ConComposite(parent);
+        }
+        GridLayoutFactory.fillDefaults().numColumns(supportsPanels ? 3 : 2).spacing(0, 0).applyTo(mainPanel);
 
         this.autoRefreshControl = new AutoRefreshControl(
             this.mainPanel, ResultSetViewer.class.getSimpleName(), monitor -> refreshData(null));
@@ -336,9 +339,17 @@ public class ResultSetViewer extends Viewer
         }
 
         if (supportsDecoratorFeature(IResultSetDecorator.FEATURE_PRESENTATIONS)) {
-            this.presentationSwitchFolder = new VerticalFolder(mainPanel, SWT.LEFT);
-            this.presentationSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
-            CSSUtils.markConnectionTypeColor(this.presentationSwitchFolder);
+            this.presentationSwitchFolder = createSwitchFolder(SWT.LEFT, ResultSetPreferences.RESULT_SET_TOOLBAR);
+            presentationSwitchFolder.setPreferencePage(PrefPageResultSetPresentation.PAGE_ID);
+            presentationSwitchFolder.setButtonMenu((button, manager) -> {
+                if (button.getData() instanceof ResultSetPresentationDescriptor pd && hasPresentationActions(pd)) {
+                    var header = ActionUtils.makeContribution(pd.getLabel());
+                    header.getAction().setImageDescriptor(DBeaverIcons.getImageDescriptor(pd.getIcon()));
+                    manager.add(header);
+                    manager.add(new Separator());
+                    fillPresentationMenu(manager, pd);
+                }
+            });
         } else {
             this.presentationSwitchFolder = null;
         }
@@ -350,13 +361,7 @@ public class ResultSetViewer extends Viewer
         this.viewerPanel.setRedraw(false);
         CSSUtils.setCSSClass(this.viewerPanel, CSS_CLASS_RESULT_SET_VIEWER);
 
-        if (supportsPanels) {
-            this.panelSwitchFolder = new VerticalFolder(mainPanel, SWT.RIGHT);
-            this.panelSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
-            CSSUtils.markConnectionTypeColor(this.panelSwitchFolder);
-        } else {
-            panelSwitchFolder = null;
-        }
+        this.panelSwitchFolder = supportsPanels ? createSwitchFolder(SWT.RIGHT, null) : null;
 
         try {
             this.findReplaceTarget = new DynamicFindReplaceTarget();
@@ -580,6 +585,14 @@ public class ResultSetViewer extends Viewer
                 abstractPresentation.applyThemeSettings(UIUtils.getCurrentTheme());
             }
         }
+    }
+
+    @NotNull
+    private VerticalFolder createSwitchFolder(int side, @Nullable String preferenceKey) {
+        VerticalFolder folder = new VerticalFolder(mainPanel, side, preferenceKey);
+        folder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
+        CSSUtils.markConnectionTypeColor(folder);
+        return folder;
     }
 
     private void scheduleThemeUpdate() {
@@ -861,19 +874,13 @@ public class ResultSetViewer extends Viewer
     @NotNull
     @Override
     public Color getDefaultBackground() {
-        if (filtersPanel == null) {
-            return defaultBackground;
-        }
-        return isDarkHighContrast ? UIStyles.getDefaultWidgetBackground() : UIStyles.getDefaultTextBackground();
+        return UIStyles.isDarkHighContrastTheme() ? UIStyles.getDefaultWidgetBackground() : UIStyles.getDefaultTextBackground();
     }
 
     @NotNull
     @Override
     public Color getDefaultForeground() {
-        if (filtersPanel == null) {
-            return defaultForeground;
-        }
-        return UIStyles.getDefaultTextForeground();
+        return UIStyles.isDarkHighContrastTheme() ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground();
     }
 
     public void persistConfig() {
@@ -1006,21 +1013,16 @@ public class ResultSetViewer extends Viewer
                     setAccessibleName(item, pd.getLabel());
                     item.setData(pd);
                     item.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> selectOnlyPresentation(pd)));
-                    MenuManager menu = new MenuManager();
-                    menu.setRemoveAllWhenShown(true);
-                    menu.addMenuListener(manager -> {
-                        var header = ActionUtils.makeContribution(pd.getLabel());
-                        header.getAction().setImageDescriptor(DBeaverIcons.getImageDescriptor(pd.getIcon()));
-                        manager.add(header);
-                        manager.add(new Separator());
-                        fillPresentationMenu(manager, pd);
-                    });
-                    item.setMenu(menu.createContextMenu(item));
-                    item.addDisposeListener(event -> menu.dispose());
                 }
-                UIUtils.createEmptyLabel(presentationSwitchFolder, 1, 1).setLayoutData(new GridData(GridData.FILL_VERTICAL));
+                presentationSwitchFolder.addVerticalGap();
                 recordModeButton = new VerticalButton(presentationSwitchFolder, SWT.LEFT | SWT.CHECK);
                 var recordAction = new ToggleModeAction(this);
+                String tooltip = recordAction.getToolTipText();
+                if (CommonUtils.isEmpty(tooltip)) {
+                    recordAction.setToolTipText(recordAction.getText());
+                } else if (!tooltip.contains(recordAction.getText())) {
+                    recordAction.setToolTipText(recordAction.getText() + "\n" + tooltip);
+                }
                 recordModeButton.setAction(recordAction, true);
                 setAccessibleName(recordModeButton, recordAction.getText());
                 updatePresentationButtons();
@@ -1057,7 +1059,11 @@ public class ResultSetViewer extends Viewer
                 button.setVisible(open || !recordMode || descriptor.supportsRecordMode());
             }
         }
-        recordModeButton.setVisible(presentationManager.supportsRecordMode());
+        boolean recordSupported = presentationManager.supportsRecordMode();
+        if (recordModeButton.getEnabled() != recordSupported) {
+            recordModeButton.setEnabled(recordSupported);
+            recordModeButton.redraw();
+        }
     }
 
     void activatePresentation(@NotNull ResultSetPresentationManager.Pane pane) {
@@ -1166,9 +1172,7 @@ public class ResultSetViewer extends Viewer
                 // Add all panels
                 for (final ResultSetPanelDescriptor panel : availablePanels) {
                     VerticalButton panelButton = new VerticalButton(panelSwitchFolder, SWT.RIGHT | SWT.CHECK);
-                    GridData gd = new GridData(GridData.VERTICAL_ALIGN_BEGINNING);
-                    gd.verticalIndent = 2;
-                    panelButton.setLayoutData(gd);
+                    panelButton.setLayoutData(new GridData(GridData.VERTICAL_ALIGN_BEGINNING));
                     panelButton.setData(panel);
                     panelButton.setImage(DBeaverIcons.getImage(panel.getIcon()));
                     panelButton.setToolTipText(panel.getLabel());
@@ -1266,6 +1270,11 @@ public class ResultSetViewer extends Viewer
         if (layout != null) {
             changePresentationLayout(layout.selectOnly(descriptor.getId()), descriptor);
         }
+    }
+
+    private boolean hasPresentationActions(@NotNull ResultSetPresentationDescriptor descriptor) {
+        var layout = presentationManager.getLayout();
+        return layout != null && !descriptor.getId().equals(layout.id());
     }
 
     private void fillPresentationMenu(@NotNull IMenuManager menu, @NotNull ResultSetPresentationDescriptor descriptor) {
@@ -1474,7 +1483,18 @@ public class ResultSetViewer extends Viewer
             layout.marginWidth = 0;
             layout.marginHeight = 0;
             layout.verticalSpacing = 0;
-            Composite trControl = new ConComposite(panelComposite, SWT.NONE);
+            Composite trControl = new ConComposite(panelComposite, SWT.NONE) {
+                @NotNull
+                @Override
+                public Point computeSize(int widthHint, int heightHint, boolean changed) {
+                    Point size = super.computeSize(widthHint, heightHint, changed);
+                    // SWT gives toolbars with drop-down actions more height than simple toolbars.
+                    if (heightHint == SWT.DEFAULT) {
+                        size.y = Math.max(size.y, MIN_PANEL_TOOLBAR_HEIGHT);
+                    }
+                    return size;
+                }
+            };
             trControl.setLayout(layout);
             trControl.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
             if (panel.needsSeparator()) {
@@ -1508,7 +1528,7 @@ public class ResultSetViewer extends Viewer
                 panelInfo.actionToolBar = new ToolBarManager(SWT.HORIZONTAL | SWT.RIGHT | SWT.FLAT);
                 panel.contributeActions(panelInfo.actionToolBar);
                 ToolBar toolBar = panelInfo.actionToolBar.createControl(trControl);
-                toolBar.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
+                toolBar.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, true));
             }
             {
                 ToolBarManager panelToolBar = new ToolBarManager(SWT.HORIZONTAL | SWT.RIGHT | SWT.FLAT);
@@ -2319,6 +2339,7 @@ public class ResultSetViewer extends Viewer
             final int fontHeight = UIUtils.getFontHeight(statusBar);
 
             resultSetSize = new Text(statusBar, SWT.BORDER);
+            CSSUtils.setCSSClass(resultSetSize, CSS_CLASS_FETCH_SIZE);
             resultSetSize.setLayoutData(new RowData(5 * fontHeight, SWT.DEFAULT));
             resultSetSize.setToolTipText(DataEditorsMessages.resultset_segment_size);
             resultSetSize.addFocusListener(new FocusAdapter() {
@@ -3611,7 +3632,7 @@ public class ResultSetViewer extends Viewer
 
         {
             menuManager.add(new Separator());
-            MenuManager configLevelMenu = new MenuManager("Configure for");
+            MenuManager configLevelMenu = new MenuManager(ResultSetMessages.hints_configure_for);
             configLevelMenu.setRemoveAllWhenShown(true);
             configLevelMenu.addMenuListener(this::fillAttributeHintsConfigLevelMenu);
             menuManager.add(configLevelMenu);
@@ -3640,7 +3661,7 @@ public class ResultSetViewer extends Viewer
         if (hdList.isEmpty()) {
             return;
         }
-        menuManager.add(new EmptyAction(getHintObjectLabel(ho) + " hints"));
+        menuManager.add(new EmptyAction(getHintObjectLabel(ho)));
         int hintOptions = DBDValueHintProvider.OPTION_APPROXIMATE;
         if (this.isRecordMode()) {
             hintOptions |= DBDValueHintProvider.OPTION_RECORD_MODE;
@@ -3669,11 +3690,11 @@ public class ResultSetViewer extends Viewer
         }
     }
 
-    private static @NotNull String getHintObjectLabel(DBDValueHintProvider.HintObject ho) {
+    private static @NotNull String getHintObjectLabel(@NotNull DBDValueHintProvider.HintObject ho) {
         return switch (ho) {
-            case CELL -> "Cell";
-            case COLUMN -> "Column";
-            case ROW -> "Row";
+            case CELL -> ResultSetMessages.hints_cell;
+            case COLUMN -> ResultSetMessages.hints_column;
+            case ROW -> ResultSetMessages.hints_row;
         };
     }
 
@@ -3750,6 +3771,9 @@ public class ResultSetViewer extends Viewer
             layoutMenu.add(ActionUtils.makeCommandContribution(site, IResultSetCommands.CMD_SWITCH_PRESENTATION));
             layoutMenu.add(new Separator());
             for (ResultSetPresentationDescriptor pd : getAvailablePresentations()) {
+                if (!hasPresentationActions(pd)) {
+                    continue;
+                }
                 String label = presentationManager.isOpen(pd) ? pd.getLabel() + OPEN_PRESENTATION_MARK : pd.getLabel();
                 MenuManager menu = new MenuManager(label, DBeaverIcons.getImageDescriptor(pd.getIcon()), pd.getId());
                 menu.setRemoveAllWhenShown(true);
@@ -4940,13 +4964,9 @@ public class ResultSetViewer extends Viewer
         @NotNull ResultSetSaveSettings settings,
         @Nullable final DBDDataUpdateListener listener
     ) {
-        UIUtils.syncExec(() -> {
-            for (var presentation : presentationManager.instances()) {
-                if (presentation == activePresentation || presentation.isDirty()) {
-                    presentation.applyChanges();
-                }
-            }
-        });
+        if (!Boolean.TRUE.equals(UITask.run(() -> presentationManager.applyChanges(true)))) {
+            return false;
+        }
         try {
             final ResultSetPersister persister = createDataPersister(false);
             final DBDDataUpdateListener applyListener = success -> {

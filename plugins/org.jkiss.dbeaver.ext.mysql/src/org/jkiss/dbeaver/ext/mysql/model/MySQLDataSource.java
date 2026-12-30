@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.ext.mysql.MySQLDataSourceProvider;
+import org.jkiss.dbeaver.ext.mysql.internal.MySQLModelMessages;
 import org.jkiss.dbeaver.ext.mysql.model.plan.MySQLPlanAnalyser;
 import org.jkiss.dbeaver.ext.mysql.model.session.MySQLSessionManager;
 import org.jkiss.dbeaver.model.*;
@@ -35,6 +36,7 @@ import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformType;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformer;
 import org.jkiss.dbeaver.model.exec.jdbc.*;
@@ -581,18 +583,62 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         return DBUtils.findObject(getUsers(monitor), name);
     }
 
-    private List<MySQLUser> loadUsers(DBRProgressMonitor monitor)
-        throws DBException {
-        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load users")) {
-            try (JDBCPreparedStatement dbStat = session.prepareStatement("SELECT * FROM mysql.user ORDER BY user")) {
-                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
-                    List<MySQLUser> userList = new ArrayList<>();
-                    while (dbResult.next()) {
-                        MySQLUser user = new MySQLUser(this, dbResult);
-                        userList.add(user);
-                    }
-                    return userList;
-                }
+    private static boolean isAccessDenied(@NotNull Throwable e) {
+        return JDBCUtils.matchesSQLException(e, error -> switch (error.getErrorCode()) {
+            case MySQLConstants.ER_DBACCESS_DENIED_ERROR, MySQLConstants.ER_TABLEACCESS_DENIED_ERROR,
+                 MySQLConstants.ER_COLUMNACCESS_DENIED_ERROR, MySQLConstants.ER_SPECIFIC_ACCESS_DENIED_ERROR -> true;
+            default -> false;
+        });
+    }
+
+    @NotNull
+    private List<MySQLUser> readUsers(@NotNull JDBCSession session, @NotNull String query) throws SQLException {
+        try (JDBCPreparedStatement statement = session.prepareStatement(query);
+             JDBCResultSet result = statement.executeQuery()) {
+            List<MySQLUser> userList = new ArrayList<>();
+            while (result.next()) {
+                userList.add(new MySQLUser(this, result));
+            }
+            return userList;
+        }
+    }
+
+    // A denied SELECT on mysql.global_priv can roll back a shared editor transaction before we catch the error.
+    static boolean requiresGlobalPrivIsolation(@NotNull JDBCSession session) throws SQLException {
+        return session.getDataSource().getContainer().getPreferenceStore().getBoolean(ModelPreferences.QUERY_ROLLBACK_ON_ERROR)
+            && !session.getAutoCommit();
+    }
+
+    @NotNull
+    private List<MySQLUser> readMariaDBUsers(@NotNull JDBCSession session) throws SQLException {
+        try {
+            return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS);
+        } catch (SQLException e) {
+            // MariaDB can grant access to the mysql.user view without access to its underlying table.
+            if (!isAccessDenied(e)) {
+                throw e;
+            }
+            log.debug("Can't read account lock states from mysql.global_priv", e);
+            return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
+        }
+    }
+
+    @NotNull
+    private List<MySQLUser> loadUsers(@NotNull DBRProgressMonitor monitor) throws DBException {
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, MySQLModelMessages.task_load_users)) {
+            if (!isMariaDB() || !supportsAccountLock()) {
+                return readUsers(session, "SELECT * FROM mysql.user ORDER BY user");
+            }
+            if (!requiresGlobalPrivIsolation(session)) {
+                return readMariaDBUsers(session);
+            }
+            if (getContainer().isForceUseSingleConnection()) {
+                return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
+            }
+            String task = session.getTaskTitle();
+            try (DBCExecutionContext context = getDefaultInstance().openIsolatedContext(monitor, task, null);
+                 JDBCSession isolated = (JDBCSession) context.openSession(monitor, DBCExecutionPurpose.META, task)) {
+                return readMariaDBUsers(isolated);
             }
         } catch (SQLException ex) {
             throw new DBDatabaseException(ex, this);
@@ -672,11 +718,7 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
             }
             return new ObjectGrants(accounts, grants, false);
         } catch (DBException e) {
-            if (!JDBCUtils.matchesSQLException(e, error -> switch (error.getErrorCode()) {
-                case MySQLConstants.ER_DBACCESS_DENIED_ERROR, MySQLConstants.ER_TABLEACCESS_DENIED_ERROR,
-                     MySQLConstants.ER_COLUMNACCESS_DENIED_ERROR, MySQLConstants.ER_SPECIFIC_ACCESS_DENIED_ERROR -> true;
-                default -> false;
-            })) {
+            if (!isAccessDenied(e)) {
                 throw e;
             }
             // Keep the restricted view local to this editor. Never replace the shared account cache.
@@ -1215,6 +1257,13 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
 
     public boolean supportsUserManagement() {
         return CommonUtils.getBoolean(getContainer().getDriver().getDriverParameter("supports-users"), true);
+    }
+
+    /**
+     * ACCOUNT LOCK / ACCOUNT UNLOCK appeared in MySQL 5.7.6 and MariaDB 10.4.2
+     */
+    public boolean supportsAccountLock() {
+        return isMariaDB() ? isServerVersionAtLeast(10, 4) : isServerVersionAtLeast(5, 7);
     }
 
     public boolean supportsEvents() {

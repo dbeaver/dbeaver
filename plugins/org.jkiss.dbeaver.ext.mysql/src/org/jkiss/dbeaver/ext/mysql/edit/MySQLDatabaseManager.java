@@ -19,7 +19,7 @@ package org.jkiss.dbeaver.ext.mysql.edit;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.ext.mysql.MySQLMessages;
+import org.jkiss.dbeaver.ext.mysql.internal.MySQLModelMessages;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLCatalog;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLDataSource;
 import org.jkiss.dbeaver.model.DBPDataSource;
@@ -100,9 +100,13 @@ public class MySQLDatabaseManager extends SQLObjectEditor<MySQLCatalog, MySQLDat
     }
 
     @Override
-    public void renameObject(@NotNull DBECommandContext commandContext, @NotNull MySQLCatalog catalog, @NotNull Map<String, Object> options, @NotNull String newName) throws DBException
-    {
-        throw new DBException(MySQLMessages.exception_direct_database_rename);
+    public void renameObject(
+        @NotNull DBECommandContext commandContext,
+        @NotNull MySQLCatalog catalog,
+        @NotNull Map<String, Object> options,
+        @NotNull String newName
+    ) throws DBException {
+        throw new DBException(MySQLModelMessages.exception_direct_database_rename);
     }
     
 }

@@ -21,6 +21,7 @@ import org.eclipse.core.runtime.IConfigurationElement;
 import org.eclipse.core.runtime.IExtensionRegistry;
 import org.eclipse.core.runtime.Platform;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.exec.DBCResultSet;
 import org.jkiss.dbeaver.ui.controls.resultset.panel.ResultSetPanelDescriptor;
@@ -70,10 +71,11 @@ public class ResultSetPresentationRegistry {
                 panels.add(descriptor);
             }
         }
+        panels.sort(Comparator.comparingInt(ResultSetPanelDescriptor::getOrder).thenComparing(ResultSetPanelDescriptor::getId));
     }
 
-    public ResultSetPresentationDescriptor getPresentation(String id)
-    {
+    @Nullable
+    public ResultSetPresentationDescriptor getPresentation(@NotNull String id) {
         for (ResultSetPresentationDescriptor descriptor : presentations) {
             if (descriptor.getId().equals(id)) {
                 return descriptor;
@@ -130,7 +132,6 @@ public class ResultSetPresentationRegistry {
                 result.add(panel);
             }
         }
-        result.sort(Comparator.comparing(ResultSetPanelDescriptor::getLabel));
         return result;
     }
 

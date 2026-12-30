@@ -20,6 +20,7 @@ import org.eclipse.e4.ui.internal.workbench.PartStackUtil;
 import org.eclipse.e4.ui.internal.workbench.swt.AbstractPartRenderer;
 import org.eclipse.e4.ui.model.application.ui.MUIElement;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
+import org.eclipse.e4.ui.model.application.ui.basic.MPartStack;
 import org.eclipse.e4.ui.workbench.renderers.swt.CTabRendering;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
@@ -67,6 +68,9 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     @Nullable
     private Color themeHotUnselectedTabsColorBackground;
 
+    @Nullable
+    private Color unselectedTabColor;
+
     static {
         selectedTabHighlightColorField = FieldReflection.of(CTabRendering.class, "selectedTabHighlightColor");
         selectedTabFillColorsField = FieldReflection.of(CTabRendering.class, "selectedTabFillColors");
@@ -78,6 +82,7 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
 
     public DBeaverCTabFolderRenderer(@NotNull CTabFolder parent) {
         super(parent);
+        setSelectedTabHighlightTop(true);
         editorInputListener = (source, property) -> {
             if (property == IEditorPart.PROP_INPUT && !parent.isDisposed()) {
                 parent.redraw();
@@ -105,8 +110,60 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     }
 
     @Override
+    public void setUnselectedTabsColor(@Nullable Color color) {
+        unselectedTabColor = color;
+        super.setUnselectedTabsColor(color);
+    }
+
+    private boolean isWorkbenchStack() {
+        return parent.getData(AbstractPartRenderer.OWNING_ME) instanceof MPartStack;
+    }
+
+    @Override
+    public void setSelectedTabHighlightTop(boolean ignored) {
+        // Keep the marker on the top edge. Eclipse inverts this flag for bottom tabs.
+        super.setSelectedTabHighlightTop(parent.getTabPosition() != SWT.BOTTOM);
+    }
+
+    @Override
+    public void setOuterKeyline(@Nullable Color color) {
+        if (isWorkbenchStack()) {
+            super.setOuterKeyline(color);
+        } else {
+            super.setOuterKeyline(parent.getParent().getBackground());
+            // Eclipse interprets a white outer keyline as an inactive stack and hides the divider.
+            setActive(true);
+        }
+    }
+
+    @NotNull
+    @Override
+    protected Rectangle computeTrim(int part, int state, int x, int y, int width, int height) {
+        // Start the first tab at the folder edge, without space for a leading border.
+        if (part == PART_HEADER && !isWorkbenchStack()) {
+            return new Rectangle(x, y, width, height);
+        }
+        return super.computeTrim(part, state, x, y, width, height);
+    }
+
+    @Override
     protected void draw(int part, int state, @NotNull Rectangle bounds, @NotNull GC gc) {
-        if (part == PART_HEADER) {
+        if (!isWorkbenchStack()) {
+            if (part == PART_BACKGROUND) {
+                gc.setBackground(parent.getParent().getBackground());
+                gc.fillRectangle(bounds);
+                return;
+            }
+            if (part >= 0 && (state & (SWT.SELECTED | SWT.HOT)) == 0) {
+                // Eclipse normally uses the inactive tab color for the entire header.
+                gc.setBackground(unselectedTabColor != null ? unselectedTabColor : parent.getBackground());
+                gc.fillRectangle(bounds);
+            }
+            if (!CSSUtils.isDatabaseColored(parent)) {
+                super.draw(part, state, bounds, gc);
+                return;
+            }
+        } else if (part == PART_HEADER) {
             grayscaleImages.entrySet().removeIf(entry -> {
                 if (!entry.getKey().isDisposed()) {
                     return false;

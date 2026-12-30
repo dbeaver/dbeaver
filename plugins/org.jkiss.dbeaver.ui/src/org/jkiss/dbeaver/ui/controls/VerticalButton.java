@@ -22,7 +22,6 @@ import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.*;
-import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
@@ -34,17 +33,27 @@ import org.eclipse.ui.services.IServiceLocator;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ui.ActionUtils;
+import org.jkiss.dbeaver.ui.BaseThemeSettings;
+import org.jkiss.dbeaver.ui.UIFonts;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.awt.*;
+import java.text.BreakIterator;
 
 public class VerticalButton extends Canvas {
+
+    public static final int BACKGROUND_ARC_SIZE = 10;
 
     private static final Insets BASE_MARGIN = new Insets(2, 2, 2, 2);
     private static final Insets TEXT_MARGIN = new Insets(4, 0, 4, 0);
     private static final int TEXT_SPACING = TEXT_MARGIN.bottom;
+    private static final int MAX_HORIZONTAL_WIDTH = 80;
+    private static final RGB LIGHT_SELECTION_BACKGROUND = new RGB(0xea, 0xea, 0xea);
+    private static final int DARK_SELECTION_TINT_PERCENT = 15;
+    private static final int HOVER_BLEND_PERCENT = 50;
+    private static final String ELLIPSIS = "…"; //$NON-NLS-1$
 
     private boolean hit = false;
 
@@ -60,11 +69,14 @@ public class VerticalButton extends Canvas {
     private ICommandListener commandListener;
     private boolean checked;
 
-    public VerticalButton(VerticalFolder parent, int style) {
-        super(parent, style | SWT.NO_FOCUS);
+    public VerticalButton(@NotNull VerticalFolder parent, int style) {
+        super(parent, style | SWT.NO_FOCUS | SWT.DOUBLE_BUFFERED);
 
-        setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_CENTER));
-        setFont(parent.getFont());
+        setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_FILL));
+        BaseThemeSettings.instance.addPropertyListener(UIFonts.DBeaver.MAIN_FONT, property -> {
+            requestLayout();
+            redraw();
+        }, this);
         parent.addItem(this);
 
         this.addPaintListener(this::paint);
@@ -189,8 +201,21 @@ public class VerticalButton extends Canvas {
         }
     }
 
+    private boolean isHorizontal() {
+        return getFolder().getAppearance().labels() == VerticalButtonFolderAppearance.Labels.HORIZONTAL;
+    }
+
+    private boolean hasImage() {
+        return image != null && (getFolder().getAppearance().showIcons() || CommonUtils.isEmpty(text));
+    }
+
+    private boolean hasText() {
+        return !CommonUtils.isEmpty(text) && (getFolder().getAppearance().showLabels() || image == null);
+    }
+
+    @NotNull
     @Override
-    public Point computeSize(int wHint, int hHint, boolean changed) {
+    public Point computeSize(int widthHint, int heightHint, boolean changed) {
         GC gc = new GC(this);
         try {
             return computeSize(gc);
@@ -203,14 +228,22 @@ public class VerticalButton extends Canvas {
     private Point computeSize(@NotNull GC gc) {
         final Point size = new Point(0, 0);
 
-        if (image != null) {
+        if (hasImage()) {
             Rectangle imageBounds = image.getBounds();
             size.x = imageBounds.width;
             size.y = imageBounds.height;
         }
 
-        if (!CommonUtils.isEmpty(text)) {
+        if (hasText()) {
+            // Reserve the selected label's width so switching items does not change the layout.
+            gc.setFont(BaseThemeSettings.instance.smallFontBold);
             Point extent = gc.stringExtent(text);
+            if (isHorizontal()) {
+                return new Point(
+                    Math.min(MAX_HORIZONTAL_WIDTH, Math.max(size.x, extent.x) + BASE_MARGIN.left + BASE_MARGIN.right),
+                    size.y + extent.y + BASE_MARGIN.top + BASE_MARGIN.bottom
+                );
+            }
             size.x = size.x + extent.x;
             size.y = Math.max(size.y, extent.y);
 
@@ -218,7 +251,7 @@ public class VerticalButton extends Canvas {
             size.x += TEXT_MARGIN.top + TEXT_MARGIN.bottom;
             size.y += TEXT_MARGIN.left + TEXT_MARGIN.right;
 
-            if (image != null) {
+            if (hasImage()) {
                 size.x += TEXT_SPACING;
             }
         }
@@ -229,55 +262,55 @@ public class VerticalButton extends Canvas {
         );
     }
 
+    @NotNull
+    private static String fitLabel(@NotNull GC gc, @NotNull String label, int width) {
+        if (gc.stringExtent(label).x <= width) {
+            return label;
+        }
+        // Keep combining marks and multi-code-point characters together.
+        BreakIterator characters = BreakIterator.getCharacterInstance();
+        characters.setText(label);
+        String result = ELLIPSIS;
+        for (int end = characters.next(); end != BreakIterator.DONE; end = characters.next()) {
+            String candidate = label.substring(0, end) + ELLIPSIS;
+            if (gc.stringExtent(candidate).x > width) {
+                break;
+            }
+            result = candidate;
+        }
+        return result;
+    }
+
     private void paint(@NotNull PaintEvent e) {
         boolean selected = isSelected();
-        Point size = computeSize(e.gc);
-        Color curBackground = e.gc.getBackground();
-        boolean isDarkBG = UIUtils.isDark(curBackground.getRGB());
+        Point size = getSize();
 
-        boolean enabled = true;
-        if (getFolder().isCheckCommandEnablement()) {
+        boolean enabled = isEnabled();
+        if (enabled && getFolder().isCheckCommandEnablement()) {
             if (action != null && !action.isEnabled()) {
                 enabled = false;
             } else if (commandId != null) {
                 enabled = ActionUtils.isCommandEnabled(commandId, serviceLocator);
             }
         }
+        e.gc.setAntialias(SWT.ON);
         if (enabled && (selected || isHover)) {
-
-            RGB blendRGB = isDarkBG ? new RGB(255, 255, 255) : new RGB(0, 0, 0);
-
-            // Make bg a bit darker
-            if (isHover) {
-                RGB buttonHoverRGB = UIUtils.blend(curBackground.getRGB(), blendRGB, 90);
-                Color buttonHoverColor = UIUtils.getSharedTextColors().getColor(buttonHoverRGB);
-                e.gc.setBackground(buttonHoverColor);
-                e.gc.fillRectangle(0, 0, size.x, size.y);
+            RGB background = UIStyles.getDefaultWidgetBackground().getRGB();
+            RGB fill = UIUtils.isDark(background)
+                ? UIUtils.blend(UIStyles.COLOR_WHITE.getRGB(), background, DARK_SELECTION_TINT_PERCENT)
+                : LIGHT_SELECTION_BACKGROUND;
+            if (!selected) {
+                fill = UIUtils.blend(fill, background, HOVER_BLEND_PERCENT);
             }
-            if (selected) {
-                if (!isHover) {
-                    RGB selectedBackRGB = UIUtils.blend(curBackground.getRGB(), blendRGB, 95);
-                    Color selectedBackColor = UIUtils.getSharedTextColors().getColor(selectedBackRGB);
-                    e.gc.setBackground(selectedBackColor);
-                    e.gc.fillRectangle(0, 0, size.x, size.y);
-                }
-                if ((getStyle() & SWT.FLAT) == 0) {
-                    e.gc.setForeground(getDisplay().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
-                    e.gc.drawRectangle(0, 0, size.x - 1, size.y - 1);
-                }
-            }
+            e.gc.setBackground(UIUtils.getSharedColor(fill));
+            e.gc.fillRoundRectangle(0, 0, size.x, size.y, BACKGROUND_ARC_SIZE, BACKGROUND_ARC_SIZE);
         }
 
         int offset = BASE_MARGIN.top;
 
-        if (!CommonUtils.isEmpty(text)) {
-            offset += TEXT_MARGIN.top;
-        }
-
         Transform transform = null;
-
-        String text = getText();
-        if (!CommonUtils.isEmpty(text)) {
+        if (hasText() && !isHorizontal()) {
+            offset += TEXT_MARGIN.top;
             transform = new Transform(e.display);
 
             if ((getStyle() & SWT.RIGHT) == SWT.RIGHT) {
@@ -290,7 +323,7 @@ public class VerticalButton extends Canvas {
             e.gc.setTransform(transform);
         }
 
-        if (image != null) {
+        if (hasImage()) {
             final Image image;
             if (!enabled) {
                 if (imageDisabled == null) {
@@ -307,15 +340,25 @@ public class VerticalButton extends Canvas {
                 offset += bounds.height + TEXT_SPACING;
             } else {
                 e.gc.drawImage(image, (size.x - bounds.width) / 2, offset);
-                offset += bounds.width + TEXT_SPACING;
+                offset += bounds.height;
             }
         }
 
-        if (!CommonUtils.isEmpty(text)) {
-            final Point bounds = e.gc.textExtent(text);
-            e.gc.setAntialias(SWT.ON);
-            e.gc.setForeground(isDarkBG ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground());
-            e.gc.drawString(this.text, offset, (size.x - bounds.y) / 2);
+        if (hasText()) {
+            BaseThemeSettings theme = BaseThemeSettings.instance;
+            e.gc.setFont(selected ? theme.smallFontBold : theme.smallFont);
+            if (!enabled) {
+                e.gc.setForeground(e.display.getSystemColor(SWT.COLOR_WIDGET_DISABLED_FOREGROUND));
+            } else {
+                boolean isDarkBG = UIUtils.isDark(e.gc.getBackground().getRGB());
+                e.gc.setForeground(isDarkBG ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground());
+            }
+            if (isHorizontal()) {
+                String label = fitLabel(e.gc, text, size.x - BASE_MARGIN.left - BASE_MARGIN.right);
+                e.gc.drawString(label, (size.x - e.gc.stringExtent(label).x) / 2, offset, true);
+            } else {
+                e.gc.drawString(text, offset, (size.x - e.gc.stringExtent(text).y) / 2, true);
+            }
         }
 
         if (transform != null) {

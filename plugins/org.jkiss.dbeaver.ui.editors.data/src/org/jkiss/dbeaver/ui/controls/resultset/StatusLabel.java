@@ -100,12 +100,7 @@ class StatusLabel extends ConComposite {
                     errorList = Collections.singletonList(viewer.getModel().getStatistics().getError());
                 }
             }
-            StatusDetailsDialog dialog = new StatusDetailsDialog(
-                viewer.getSite().getShell(),
-                statusDetails,
-                errorList
-            );
-            dialog.open();
+            StatusDetailsDialog.show(viewer.getSite().getShell(), statusDetails, errorList);
         }
     }
 

@@ -139,10 +139,8 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
 
         if (CommonUtils.isBitSet(chatFeatures, AIChatController.FEATURE_CONTEXT_VIEW)) {
             contextComposite = createContextControl(this);
-            UIUtils.createLineSeparator(this, SWT.HORIZONTAL);
         }
         Control messageListComposite = createMessageListControl(this);
-        UIUtils.createLineSeparator(this, SWT.HORIZONTAL);
 
         if (CommonUtils.isBitSet(chatFeatures, AIChatController.FEATURE_PROMPT_VIEW)) {
             promptComposite = createPromptControl(this);

@@ -21,6 +21,10 @@ import org.eclipse.osgi.util.NLS;
 public class ResultSetMessages extends NLS {
     public static final String BUNDLE_NAME = "org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages"; //$NON-NLS-1$
 
+    public static String presentation_toolbar_left;
+    public static String presentation_toolbar_labels;
+    public static String presentation_toolbar_horizontal;
+    public static String presentation_toolbar_vertical;
     public static String presentation_layout_hint;
     public static String presentation_open_above;
     public static String presentation_open_below;
@@ -193,6 +197,19 @@ public class ResultSetMessages extends NLS {
     public static String controls_resultset_viewer_action_logical_structure;
     public static String controls_resultset_viewer_action_view_format;
     public static String controls_resultset_viewer_action_view_hints;
+    public static String hints_cell;
+    public static String hints_column;
+    public static String hints_row;
+    public static String hints_configure_for;
+    public static String hints_configure_action;
+    public static String hints_scope_global;
+    public static String hints_scope_datasource;
+    public static String hints_scope_entity;
+    public static String hints_scope_unavailable;
+    public static String hints_navigate_reference;
+    public static String hints_navigate_to;
+    public static String hints_navigate_to_action;
+    public static String hints_navigate_to_target;
     public static String controls_resultset_viewer_action_view_as;
     public static String controls_resultset_viewer_action_view_column_type;
     public static String controls_resultset_viewer_action_view_column_types;
