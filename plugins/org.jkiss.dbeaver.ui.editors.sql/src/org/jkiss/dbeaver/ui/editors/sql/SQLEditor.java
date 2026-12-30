@@ -4447,7 +4447,7 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     @Override
-    public void preferenceChange(PreferenceChangeEvent event) {
+    public void preferenceChange(@NotNull PreferenceChangeEvent event) {
         switch (event.getProperty()) {
             case ModelPreferences.SCRIPT_STATEMENT_DELIMITER:
             case ModelPreferences.SCRIPT_IGNORE_NATIVE_DELIMITER:
@@ -4483,11 +4483,6 @@ public class SQLEditor extends SQLEditorBase implements
             }
         }
 
-        EditorPartContextualProperty contextualPropInfo = event.getProperty() == null
-            ? null
-            : EditorPartContextualProperty.findInfo(event.getProperty());
-        boolean triggersDataSourceChanged = contextualPropInfo == null || contextualPropInfo.triggersDataSourceChangedEvent;
-
         UIUtils.asyncExec(() -> {
             if (topBarMan != null) {
                 topBarMan.update(true);
@@ -4495,14 +4490,10 @@ public class SQLEditor extends SQLEditorBase implements
         });
         this.setCompletionContext(new SQLEditorCompletionContext(this));
 
-        if (triggersDataSourceChanged) {
-            fireDataSourceChanged(event);
-        }
-
         super.preferenceChange(event);
     }
 
-    private void fireDataSourceChanged(PreferenceChangeEvent event) {
+    private void fireDataSourceChanged(@Nullable PreferenceChangeEvent event) {
         // Notify listeners
         synchronized (listeners) {
             for (SQLEditorListener listener : listeners) {
