@@ -23,6 +23,7 @@ import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
+import com.dbeaver.datadam.dam.remote.api.requestreply.DDRemoteDamRequestReplyTransport;
 import com.dbeaver.datadam.dam.remote.api.transport.*;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
@@ -346,7 +347,15 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     @Override
     @NotNull
     public CompletionStage<Void> send(@NotNull DDRemoteDamMessage message) {
-        return send(message, null);
+        Attempt attempt;
+        synchronized (lock) {
+            attempt = current;
+            if (attempt == null || attempt.session == null) {
+                return failed("Desktop message channel is not connected");
+            }
+        }
+        var wire = attempt.legacy;
+        return send(wire == null ? message : wire.request(message), attempt);
     }
 
     @NotNull
@@ -355,7 +364,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     }
 
     @NotNull
-    private CompletionStage<Void> send(@NotNull DDRemoteDamMessage message, @Nullable Attempt source) {
+    private CompletionStage<Void> send(@NotNull DDRemoteDamMessage message, @NotNull Attempt source) {
         var frame = new TextFrame(DDRemoteDamProtocol.encode(message));
         if (frame.bytes() > MAX_MESSAGE_BYTES) {
             traceRpc("send rejected (size limit)", message);
@@ -375,13 +384,13 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     }
 
     @Nullable
-    private String enqueueOutgoing(@NotNull Outgoing outgoing, @Nullable Attempt source) {
+    private String enqueueOutgoing(@NotNull Outgoing outgoing, @NotNull Attempt source) {
         synchronized (lock) {
             Attempt attempt = current;
             if (attempt == null || attempt.session == null) {
                 return "Desktop message channel is not connected";
             }
-            if (source != null && source != attempt) {
+            if (source != attempt) {
                 return "Desktop message source connection is no longer active";
             }
             return enqueueReady(attempt, outgoing) ? null : "Desktop message send queue is full";
@@ -426,19 +435,29 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     @Override
     @NotNull
     public DDRemoteDamSubscription subscribe(@NotNull String topic, @NotNull DDRemoteDamMessageListener listener) {
-        return registerMessageListener(Objects.requireNonNull(topic), listener);
+        return registerMessageListener(Objects.requireNonNull(topic), null, listener);
     }
 
     @Override
     @NotNull
     public DDRemoteDamSubscription subscribeDirect(@NotNull DDRemoteDamMessageListener listener) {
-        return registerMessageListener(null, listener);
+        return registerMessageListener(null, null, listener);
+    }
+
+    @Override
+    @NotNull
+    public DDRemoteDamSubscription subscribeReplies(@NotNull String requestTopic, @NotNull DDRemoteDamMessageListener listener) {
+        return registerMessageListener(null, DDRemoteDamRequestReplyTransport.V1.replyPrefix(requestTopic), listener);
     }
 
     @NotNull
-    private DDRemoteDamSubscription registerMessageListener(@Nullable String topic, @NotNull DDRemoteDamMessageListener listener) {
+    private DDRemoteDamSubscription registerMessageListener(
+        @Nullable String topic,
+        @Nullable String replyPrefix,
+        @NotNull DDRemoteDamMessageListener listener
+    ) {
         synchronized (lock) {
-            var registration = new Registration<>(topic, listener, messageListeners);
+            var registration = new Registration<>(topic, replyPrefix, listener, messageListeners);
             if (!closed) {
                 messageListeners.add(registration);
             }
@@ -734,6 +753,9 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 allowNewRegistration = false;
                 attempt.session = ready;
                 attempt.wireVersion = negotiation.version();
+                if (attempt.wireVersion == WireVersion.V1) {
+                    attempt.legacy = new DDRemoteDamRequestReplyTransport.V1();
+                }
                 attempt.authenticationRefresh = response.authenticationRefresh();
                 if (attempt.authenticationRequested && attempt.authenticationRefresh) {
                     attempt.authentication.schedule();
@@ -746,26 +768,48 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             log.debug("DataDam desktop session established");
             notifyStateObservers();
         } else {
-            DDRemoteDamMessage message = DDRemoteDamProtocol.decode(text);
-            var control = attempt.wireVersion == WireVersion.V2 ? DDRemoteDamStreamProtocol.decode(message) : null;
+            DDRemoteDamMessage frame = DDRemoteDamProtocol.decode(text);
+            var control = attempt.wireVersion == WireVersion.V2 ? DDRemoteDamStreamProtocol.decode(frame) : null;
             if (control != null) {
                 streams.receive(control);
                 return;
             }
-            traceRpc("received", message);
-            List<Registration<DDRemoteDamMessageListener>> listeners;
-            synchronized (lock) {
-                if (current != attempt) {
-                    return;
-                }
-                listeners = messageListeners.stream().filter(registration -> Objects.equals(message.topic(), registration.topic)).toList();
+            var wire = attempt.legacy;
+            if (wire == null) {
+                deliverMessage(attempt, session, frame, null, reply -> send(reply, attempt));
+                return;
             }
-            notifyListeners(listeners, listener -> {
-                if (isCurrent(attempt)) {
-                    listener.onMessage(session, message, reply -> send(reply, attempt));
-                }
-            });
+            var incoming = wire.receive(frame);
+            if (incoming == null) {
+                return;
+            }
+            deliverMessage(attempt, session, incoming.message(), incoming.replyPrefix(), reply -> send(incoming.reply(reply), attempt));
         }
+    }
+
+    private void deliverMessage(
+        @NotNull Attempt attempt,
+        @NotNull DDRemoteDamSessionInfo session,
+        @NotNull DDRemoteDamMessage message,
+        @Nullable String replyPrefix,
+        @NotNull DDRemoteDamMessageListener.ReplySender sender
+    ) {
+        traceRpc("received", message);
+        List<Registration<DDRemoteDamMessageListener>> listeners;
+        synchronized (lock) {
+            if (current != attempt) {
+                return;
+            }
+            listeners = messageListeners.stream()
+                .filter(registration -> Objects.equals(message.topic(), registration.topic))
+                .filter(registration -> replyPrefix == null || replyPrefix.equals(registration.replyPrefix))
+                .toList();
+        }
+        notifyListeners(listeners, listener -> {
+            if (isCurrent(attempt)) {
+                listener.onMessage(session, message, sender);
+            }
+        });
     }
 
     private static void traceRpc(@NotNull String action, @NotNull DDRemoteDamMessage message) {
@@ -1007,6 +1051,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @Nullable
         private WireVersion wireVersion;
         @Nullable
+        private DDRemoteDamRequestReplyTransport.V1 legacy;
+        @Nullable
         private Outgoing sending;
         @Nullable
         private Outgoing authenticationMessage;
@@ -1239,12 +1285,20 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private final class Registration<T> implements DDRemoteDamSubscription {
         @Nullable
         private final String topic;
+        @Nullable
+        private final String replyPrefix;
         private final T listener;
         private final List<Registration<T>> owner;
         private volatile boolean active = true;
 
-        private Registration(@Nullable String topic, @NotNull T listener, @NotNull List<Registration<T>> owner) {
+        private Registration(
+            @Nullable String topic,
+            @Nullable String replyPrefix,
+            @NotNull T listener,
+            @NotNull List<Registration<T>> owner
+        ) {
             this.topic = topic;
+            this.replyPrefix = replyPrefix;
             this.listener = listener;
             this.owner = owner;
         }
