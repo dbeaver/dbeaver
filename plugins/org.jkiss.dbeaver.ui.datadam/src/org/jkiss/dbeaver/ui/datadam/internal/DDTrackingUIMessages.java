@@ -24,6 +24,7 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_title;
     public static String sync_preference_page_description;
     public static String sync_preference_page_authentication_group;
+    public static String sync_preference_page_dam_information_group;
     public static String sync_preference_page_ai_integration_group;
     public static String sync_preference_page_about_link;
     public static String sync_preference_page_encryption_keys_group;
