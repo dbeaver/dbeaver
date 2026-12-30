@@ -16,11 +16,7 @@
  */
 package org.jkiss.dbeaver.model.lsm.test.parity;
 
-import org.antlr.v4.runtime.BaseErrorListener;
-import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
-import org.antlr.v4.runtime.RecognitionException;
-import org.antlr.v4.runtime.Recognizer;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ErrorNode;
 import org.antlr.v4.runtime.tree.ParseTree;
@@ -29,18 +25,18 @@ import org.antlr.v4.runtime.tree.Trees;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerParameters;
-import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
+import org.jkiss.dbeaver.model.lsm.test.SQLStandardTestAnalyzer;
 import org.junit.jupiter.api.Assertions;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Set;
 
 final class SQLStandardParityAssertions {
     private static final Set<String> FALLBACK_RULES = Set.of(
         "anyUnexpected", "ddlStatementTail", "containerStatementTail", "routineBodyTokens", "proceduralStatementTokens"
     );
+    private static final SQLStandardTestAnalyzer GENERIC_ANALYZER =
+        new SQLStandardTestAnalyzer(SQLStandardTestAnalyzer.genericParameters());
 
     private SQLStandardParityAssertions() {
     }
@@ -52,18 +48,13 @@ final class SQLStandardParityAssertions {
 
     @NotNull
     static SQLStandardParser.SqlQueryContext parse(@NotNull String sql, @Nullable LSMAnalyzerParameters parameters) {
-        List<String> errors = new ArrayList<>();
-        var input = CharStreams.fromString(sql);
-        var lexer = parameters == null ? new SQLStandardLexer(input) : new SQLStandardLexer(input, parameters);
-        lexer.removeErrorListeners();
-        lexer.addErrorListener(errorCollector("lexer", errors));
-        var tokens = new CommonTokenStream(lexer);
+        var errors = new SQLStandardTestAnalyzer.Errors();
+        var analyzer = parameters == null ? GENERIC_ANALYZER : new SQLStandardTestAnalyzer(parameters);
+        var parser = analyzer.prepare(sql, errors);
+        var tokens = (CommonTokenStream) parser.getInputStream();
         tokens.fill();
-        var parser = parameters == null ? new SQLStandardParser(tokens) : new SQLStandardParser(tokens, parameters);
-        parser.removeErrorListeners();
-        parser.addErrorListener(errorCollector("parser", errors));
         var query = parser.sqlQuery();
-        Assertions.assertTrue(errors.isEmpty(), () -> sql + "\n" + String.join("\n", errors));
+        Assertions.assertTrue(errors.isEmpty(), () -> sql + "\n" + errors.describe());
         Assertions.assertEquals(Token.EOF, tokens.LA(1), () -> "Unconsumed input in " + sql);
         assertNoFallback(query);
         return query;
@@ -117,22 +108,5 @@ final class SQLStandardParityAssertions {
     @NotNull
     private static String ruleName(@NotNull RuleNode rule) {
         return SQLStandardParser.ruleNames[rule.getRuleContext().getRuleIndex()];
-    }
-
-    @NotNull
-    private static BaseErrorListener errorCollector(@NotNull String stage, @NotNull List<String> errors) {
-        return new BaseErrorListener() {
-            @Override
-            public void syntaxError(
-                @NotNull Recognizer<?, ?> recognizer,
-                @Nullable Object offendingSymbol,
-                int line,
-                int charPositionInLine,
-                @NotNull String message,
-                @Nullable RecognitionException exception
-            ) {
-                errors.add(stage + " " + line + ":" + charPositionInLine + ": " + message);
-            }
-        };
     }
 }

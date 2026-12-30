@@ -1859,6 +1859,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
             $yyyy$;
             """;
         SQLStandardParser parser = makeParser(sql);
+        // Measure the stock ANTLR lookahead bound, not the analyzer's prediction policy.
         parser.setProfile(true);
         var tree = parser.sqlQueries();
         Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), tree.toStringTree(parser));
@@ -5266,8 +5267,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     void distinguishesPrefixedTemporaryTableFromHashCommentByDialect() {
         String sql = "CREATE PROCEDURE p AS BEGIN CREATE TABLE #scratch (id int); SELECT id FROM #scratch; END";
         LSMAnalyzerParameters parameters = createParameters(SQLDialectFeatures.ProceduralSyntaxFamily.GENERIC, false);
-        SQLStandardLexer lexer = new SQLStandardLexer(CharStreams.fromString(sql), parameters);
-        var parser = new SQLStandardParser(new CommonTokenStream(lexer), parameters);
+        var parser = makeParser(sql, parameters);
         var tree = parser.sqlQuery();
         Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_createTableStatement).size());
         Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors());
@@ -5332,11 +5332,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     }
 
     private static SQLStandardParser makeParser(@NotNull String sql, @NotNull LSMAnalyzerParameters parameters) {
-        var lexer = new SQLStandardLexer(CharStreams.fromString(sql), parameters);
-        lexer.removeErrorListeners();
-        var parser = new SQLStandardParser(new CommonTokenStream(lexer), parameters);
-        parser.removeErrorListeners();
-        return parser;
+        return new SQLStandardTestAnalyzer(parameters).prepare(sql, null);
     }
 
     @NotNull
@@ -5425,26 +5421,13 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     }
 
     private static void assertAccepted(@NotNull String sql) {
-        var lexerErrors = new SyntaxErrorCollector();
         LSMAnalyzerParameters parameters = createParameters(SQLDialectFeatures.ProceduralSyntaxFamily.GENERIC, false);
-        var lexer = new SQLStandardLexer(CharStreams.fromString(sql), parameters);
-        lexer.removeErrorListeners();
-        lexer.addErrorListener(lexerErrors);
-
-        var tokens = new CommonTokenStream(lexer);
-        tokens.fill();
-
-        var parserErrors = new SyntaxErrorCollector();
-        var parser = new SQLStandardParser(tokens, parameters);
-        parser.removeErrorListeners();
-        parser.addErrorListener(parserErrors);
+        var errors = new SQLStandardTestAnalyzer.Errors();
+        var parser = new SQLStandardTestAnalyzer(parameters).prepare(sql, errors);
+        ((CommonTokenStream) parser.getInputStream()).fill();
         var tree = parser.sqlQueries();
 
-        Assertions.assertAll(
-            () -> Assertions.assertTrue(lexerErrors.isEmpty(), () -> "Lexer errors:\n" + lexerErrors.describe()),
-            () -> Assertions.assertTrue(parserErrors.isEmpty(),
-                () -> "Parser errors:\n" + parserErrors.describe() + "\n" + tree.toStringTree(parser))
-        );
+        Assertions.assertTrue(errors.isEmpty(), () -> errors.describe() + "\n" + tree.toStringTree(parser));
     }
 
     private record GrammarCase(@NotNull String name, @NotNull String sql) {
