@@ -56,6 +56,12 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
     private static class DialectFeatures extends AbstractSQLDialectFeatures {
         private static final DialectFeatures INSTANCE = new DialectFeatures();
 
+        @NotNull
+        @Override
+        public DBPDataKind getHexadecimalLiteralDataKind() {
+            return DBPDataKind.BINARY;
+        }
+
         @Override
         @NotNull
         public GlobalVariableInfo[] getGlobalVariables() {
@@ -70,6 +76,22 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
         @NotNull
         public TrailingSelectIntoSupport getTrailingSelectIntoSupport() {
             return TrailingSelectIntoSupport.ANY;
+        }
+
+        @Override
+        public boolean usesDoubleAmpersandForLogicalAnd() {
+            return true;
+        }
+
+        @NotNull
+        @Override
+        public Set<VendorExpressionSyntax> getVendorExpressionSyntax() {
+            return Set.of(VendorExpressionSyntax.LIKE_BINARY_MODIFIER);
+        }
+
+        @Override
+        public boolean supportsMatchAgainst() {
+            return true;
         }
 
         @Override

@@ -115,15 +115,17 @@ public final class SQLQueryLocalVariablesContext {
     @NotNull
     public SQLQueryLocalVariablesContext withLocalVariable(@NotNull SQLQueryLocalVariableInfo binding) {
         String key = this.key(binding.declaration());
-        boolean programVisible = this.dialect.getDialectFeatures().getLocalVariableVisibility(binding.kind()) == SQLDialectFeatures.LocalVariableVisibility.PROGRAM;
+        boolean programVisible = !binding.lambdaParameter() && this.dialect.getDialectFeatures().getLocalVariableVisibility(binding.kind()) ==
+            SQLDialectFeatures.LocalVariableVisibility.PROGRAM;
+        boolean rejectsShadowing = !binding.lambdaParameter() && this.dialect.getDialectFeatures().getLocalVariableShadowing(binding.kind()) ==
+            SQLDialectFeatures.LocalVariableShadowing.REJECT_VISIBLE;
         Map<Set<SQLDialectFeatures.LocalVariableCapability>, Map<String, SQLQueryLocalVariableInfo>> target = programVisible ? this.program : this.current;
         Map<Set<SQLDialectFeatures.LocalVariableCapability>, Map<String, SQLQueryLocalVariableInfo>> updated = new HashMap<>(target);
         boolean inserted = false;
         for (SQLDialectFeatures.LocalVariableNamespace namespace : this.namespaces) {
             if (!Collections.disjoint(binding.kind().capabilities(), namespace.capabilities())) {
                 Map<String, SQLQueryLocalVariableInfo> existing = target.getOrDefault(namespace.capabilities(), Map.of());
-                if (existing.containsKey(key) || this.dialect.getDialectFeatures().getLocalVariableShadowing(binding.kind()) ==
-                    SQLDialectFeatures.LocalVariableShadowing.REJECT_VISIBLE && this.findInNamespace(key, namespace.capabilities()) != null) {
+                if (existing.containsKey(key) || rejectsShadowing && this.findInNamespace(key, namespace.capabilities()) != null) {
                     return this;
                 }
                 Map<String, SQLQueryLocalVariableInfo> names = new HashMap<>(existing);

@@ -50,9 +50,9 @@ public class SQLQueryLocalVariablesContextTest extends DBeaverUnitTest {
         STMTreeNode node = model.getSyntaxNode();
         SQLQuerySymbolEntry name = new SQLQuerySymbolEntry(node, "slot", "slot", null);
         SQLQueryLocalVariableInfo scalar = new SQLQueryLocalVariableInfo(
-            name, SQLDialectFeatures.LocalVariableKind.VALUE, SQLQueryExprType.UNKNOWN, null, false);
+            name, SQLDialectFeatures.LocalVariableKind.VALUE, SQLQueryExprType.UNKNOWN, null, false, false);
         SQLQueryLocalVariableInfo cursor = new SQLQueryLocalVariableInfo(
-            name, SQLDialectFeatures.LocalVariableKind.CURSOR_VALUE, SQLQueryExprType.UNKNOWN, null, false);
+            name, SQLDialectFeatures.LocalVariableKind.CURSOR_VALUE, SQLQueryExprType.UNKNOWN, null, false, false);
         SQLQueryLocalVariablesContext outer = new SQLQueryLocalVariablesContext(BasicSQLDialect.INSTANCE).withLocalVariable(cursor);
         SQLQueryLocalVariablesContext inner = outer.withNestedBlock().withLocalVariable(scalar);
         Assertions.assertSame(scalar, inner.findLocalVariable(name, SQLDialectFeatures.LocalVariableCapability.VALUE));
@@ -79,7 +79,7 @@ public class SQLQueryLocalVariablesContextTest extends DBeaverUnitTest {
         };
         SQLQueryLocalVariableInfo table = new SQLQueryLocalVariableInfo(
             name, SQLDialectFeatures.LocalVariableKind.ROWSET, SQLQueryExprType.UNKNOWN,
-            new SQLQueryRowsLocalTableModel(node, name, List.of()), false);
+            new SQLQueryRowsLocalTableModel(node, name, List.of()), false, false);
         SQLQueryLocalVariablesContext independent = new SQLQueryLocalVariablesContext(separate).withLocalVariable(scalar).withLocalVariable(table);
         Assertions.assertSame(scalar, independent.findLocalVariable(name, SQLDialectFeatures.LocalVariableCapability.VALUE));
         Assertions.assertSame(table, independent.findLocalVariable(name, SQLDialectFeatures.LocalVariableCapability.ROWS));

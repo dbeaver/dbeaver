@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.sql.analyzer;
 
+import org.antlr.v4.runtime.tree.ErrorNode;
 import org.eclipse.core.runtime.Platform;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -50,7 +51,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.jkiss.dbeaver.model.sql.analyzer.builder.Builder.Consumer.empty;
@@ -147,6 +150,54 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
                 && proposal.getReplacementString().equals("TEST_GLOBAL")));
         Assertions.assertFalse(request.requestNewProposals("SELECT dummy.TeSt_Gl| FROM (SELECT 1 AS test_global) AS dummy")
             .stream().anyMatch(proposal -> proposal.getItemKind() == SQLQueryCompletionItemKind.GLOBAL_PSEUDO_COLUMN));
+    }
+
+    @Test
+    public void testLambdaParameterResolutionAndShadowing() throws DBException {
+        RequestResult request = RequestBuilder.empty().dialect(lambdaDialect()).prepare();
+        var model = request.prepareQuery(
+            "SELECT transform(a, x -> transform(a, x -> x + 1) + x), x FROM (SELECT 1 AS a, 2 AS x) AS t"
+        ).model();
+        var names = model.getAllSymbols().stream()
+            .filter(entry -> entry.getRawName().equals("x"))
+            .sorted(Comparator.comparingInt(entry -> entry.getInterval().a)).toList();
+        Assertions.assertEquals(6, names.size());
+        Assertions.assertSame(names.get(1), names.get(2).getDefinition());
+        Assertions.assertSame(names.get(0), names.get(3).getDefinition());
+        Assertions.assertNotSame(names.get(0), names.get(4).getDefinition());
+        Assertions.assertNotNull(names.get(4).getDefinition());
+    }
+
+    @Test
+    public void testLambdaParameterCompletionStaysInsideItsBody() throws DBException {
+        RequestResult request = RequestBuilder.empty().dialect(lambdaDialect()).prepare();
+        Assertions.assertTrue(request.requestNewStrings("SELECT transform(a, item -> it| + 1)").contains("item"));
+        Assertions.assertTrue(request.requestNewStrings("SELECT transform(a, item ->   |)").contains("item"));
+        Assertions.assertFalse(request.requestNewStrings("SELECT f(transform(a, item -> item), it|)").contains("item"));
+    }
+
+    @NotNull
+    private static BasicSQLDialect lambdaDialect() {
+        SQLDialectFeatures features = new AbstractSQLDialectFeatures() {
+            @Override
+            @NotNull
+            public Map<String, Set<Integer>> getLambdaCallArgumentPositions() {
+                return Map.of("TRANSFORM", Set.of(2));
+            }
+
+            @NotNull
+            @Override
+            public ProceduralVariableConflictPolicy getProceduralVariableConflictPolicy() {
+                return ProceduralVariableConflictPolicy.PREFER_COLUMN;
+            }
+        };
+        return new BasicSQLDialect() {
+            @NotNull
+            @Override
+            public SQLDialectFeatures getDialectFeatures() {
+                return features;
+            }
+        };
     }
 
     @Test
@@ -770,6 +821,13 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
         Assertions.assertEquals(semicolon, request.requestNewStrings("SELECT id FROM tbl; |"));
         Assertions.assertTrue(semicolon.contains("GROUP"));
         Assertions.assertFalse(semicolon.contains("SELECT"));
+
+        var afterSemicolon = request.prepareQuery("SELECT id FROM tbl; ").model().getSyntaxNode();
+        Assertions.assertEquals(List.of(";"), afterSemicolon.getChildren().stream()
+            .filter(ErrorNode.class::isInstance)
+            .map(ErrorNode.class::cast)
+            .map(ErrorNode::getText)
+            .toList());
     }
     
     @Test
@@ -1319,6 +1377,27 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
         "SELECT SUM(t.x) OVER (ORDER BY t.|) FROM items t"
     })
     public void testDbeaver35473ColumnCompletionInsideAggregateFilterAndWindow(@NotNull String sql) throws DBException {
+        RequestResult request = RequestBuilder.tables(tables -> tables.table("items", table -> {
+            table.attribute("x");
+            table.attribute("category");
+        })).dialect(dialectById("postgresql")).prepare();
+
+        assertContains(request.requestNewStrings(sql), "x", "category");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "SELECT SUBSTRING(t.category FROM t.|) FROM items t",
+        "SELECT XMLFOREST(t.| AS label) FROM items t",
+        "SELECT XMLPARSE(DOCUMENT t.|) FROM items t",
+        "SELECT XMLELEMENT(NAME label, t.|) FROM items t",
+        "SELECT JSON_VALUE(t.|, '$.category') FROM items t",
+        "SELECT JSON_OBJECTAGG(t.|:t.category) FROM items t",
+        "SELECT JSON_OBJECTAGG(t.category:t.|) FROM items t",
+        "SELECT t.category:(t.|) FROM items t",
+        "SELECT f(arg => t.|) FROM items t"
+    })
+    public void testStructuredExpressionOperandColumnCompletion(@NotNull String sql) throws DBException {
         RequestResult request = RequestBuilder.tables(tables -> tables.table("items", table -> {
             table.attribute("x");
             table.attribute("category");

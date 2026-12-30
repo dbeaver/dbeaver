@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpr
 import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 import org.jkiss.dbeaver.model.stm.STMTreeTermNode;
+import org.jkiss.dbeaver.model.stm.STMUtils;
 
 import java.util.Collections;
 import java.util.List;
@@ -141,13 +142,16 @@ public class SQLQueryCallModel extends SQLQueryModelContent {
 
         SQLQueryLexicalScope tailScope;
         STMTreeNode paramsNode = node.findLastChildOfName(STMKnownRuleNames.callStatementParams);
+        if (paramsNode == null) {
+            paramsNode = node.findLastChildOfName(STMKnownRuleNames.executeArgumentList);
+        }
         List<SQLQueryValueExpression> exprs;
         if (paramsNode == null) {
             tailScope = name == null ? nameScope : null;
             exprs = Collections.emptyList();
         } else {
             tailScope = null;
-            exprs = paramsNode.findChildrenOfName(STMKnownRuleNames.rowValueConstructorElement).stream()
+            exprs = STMUtils.expandSubtree(paramsNode, null, Set.of(STMKnownRuleNames.rowValueConstructorElement)).stream()
                 .map(cn -> recognizer.collectValueExpression(cn, null))
                 .toList();
         }

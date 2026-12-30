@@ -17,16 +17,22 @@
 package org.jkiss.dbeaver.model.lsm.sql.dialect;
 
 import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.NoViableAltException;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
-import org.antlr.v4.runtime.TokenSource;
 import org.antlr.v4.runtime.TokenStream;
-import org.antlr.v4.runtime.tree.TerminalNode;
+import org.antlr.v4.runtime.atn.ParserATNSimulator;
+import org.antlr.v4.runtime.atn.PredictionMode;
+import org.antlr.v4.runtime.dfa.DFA;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerImpl;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerParameters;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
-import org.jkiss.dbeaver.model.stm.*;
+import org.jkiss.dbeaver.model.stm.STMSource;
+import org.jkiss.dbeaver.model.stm.STMTreeRuleNode;
+import org.jkiss.dbeaver.model.stm.STMTreeTermErrorNode;
 import org.jkiss.utils.Pair;
 
 
@@ -40,7 +46,8 @@ public class SQLStandardAnalyzer extends LSMAnalyzerImpl<SQLStandardLexer, SQLSt
     @Override
     protected Pair<SQLStandardLexer, SQLStandardParser> createParser(@NotNull STMSource source, @NotNull LSMAnalyzerParameters parameters) {
         SQLStandardLexer lexer = createLexer(source, parameters);
-        SQLStandardParser parser =  new SQLStandardParser(new CommonTokenStream(lexer), parameters);
+        SQLStandardParser parser = new SQLStandardParser(new CommonTokenStream(lexer), parameters);
+        parser.setInterpreter(new FullContextFirstSimulator(parser));
         return new Pair<>(lexer, parser);
     }
     
@@ -55,8 +62,49 @@ public class SQLStandardAnalyzer extends LSMAnalyzerImpl<SQLStandardLexer, SQLSt
         STMTreeRuleNode root = parser.sqlQuery();
         TokenStream tokens = parser.getInputStream();
         for (int i = tokens.index(); i < tokens.size() && tokens.get(i).getType() != SQLStandardLexer.EOF; i++) {
-            root.addErrorNode(new STMTreeTermErrorNode(tokens.get(i)));
+            Token token = tokens.get(i);
+            // Lookahead can buffer hidden tokens after the statement; they are not syntax errors.
+            if (token.getChannel() == Token.DEFAULT_CHANNEL) {
+                root.addErrorNode(new STMTreeTermErrorNode(token));
+            }
         }
         return root;
+    }
+
+    private static final class FullContextFirstSimulator extends ParserATNSimulator {
+        private FullContextFirstSimulator(@NotNull SQLStandardParser parser) {
+            super(parser, parser.getATN(), parser.getInterpreter().decisionToDFA, parser.getInterpreter().getSharedContextCache());
+        }
+
+        @Override
+        public int adaptivePredict(@NotNull TokenStream input, int decision, @Nullable ParserRuleContext context) {
+            if (this.getPredictionMode() != PredictionMode.LL) {
+                return super.adaptivePredict(input, decision, context);
+            }
+
+            // SQL editor rules often permit an empty alternative. In SLL this can follow
+            // unrelated callers and build large DFA states before the decision resolves.
+            ParserRuleContext caller = context == null ? ParserRuleContext.EMPTY : context;
+            int startIndex = input.index();
+            int marker = input.mark();
+            DFA dfa = this.decisionToDFA[decision];
+            this._input = input;
+            this._startIndex = startIndex;
+            this._outerContext = caller;
+            this._dfa = dfa;
+            try {
+                var configs = this.computeStartState(dfa.atnStartState, caller, true);
+                // There is no SLL conflict state: no SLL DFA edges were traversed or cached.
+                return this.execATNWithFullContext(dfa, null, configs, input, startIndex, caller);
+            } catch (NoViableAltException ignored) {
+                // Retry stock prediction so incomplete input retains its normal recovery.
+            } finally {
+                this.mergeCache = null;
+                this._dfa = null;
+                input.seek(startIndex);
+                input.release(marker);
+            }
+            return super.adaptivePredict(input, decision, context);
+        }
     }
 }

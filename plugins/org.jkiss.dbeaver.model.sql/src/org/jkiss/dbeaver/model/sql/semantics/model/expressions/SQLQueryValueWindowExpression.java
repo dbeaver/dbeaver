@@ -32,19 +32,35 @@ import java.util.stream.Stream;
 
 public class SQLQueryValueWindowExpression extends SQLQueryValueExpression {
 
+    public enum From {
+        FIRST, LAST
+    }
+
     @NotNull
     private final SQLQueryValueFunctionExpression call;
     @NotNull
     private final List<SQLQueryValueExpression> modifiers;
+    @Nullable
+    private final From from;
 
     public SQLQueryValueWindowExpression(
         @NotNull STMTreeNode syntaxNode,
         @NotNull SQLQueryValueFunctionExpression call,
         @NotNull List<SQLQueryValueExpression> modifiers
     ) {
+        this(syntaxNode, call, modifiers, null);
+    }
+
+    public SQLQueryValueWindowExpression(
+        @NotNull STMTreeNode syntaxNode,
+        @NotNull SQLQueryValueFunctionExpression call,
+        @NotNull List<SQLQueryValueExpression> modifiers,
+        @Nullable From from
+    ) {
         super(syntaxNode, Stream.concat(Stream.of(call), modifiers.stream()).toArray(SQLQueryValueExpression[]::new));
         this.call = call;
         this.modifiers = List.copyOf(modifiers);
+        this.from = from;
     }
 
     @NotNull
@@ -55,6 +71,11 @@ public class SQLQueryValueWindowExpression extends SQLQueryValueExpression {
     @NotNull
     public List<SQLQueryValueExpression> getModifiers() {
         return this.modifiers;
+    }
+
+    @Nullable
+    public From getFrom() {
+        return this.from;
     }
 
     @Nullable

@@ -34,7 +34,8 @@ public record SQLQueryLocalVariableInfo(
     @NotNull SQLDialectFeatures.LocalVariableKind kind,
     @NotNull SQLQueryExprType type,
     @Nullable SQLQueryRowsSourceModel rows,
-    boolean parameter
+    boolean parameter,
+    boolean lambdaParameter
 ) implements SQLQuerySymbolDefinition {
     public SQLQueryLocalVariableInfo {
         if (kind.canBeRowsSource || kind.canAccessFields) {

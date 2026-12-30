@@ -31,14 +31,27 @@ public final class LSMAnalyzerParameters {
     private final boolean isAnonymousSqlParametersEnabled;
     private final char anonymousParameterMark;
     private final List<Map.Entry<Integer, Set<String>>> namedParameterPrefixes;
-    private final boolean variablesEnabled;
     private final boolean hashLineCommentsEnabled;
+    private final boolean slashLineCommentsEnabled;
+    private final boolean nestedBlockCommentsSupported;
+    private final boolean doubleAmpersandForLogicalAnd;
+    private final boolean matchAgainstSupported;
+    private final boolean limitBySupported;
+    private final boolean clickHouseSelectModifiersSupported;
+    private final boolean oracleBlockStatementsSupported;
+    private final boolean unparenthesizedSelectSourceSupported;
+    private final boolean postgreSQLSymbolicOperatorsSupported;
+    private final Set<SQLDialectFeatures.VendorExpressionSyntax> vendorExpressionSyntax;
     private final SQLDialectFeatures.ProceduralSyntaxFamily proceduralSyntaxFamily;
     private final SQLDialectFeatures.TrailingSelectIntoSupport trailingSelectIntoSupport;
     private final Set<String> typeModifierKeywords;
+    private final Set<String> typedLiteralPrefixes;
+    private final boolean supportsArbitraryTypedLiteralPrefixes;
+    private final SQLDialectFeatures.CollectionConstructorSyntax collectionConstructorSyntax;
     private final Set<String> signatureModifierKeywords;
     private final Set<String> knownTypeNames;
     private final SQLDialectFeatures.KnownValues knownValues;
+    private final Map<String, Set<Integer>> lambdaCallArgumentPositions;
 
     private LSMAnalyzerParameters(
         @NotNull Map<String, String> knownIdentifierQuotes,
@@ -46,28 +59,54 @@ public final class LSMAnalyzerParameters {
         boolean isAnonymousSqlParametersEnabled,
         char anonymousParameterMark,
         @NotNull List<Map.Entry<Integer, Set<String>>> namedParameterPrefixes,
-        boolean variablesEnabled,
         boolean hashLineCommentsEnabled,
+        boolean slashLineCommentsEnabled,
+        boolean nestedBlockCommentsSupported,
+        boolean doubleAmpersandForLogicalAnd,
+        boolean matchAgainstSupported,
+        boolean limitBySupported,
+        boolean clickHouseSelectModifiersSupported,
+        boolean oracleBlockStatementsSupported,
+        boolean unparenthesizedSelectSourceSupported,
+        boolean postgreSQLSymbolicOperatorsSupported,
+        @NotNull Set<SQLDialectFeatures.VendorExpressionSyntax> vendorExpressionSyntax,
         @NotNull SQLDialectFeatures.ProceduralSyntaxFamily proceduralSyntaxFamily,
         @NotNull SQLDialectFeatures.TrailingSelectIntoSupport trailingSelectIntoSupport,
         @NotNull Set<String> typeModifierKeywords,
+        @NotNull Set<String> typedLiteralPrefixes,
+        boolean supportsArbitraryTypedLiteralPrefixes,
+        @NotNull SQLDialectFeatures.CollectionConstructorSyntax collectionConstructorSyntax,
         @NotNull Set<String> signatureModifierKeywords,
         @NotNull Set<String> knownTypeNames,
-        @NotNull SQLDialectFeatures.KnownValues knownValues
+        @NotNull SQLDialectFeatures.KnownValues knownValues,
+        @NotNull Map<String, Set<Integer>> lambdaCallArgumentPositions
     ) {
         this.knownIdentifierQuotes = knownIdentifierQuotes;
         this.isSqlParametersEnabled = isSqlParametersEnabled;
         this.isAnonymousSqlParametersEnabled = isAnonymousSqlParametersEnabled;
         this.anonymousParameterMark = anonymousParameterMark;
         this.namedParameterPrefixes = namedParameterPrefixes;
-        this.variablesEnabled = variablesEnabled;
         this.hashLineCommentsEnabled = hashLineCommentsEnabled;
+        this.slashLineCommentsEnabled = slashLineCommentsEnabled;
+        this.nestedBlockCommentsSupported = nestedBlockCommentsSupported;
+        this.doubleAmpersandForLogicalAnd = doubleAmpersandForLogicalAnd;
+        this.matchAgainstSupported = matchAgainstSupported;
+        this.limitBySupported = limitBySupported;
+        this.clickHouseSelectModifiersSupported = clickHouseSelectModifiersSupported;
+        this.oracleBlockStatementsSupported = oracleBlockStatementsSupported;
+        this.unparenthesizedSelectSourceSupported = unparenthesizedSelectSourceSupported;
+        this.postgreSQLSymbolicOperatorsSupported = postgreSQLSymbolicOperatorsSupported;
+        this.vendorExpressionSyntax = Set.copyOf(vendorExpressionSyntax);
         this.proceduralSyntaxFamily = proceduralSyntaxFamily;
         this.trailingSelectIntoSupport = trailingSelectIntoSupport;
         this.typeModifierKeywords = typeModifierKeywords;
+        this.typedLiteralPrefixes = typedLiteralPrefixes;
+        this.supportsArbitraryTypedLiteralPrefixes = supportsArbitraryTypedLiteralPrefixes;
+        this.collectionConstructorSyntax = collectionConstructorSyntax;
         this.signatureModifierKeywords = signatureModifierKeywords;
         this.knownTypeNames = knownTypeNames;
         this.knownValues = knownValues;
+        this.lambdaCallArgumentPositions = lambdaCallArgumentPositions;
     }
 
     @NotNull
@@ -92,12 +131,49 @@ public final class LSMAnalyzerParameters {
         return this.namedParameterPrefixes;
     }
 
-    public boolean variablesEnabled() {
-        return this.variablesEnabled;
-    }
-
     public boolean hashLineCommentsEnabled() {
         return this.hashLineCommentsEnabled;
+    }
+
+    public boolean slashLineCommentsEnabled() {
+        return this.slashLineCommentsEnabled;
+    }
+
+    public boolean supportsNestedBlockComments() {
+        return this.nestedBlockCommentsSupported;
+    }
+
+    public boolean usesDoubleAmpersandForLogicalAnd() {
+        return this.doubleAmpersandForLogicalAnd;
+    }
+
+    public boolean supportsMatchAgainst() {
+        return this.matchAgainstSupported;
+    }
+
+    public boolean supportsLimitBy() {
+        return this.limitBySupported;
+    }
+
+    public boolean supportsClickHouseSelectModifiers() {
+        return this.clickHouseSelectModifiersSupported;
+    }
+
+    public boolean supportsOracleBlockStatements() {
+        return this.oracleBlockStatementsSupported;
+    }
+
+    public boolean supportsUnparenthesizedSelectSource() {
+        return this.unparenthesizedSelectSourceSupported;
+    }
+
+    public boolean supportsPostgreSQLSymbolicOperators() {
+        return this.postgreSQLSymbolicOperatorsSupported;
+    }
+
+    @NotNull
+    public Set<SQLDialectFeatures.VendorExpressionSyntax> vendorExpressionSyntax() {
+        return this.vendorExpressionSyntax;
     }
 
     @NotNull
@@ -116,6 +192,20 @@ public final class LSMAnalyzerParameters {
     }
 
     @NotNull
+    public Set<String> typedLiteralPrefixes() {
+        return this.typedLiteralPrefixes;
+    }
+
+    public boolean supportsArbitraryTypedLiteralPrefixes() {
+        return this.supportsArbitraryTypedLiteralPrefixes;
+    }
+
+    @NotNull
+    public SQLDialectFeatures.CollectionConstructorSyntax collectionConstructorSyntax() {
+        return this.collectionConstructorSyntax;
+    }
+
+    @NotNull
     public Set<String> signatureModifierKeywords() {
         return this.signatureModifierKeywords;
     }
@@ -128,6 +218,11 @@ public final class LSMAnalyzerParameters {
     @NotNull
     public SQLDialectFeatures.KnownValues knownValues() {
         return this.knownValues;
+    }
+
+    @NotNull
+    public Map<String, Set<Integer>> lambdaCallArgumentPositions() {
+        return this.lambdaCallArgumentPositions;
     }
 
     @NotNull
@@ -147,20 +242,34 @@ public final class LSMAnalyzerParameters {
             .collect(Collectors.toUnmodifiableSet());
 
         SQLDialectFeatures features = dialect.getDialectFeatures();
+        List<String> lineComments = Arrays.asList(Objects.requireNonNullElseGet(dialect.getSingleLineComments(), () -> new String[0]));
         return new LSMAnalyzerParameters(
             identifierQuotPairs,
             syntaxManager.isParametersEnabled(),
             syntaxManager.isAnonymousParametersEnabled(),
             syntaxManager.getAnonymousParameterMark(),
             namedParameterPrefixes,
-            syntaxManager.isVariablesEnabled(),
-            Arrays.asList(Objects.requireNonNullElseGet(dialect.getSingleLineComments(), () -> new String[0])).contains("#"),
+            lineComments.contains("#"),
+            lineComments.contains("//"),
+            dialect.supportsNestedComments(),
+            features.usesDoubleAmpersandForLogicalAnd(),
+            features.supportsMatchAgainst(),
+            features.supportsLimitBy(),
+            features.supportsClickHouseSelectModifiers(),
+            features.supportsOracleBlockStatements(),
+            features.supportsUnparenthesizedSelectSource(),
+            features.supportsPostgreSQLSymbolicOperators(),
+            features.getVendorExpressionSyntax(),
             features.getProceduralSyntaxFamily(),
             features.getTrailingSelectIntoSupport(),
             features.getTypeModifierKeywords(),
+            features.getTypedLiteralPrefixes(),
+            features.supportsArbitraryTypedLiteralPrefixes(),
+            features.getCollectionConstructorSyntax(),
             features.getSignatureModifierKeywords(),
             knownTypeNames,
-            features.getKnownValues()
+            features.getKnownValues(),
+            features.getLambdaCallArgumentPositions()
         );
     }
 }

@@ -44,6 +44,7 @@ import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryTupleRefEntry;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
 import org.jkiss.dbeaver.model.stm.LSMInspections;
+import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 import org.jkiss.dbeaver.model.stm.STMTreeTermErrorNode;
 import org.jkiss.dbeaver.model.stm.STMTreeTermNode;
@@ -970,7 +971,12 @@ public abstract class SQLQueryCompletionContext {
 
                         SQLQueryDataContextInfo contextInfo = SQLQueryDataContextInfo.makeFor(tupleSource);
                         setContextInfo(contextInfo);
-                        prepareTupleRefExpansionCompletiom(origin.getPlaceholder(), contextInfo, request, completionContext, monitor, results);
+                        STMTreeNode placeholder = origin.getPlaceholder();
+                        STMTreeNode parent = placeholder.getParentNode();
+                        // Expanding just the wildcard would leave its modifiers attached to an explicit column list.
+                        if (parent == null || parent.findFirstChildOfName(STMKnownRuleNames.selectStarModifiers) == null) {
+                            prepareTupleRefExpansionCompletiom(placeholder, contextInfo, request, completionContext, monitor, results);
+                        }
                     }
 
                     @Override
@@ -1676,6 +1682,11 @@ public abstract class SQLQueryCompletionContext {
                     return SQLQueryCompletionContext.prepareOffquery(scriptItem.offset, offset);
                 }
 
+                if (dialect.getDialectFeatures().supportsClickHouseSelectModifiers()
+                    && isInsideClickHouseSettings(syntaxNode, Math.min(position, parsedInterval.b + 1))) {
+                    return SQLQueryCompletionContext.prepareEmpty(scriptItem.offset, offset);
+                }
+
                 LSMInspections inspections = new LSMInspections(dialect, syntaxNode);
                 LSMInspections.SyntaxInspectionResult syntaxInspectionResult = inspections.prepareAbstractSyntaxInspection(position);
                 if (syntaxInspectionResult == null) {
@@ -1722,6 +1733,13 @@ public abstract class SQLQueryCompletionContext {
         } else {
             return SQLQueryCompletionContext.prepareEmpty(0, offset);
         }
+    }
+
+    private static boolean isInsideClickHouseSettings(@NotNull STMTreeNode node, int position) {
+        Interval region = node.getRealInterval();
+        return region.a <= position && position <= region.b + 1
+            && (node.getNodeName().equals(STMKnownRuleNames.clickHouseSettingsClause)
+                || node.getChildren().stream().anyMatch(child -> isInsideClickHouseSettings(child, position)));
     }
 
     public interface SQLQueryDataContextInfo {

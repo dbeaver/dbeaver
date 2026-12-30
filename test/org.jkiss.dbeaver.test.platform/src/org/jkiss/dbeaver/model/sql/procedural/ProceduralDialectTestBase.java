@@ -153,17 +153,35 @@ abstract class ProceduralDialectTestBase extends DBeaverUnitTest {
     }
 
     protected final void assertEverySelectProposes(
-        @NotNull RequestResult request, @NotNull String sql, @NotNull String expected, int count
+        @NotNull RequestResult request, @NotNull String sql, @NotNull String expected, int count, int singleEditIndex
     ) throws DBException {
         String selection = "SELECT " + expected;
-        int completed = 0;
+        StringBuilder emptyProjections = new StringBuilder(sql.length());
+        List<Integer> positions = new ArrayList<>();
+        List<Integer> completionOffsets = new ArrayList<>();
+        int copied = 0;
         for (int start = 0; (start = sql.indexOf(selection + " FROM", start)) >= 0; start += selection.length()) {
-            String marked = sql.substring(0, start) + "SELECT |" + sql.substring(start + selection.length());
-            Assertions.assertTrue(request.requestNewStrings(marked).stream().anyMatch(p -> p.trim().equalsIgnoreCase(expected)),
-                "P" + completed + ": " + marked);
-            completed++;
+            int position = start + "SELECT ".length();
+            emptyProjections.append(sql, copied, position);
+            positions.add(position);
+            completionOffsets.add(emptyProjections.length());
+            copied = start + selection.length();
         }
-        Assertions.assertEquals(count, completed, sql);
+        emptyProjections.append(sql, copied, sql.length());
+        Assertions.assertEquals(count, completionOffsets.size(), sql);
+
+        // Sweep every caret against one model, then cover a single edit with all other projections intact.
+        var prepared = request.prepareQuery(emptyProjections.toString());
+        for (int i = 0; i < completionOffsets.size(); i++) {
+            var proposals = request.requestNewProposals(prepared, completionOffsets.get(i));
+            Assertions.assertTrue(proposals.stream().anyMatch(p -> p.getReplacementString().trim().equalsIgnoreCase(expected)),
+                "P" + i + ": " + proposals);
+        }
+
+        int position = positions.get(singleEditIndex);
+        String marked = sql.substring(0, position) + "|" + sql.substring(position + expected.length());
+        Assertions.assertTrue(request.requestNewStrings(marked).stream().anyMatch(p -> p.trim().equalsIgnoreCase(expected)),
+            "Single edit at P" + singleEditIndex + ": " + marked);
     }
 
     private static void collectEmbeddedSql(

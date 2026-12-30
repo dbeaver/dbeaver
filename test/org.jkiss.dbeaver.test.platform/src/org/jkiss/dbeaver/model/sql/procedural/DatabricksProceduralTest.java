@@ -52,9 +52,9 @@ public class DatabricksProceduralTest extends ProceduralDialectTestBase {
         var node = recognize("SELECT 1").getSyntaxNode();
         SQLQuerySymbolEntry name = new SQLQuerySymbolEntry(node, "slot", "slot", null);
         SQLQueryLocalVariableInfo value = new SQLQueryLocalVariableInfo(
-            name, SQLDialectFeatures.LocalVariableKind.VALUE, SQLQueryExprType.UNKNOWN, null, false);
+            name, SQLDialectFeatures.LocalVariableKind.VALUE, SQLQueryExprType.UNKNOWN, null, false, false);
         SQLQueryLocalVariableInfo cursor = new SQLQueryLocalVariableInfo(
-            name, SQLDialectFeatures.LocalVariableKind.CURSOR, SQLQueryExprType.UNKNOWN, null, false);
+            name, SQLDialectFeatures.LocalVariableKind.CURSOR, SQLQueryExprType.UNKNOWN, null, false, false);
         SQLQueryLocalVariablesContext bindings = new SQLQueryLocalVariablesContext(dialect())
             .withLocalVariable(value).withLocalVariable(cursor);
         Assertions.assertSame(value, bindings.findLocalVariable(name, SQLDialectFeatures.LocalVariableCapability.VALUE));

@@ -51,6 +51,8 @@ public class STMKnownRuleNames {
     public static final String timestampLiteral = SQLStandardParser.ruleNames[SQLStandardParser.RULE_timestampLiteral];
     // intervalLiteral: INTERVAL (Sign)? StringLiteralContent intervalQualifier;
     public static final String intervalLiteral = SQLStandardParser.ruleNames[SQLStandardParser.RULE_intervalLiteral];
+    public static final String hexadecimalLiteral = SQLStandardParser.ruleNames[SQLStandardParser.RULE_hexadecimalLiteral];
+    public static final String typedLiteral = SQLStandardParser.ruleNames[SQLStandardParser.RULE_typedLiteral];
 
     // identifiers
     public static final String characterSetSpecification = SQLStandardParser.ruleNames[SQLStandardParser.RULE_characterSetSpecification];
@@ -67,8 +69,20 @@ public class STMKnownRuleNames {
     public static final String signatureModifier = SQLStandardParser.ruleNames[SQLStandardParser.RULE_signatureModifier];
     public static final String routineParameterDefault = SQLStandardParser.ruleNames[SQLStandardParser.RULE_routineParameterDefault];
     public static final String typeArguments = SQLStandardParser.ruleNames[SQLStandardParser.RULE_typeArguments];
+    public static final String typedLiteralDataType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_typedLiteralDataType];
+    public static final String typedLiteralName = SQLStandardParser.ruleNames[SQLStandardParser.RULE_typedLiteralName];
+    public static final String qualifiedTypedLiteralName = SQLStandardParser.ruleNames[SQLStandardParser.RULE_qualifiedTypedLiteralName];
+    public static final String typedLiteralPrecision = SQLStandardParser.ruleNames[SQLStandardParser.RULE_typedLiteralPrecision];
+    public static final String typedLiteralTypeModifiers = SQLStandardParser.ruleNames[SQLStandardParser.RULE_typedLiteralTypeModifiers];
     public static final String typeContinuation = SQLStandardParser.ruleNames[SQLStandardParser.RULE_typeContinuation];
     public static final String localVariableType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_localVariableType];
+    public static final String googleSqlType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_googleSqlType];
+    public static final String googleSqlPairedType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_googleSqlPairedType];
+    public static final String googleSqlStructType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_googleSqlStructType];
+    public static final String googleSqlPairedStructType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_googleSqlPairedStructType];
+    public static final String googleSqlArrayType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_googleSqlArrayType];
+    public static final String googleSqlPairedArrayType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_googleSqlPairedArrayType];
+    public static final String googleSqlPairedRangeType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_googleSqlPairedRangeType];
     public static final String datetimeType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_datetimeType];
     public static final String intervalType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_intervalType];
     public static final String intervalQualifier = SQLStandardParser.ruleNames[SQLStandardParser.RULE_intervalQualifier];
@@ -115,6 +129,7 @@ public class STMKnownRuleNames {
     // search conditions
     public static final String searchCondition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_searchCondition]; // (.*?) - for error recovery
     public static final String booleanTerm = SQLStandardParser.ruleNames[SQLStandardParser.RULE_booleanTerm];
+    public static final String booleanXorTerm = SQLStandardParser.ruleNames[SQLStandardParser.RULE_booleanXorTerm];
     public static final String booleanFactor = SQLStandardParser.ruleNames[SQLStandardParser.RULE_booleanFactor];
     public static final String booleanTest = SQLStandardParser.ruleNames[SQLStandardParser.RULE_booleanTest];
     public static final String booleanPrimary = SQLStandardParser.ruleNames[SQLStandardParser.RULE_booleanPrimary];
@@ -130,6 +145,7 @@ public class STMKnownRuleNames {
     public static final String overlapsPredicate = SQLStandardParser.ruleNames[SQLStandardParser.RULE_overlapsPredicate];
 
     public static final String compOp = SQLStandardParser.ruleNames[SQLStandardParser.RULE_compOp];
+    public static final String regexCompOp = SQLStandardParser.ruleNames[SQLStandardParser.RULE_regexCompOp];
     public static final String quantifier = SQLStandardParser.ruleNames[SQLStandardParser.RULE_quantifier];
     public static final String truthValue = SQLStandardParser.ruleNames[SQLStandardParser.RULE_truthValue];
     public static final String existsPredicate = SQLStandardParser.ruleNames[SQLStandardParser.RULE_existsPredicate];
@@ -137,6 +153,7 @@ public class STMKnownRuleNames {
     public static final String pattern = SQLStandardParser.ruleNames[SQLStandardParser.RULE_pattern];
     public static final String escapeCharacter = SQLStandardParser.ruleNames[SQLStandardParser.RULE_escapeCharacter];
     public static final String inPredicateValue = SQLStandardParser.ruleNames[SQLStandardParser.RULE_inPredicateValue];
+    public static final String inPredicateTable = SQLStandardParser.ruleNames[SQLStandardParser.RULE_inPredicateTable];
 
     public static final String rowValueConstructor = SQLStandardParser.ruleNames[SQLStandardParser.RULE_rowValueConstructor];
     public static final String rowValueConstructorElement = SQLStandardParser.ruleNames[SQLStandardParser.RULE_rowValueConstructorElement];
@@ -162,6 +179,19 @@ public class STMKnownRuleNames {
 
     public static final String valueExpressionAttributeSpec = SQLStandardParser.ruleNames[SQLStandardParser.RULE_valueExpressionAttributeSpec];
     public static final String valueExpressionCastSpec = SQLStandardParser.ruleNames[SQLStandardParser.RULE_valueExpressionCastSpec];
+    public static final String castTarget = SQLStandardParser.ruleNames[SQLStandardParser.RULE_castTarget];
+    public static final String castKeyword = SQLStandardParser.ruleNames[SQLStandardParser.RULE_castKeyword];
+    public static final String castFormatClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_castFormatClause];
+    public static final String castArrayDimension = SQLStandardParser.ruleNames[SQLStandardParser.RULE_castArrayDimension];
+    public static final String mysqlCastArraySuffix = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mysqlCastArraySuffix];
+    public static final String castRowType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_castRowType];
+    public static final String conditionalTail = SQLStandardParser.ruleNames[SQLStandardParser.RULE_conditionalTail];
+    public static final String conditionalThenExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_conditionalThenExpression];
+    public static final String specialFunctionCall = SQLStandardParser.ruleNames[SQLStandardParser.RULE_specialFunctionCall];
+    public static final String jdbcFunctionEscape = SQLStandardParser.ruleNames[SQLStandardParser.RULE_jdbcFunctionEscape];
+    public static final String sequenceNextValue = SQLStandardParser.ruleNames[SQLStandardParser.RULE_sequenceNextValue];
+    public static final String connectByRootExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_connectByRootExpression];
+    public static final String matchAgainstExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_matchAgainstExpression];
     public static final String variableExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_variableExpression];
 
     public static final String correlationName = SQLStandardParser.ruleNames[SQLStandardParser.RULE_correlationName];
@@ -183,40 +213,109 @@ public class STMKnownRuleNames {
     public static final String simpleTable = SQLStandardParser.ruleNames[SQLStandardParser.RULE_simpleTable];
     public static final String querySpecification = SQLStandardParser.ruleNames[SQLStandardParser.RULE_querySpecification];
     public static final String setQuantifier = SQLStandardParser.ruleNames[SQLStandardParser.RULE_setQuantifier];
+    public static final String selectStraightJoinClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectStraightJoinClause];
+    public static final String selectSkipClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectSkipClause];
+    public static final String selectFirstClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectFirstClause];
+    public static final String selectMySqlModifier = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectMySqlModifier];
+    public static final String topExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_topExpression];
+    public static final String selectValueShape = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectValueShape];
     public static final String distinctOnClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_distinctOnClause];
     public static final String selectList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectList]; // (Comma selectSublist)* contains any quantifier for error recovery;
     public static final String selectSublist = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectSublist]; // (.*?) for whole rule to handle select fields autocompletion when from immediately after select
+    public static final String selectStarModifiers = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectStarModifiers];
+    public static final String selectStarExclusion = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectStarExclusion];
+    public static final String selectStarQualifiedExclusion = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectStarQualifiedExclusion];
+    public static final String selectStarReplace = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectStarReplace];
+    public static final String selectStarReplacement = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectStarReplacement];
     public static final String derivedColumn = SQLStandardParser.ruleNames[SQLStandardParser.RULE_derivedColumn];
     public static final String asClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_asClause];
+    public static final String projectionQuotedAlias = SQLStandardParser.ruleNames[SQLStandardParser.RULE_projectionQuotedAlias];
     public static final String tableExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_tableExpression];
     public static final String queryPrimary = SQLStandardParser.ruleNames[SQLStandardParser.RULE_queryPrimary];
     public static final String queryTerm = SQLStandardParser.ruleNames[SQLStandardParser.RULE_queryTerm];
     public static final String queryExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_queryExpression];
+    public static final String queryPipeline = SQLStandardParser.ruleNames[SQLStandardParser.RULE_queryPipeline];
+    public static final String pipeParenthesizedSeed = SQLStandardParser.ruleNames[SQLStandardParser.RULE_pipeParenthesizedSeed];
+    public static final String pipeSelectList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_pipeSelectList];
+    public static final String pipeSelectItem = SQLStandardParser.ruleNames[SQLStandardParser.RULE_pipeSelectItem];
+    public static final String queryResultTail = SQLStandardParser.ruleNames[SQLStandardParser.RULE_queryResultTail];
+    public static final String queryOptionClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_queryOptionClause];
+    public static final String clickHouseSettingsClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_clickHouseSettingsClause];
+    public static final String queryFormatClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_queryFormatClause];
+    public static final String queryRowLimiting = SQLStandardParser.ruleNames[SQLStandardParser.RULE_queryRowLimiting];
+    public static final String deleteTarget = SQLStandardParser.ruleNames[SQLStandardParser.RULE_deleteTarget];
+    public static final String deleteUsingClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_deleteUsingClause];
+    public static final String deleteNamedTargets = SQLStandardParser.ruleNames[SQLStandardParser.RULE_deleteNamedTargets];
+    public static final String deleteNamedTarget = SQLStandardParser.ruleNames[SQLStandardParser.RULE_deleteNamedTarget];
+    public static final String forPortionClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_forPortionClause];
+    public static final String updateTargetTerm = SQLStandardParser.ruleNames[SQLStandardParser.RULE_updateTargetTerm];
+    public static final String updateFromBeforeSet = SQLStandardParser.ruleNames[SQLStandardParser.RULE_updateFromBeforeSet];
+    public static final String mergeTarget = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mergeTarget];
+    public static final String mergeUsing = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mergeUsing];
+    public static final String mergeOn = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mergeOn];
+    public static final String mergeWhenClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mergeWhenClause];
+    public static final String mergeBranchPredicate = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mergeBranchPredicate];
+    public static final String mergeMatchSide = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mergeMatchSide];
+    public static final String mergeUpdate = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mergeUpdate];
+    public static final String mergeInsert = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mergeInsert];
+    public static final String mergeActionWhere = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mergeActionWhere];
+    public static final String mergeDeleteWhere = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mergeDeleteWhere];
+    public static final String dmlReturningClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_dmlReturningClause];
+    public static final String cteDmlSubquery = SQLStandardParser.ruleNames[SQLStandardParser.RULE_cteDmlSubquery];
+    public static final String cteSearchClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_cteSearchClause];
+    public static final String cteCycleClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_cteCycleClause];
+    public static final String returningAliases = SQLStandardParser.ruleNames[SQLStandardParser.RULE_returningAliases];
+    public static final String returningAlias = SQLStandardParser.ruleNames[SQLStandardParser.RULE_returningAlias];
+    public static final String returningInto = SQLStandardParser.ruleNames[SQLStandardParser.RULE_returningInto];
+    public static final String returningTarget = SQLStandardParser.ruleNames[SQLStandardParser.RULE_returningTarget];
+    public static final String dmlOutputClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_dmlOutputClause];
+    public static final String dmlOutputItem = SQLStandardParser.ruleNames[SQLStandardParser.RULE_dmlOutputItem];
+    public static final String dmlResultItem = SQLStandardParser.ruleNames[SQLStandardParser.RULE_dmlResultItem];
+    public static final String outputInto = SQLStandardParser.ruleNames[SQLStandardParser.RULE_outputInto];
 
     // from
     public static final String fromClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_fromClause];
+    public static final String fromFirstQuery = SQLStandardParser.ruleNames[SQLStandardParser.RULE_fromFirstQuery];
     public static final String fromClauseTerm = SQLStandardParser.ruleNames[SQLStandardParser.RULE_fromClauseTerm];
     public static final String nonjoinedTableReference = SQLStandardParser.ruleNames[SQLStandardParser.RULE_nonjoinedTableReference];
+    public static final String fromValuesConstructor = SQLStandardParser.ruleNames[SQLStandardParser.RULE_fromValuesConstructor];
+    public static final String fromValuesRow = SQLStandardParser.ruleNames[SQLStandardParser.RULE_fromValuesRow];
+    public static final String fromScalarValuesRow = SQLStandardParser.ruleNames[SQLStandardParser.RULE_fromScalarValuesRow];
+    public static final String onlyTableReference = SQLStandardParser.ruleNames[SQLStandardParser.RULE_onlyTableReference];
+    public static final String parenthesizedJoinedTable = SQLStandardParser.ruleNames[SQLStandardParser.RULE_parenthesizedJoinedTable];
+    public static final String parenthesizedFromGroup = SQLStandardParser.ruleNames[SQLStandardParser.RULE_parenthesizedFromGroup];
+    public static final String unparenthesizedSelectSource = SQLStandardParser.ruleNames[SQLStandardParser.RULE_unparenthesizedSelectSource];
+    public static final String groupedFromTerm = SQLStandardParser.ruleNames[SQLStandardParser.RULE_groupedFromTerm];
     public static final String tableReference = SQLStandardParser.ruleNames[SQLStandardParser.RULE_tableReference]; // '.*' to handle incomplete queries
     public static final String tableReferenceHints = SQLStandardParser.ruleNames[SQLStandardParser.RULE_tableReferenceHints]; // dialect-specific options, should be described and moved to dialects in future
     public static final String joinedTable = SQLStandardParser.ruleNames[SQLStandardParser.RULE_joinedTable];
     public static final String correlationSpecification = SQLStandardParser.ruleNames[SQLStandardParser.RULE_correlationSpecification];
+    public static final String tablePivotClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_tablePivotClause];
+    public static final String typedCorrelationColumns = SQLStandardParser.ruleNames[SQLStandardParser.RULE_typedCorrelationColumns];
+    public static final String typedCorrelationColumn = SQLStandardParser.ruleNames[SQLStandardParser.RULE_typedCorrelationColumn];
     public static final String derivedColumnList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_derivedColumnList];
     public static final String derivedTable = SQLStandardParser.ruleNames[SQLStandardParser.RULE_derivedTable];
     public static final String tableSubquery = SQLStandardParser.ruleNames[SQLStandardParser.RULE_tableSubquery];
 
     //joins
     public static final String crossJoinTerm = SQLStandardParser.ruleNames[SQLStandardParser.RULE_crossJoinTerm];
+    public static final String applyJoinTerm = SQLStandardParser.ruleNames[SQLStandardParser.RULE_applyJoinTerm];
     public static final String naturalJoinTerm = SQLStandardParser.ruleNames[SQLStandardParser.RULE_naturalJoinTerm]; // (.*?) - for error recovery
     public static final String joinType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_joinType];
+    public static final String semiJoinType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_semiJoinType];
     public static final String outerJoinType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_outerJoinType];
     public static final String joinSpecification = SQLStandardParser.ruleNames[SQLStandardParser.RULE_joinSpecification];
+    public static final String joinOnSpecification = SQLStandardParser.ruleNames[SQLStandardParser.RULE_joinOnSpecification];
     public static final String joinCondition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_joinCondition];
+    public static final String additionalJoinCondition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_additionalJoinCondition];
     public static final String namedColumnsJoin = SQLStandardParser.ruleNames[SQLStandardParser.RULE_namedColumnsJoin];
     public static final String joinColumnList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_joinColumnList];
 
     // conditions
     public static final String whereClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_whereClause];
+    public static final String clickHousePrewhereClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_clickHousePrewhereClause];
+    public static final String selectPreferringClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectPreferringClause];
+    public static final String preferringClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_preferringClause];
     public static final String groupByClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_groupByClause];
     public static final String groupByAll = SQLStandardParser.ruleNames[SQLStandardParser.RULE_groupByAll];
     public static final String groupingElementList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_groupingElementList];
@@ -247,6 +346,10 @@ public class STMKnownRuleNames {
     public static final String valueExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_valueExpression];
     public static final String valueExpressionAtom = SQLStandardParser.ruleNames[SQLStandardParser.RULE_valueExpressionAtom];
     public static final String arrayValueConstructor = SQLStandardParser.ruleNames[SQLStandardParser.RULE_arrayValueConstructor];
+    public static final String explicitRowConstructor = SQLStandardParser.ruleNames[SQLStandardParser.RULE_explicitRowConstructor];
+    public static final String structValueConstructor = SQLStandardParser.ruleNames[SQLStandardParser.RULE_structValueConstructor];
+    public static final String mapValueConstructor = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mapValueConstructor];
+    public static final String mapValueKey = SQLStandardParser.ruleNames[SQLStandardParser.RULE_mapValueKey];
     public static final String arrayElementList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_arrayElementList];
     public static final String dialectKnownValue = SQLStandardParser.ruleNames[SQLStandardParser.RULE_dialectKnownValue];
     public static final String valueExpressionPrimary = SQLStandardParser.ruleNames[SQLStandardParser.RULE_valueExpressionPrimary];
@@ -255,6 +358,8 @@ public class STMKnownRuleNames {
     public static final String sign = SQLStandardParser.ruleNames[SQLStandardParser.RULE_sign];
     public static final String factor = SQLStandardParser.ruleNames[SQLStandardParser.RULE_factor];
     public static final String term = SQLStandardParser.ruleNames[SQLStandardParser.RULE_term];
+    public static final String scalarOperationTail = SQLStandardParser.ruleNames[SQLStandardParser.RULE_scalarOperationTail];
+    public static final String jsonPathOperand = SQLStandardParser.ruleNames[SQLStandardParser.RULE_jsonPathOperand];
 
     public static final String intervalExpressionBased = SQLStandardParser.ruleNames[SQLStandardParser.RULE_intervalExpressionBased];
     public static final String intervalValueExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_intervalValueExpression];
@@ -263,8 +368,6 @@ public class STMKnownRuleNames {
 
     public static final String extractExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_extractExpression];
     public static final String extractPrimary = SQLStandardParser.ruleNames[SQLStandardParser.RULE_extractPrimary];
-    public static final String multiwordPrimary = SQLStandardParser.ruleNames[SQLStandardParser.RULE_multiwordPrimary];
-    public static final String multiwordValue = SQLStandardParser.ruleNames[SQLStandardParser.RULE_multiwordValue];
     public static final String extractField = SQLStandardParser.ruleNames[SQLStandardParser.RULE_extractField];
     public static final String datetimeField = SQLStandardParser.ruleNames[SQLStandardParser.RULE_datetimeField];
     public static final String timeZoneField = SQLStandardParser.ruleNames[SQLStandardParser.RULE_timeZoneField];
@@ -276,12 +379,15 @@ public class STMKnownRuleNames {
     public static final String tableConstraint = SQLStandardParser.ruleNames[SQLStandardParser.RULE_tableConstraint];
     public static final String uniqueConstraintDefinition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_uniqueConstraintDefinition];
     public static final String uniqueColumnList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_uniqueColumnList];
+    public static final String uniqueConstraintKey = SQLStandardParser.ruleNames[SQLStandardParser.RULE_uniqueConstraintKey];
     public static final String referentialConstraintDefinition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_referentialConstraintDefinition];
     public static final String referencingColumns = SQLStandardParser.ruleNames[SQLStandardParser.RULE_referencingColumns];
 
     // order by
     public static final String orderByClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_orderByClause];
     public static final String limitClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_limitClause];
+    public static final String limitByClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_limitByClause];
+    public static final String limitByKeys = SQLStandardParser.ruleNames[SQLStandardParser.RULE_limitByKeys];
     public static final String fetchClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_fetchClause];
     public static final String sortSpecificationList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_sortSpecificationList];
     public static final String sortSpecification = SQLStandardParser.ruleNames[SQLStandardParser.RULE_sortSpecification];
@@ -300,7 +406,10 @@ public class STMKnownRuleNames {
     // table definition
     public static final String createTableStatement = SQLStandardParser.ruleNames[SQLStandardParser.RULE_createTableStatement];
     public static final String createTableHead = SQLStandardParser.ruleNames[SQLStandardParser.RULE_createTableHead];
+    public static final String createTableLikeClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_createTableLikeClause];
+    public static final String createTableLikeColumns = SQLStandardParser.ruleNames[SQLStandardParser.RULE_createTableLikeColumns];
     public static final String createViewStatement = SQLStandardParser.ruleNames[SQLStandardParser.RULE_createViewStatement];
+    public static final String alterViewStatement = SQLStandardParser.ruleNames[SQLStandardParser.RULE_alterViewStatement];
     public static final String viewColumnList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_viewColumnList];
     public static final String levelsClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_levelsClause];
     public static final String tableElementList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_tableElementList];
@@ -331,9 +440,16 @@ public class STMKnownRuleNames {
     public static final String addColumnDefinition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_addColumnDefinition];
     public static final String alterColumnDefinition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_alterColumnDefinition];
     public static final String renameColumnDefinition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_renameColumnDefinition];
+    public static final String renameTableConstraintAction = SQLStandardParser.ruleNames[SQLStandardParser.RULE_renameTableConstraintAction];
+    public static final String renameTableIndexAction = SQLStandardParser.ruleNames[SQLStandardParser.RULE_renameTableIndexAction];
+    public static final String renameTableAction = SQLStandardParser.ruleNames[SQLStandardParser.RULE_renameTableAction];
     public static final String alterColumnAction = SQLStandardParser.ruleNames[SQLStandardParser.RULE_alterColumnAction];
     public static final String setColumnDefaultClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_setColumnDefaultClause];
     public static final String dropColumnDefaultClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_dropColumnDefaultClause];
+    public static final String setColumnTypeClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_setColumnTypeClause];
+    public static final String alterColumnUsingClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_alterColumnUsingClause];
+    public static final String setColumnNotNullClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_setColumnNotNullClause];
+    public static final String dropColumnNotNullClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_dropColumnNotNullClause];
     public static final String dropColumnDefinition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_dropColumnDefinition];
     public static final String addTableConstraintDefinition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_addTableConstraintDefinition];
     public static final String dropTableConstraintDefinition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_dropTableConstraintDefinition];
@@ -351,6 +467,24 @@ public class STMKnownRuleNames {
     public static final String deleteStatement = SQLStandardParser.ruleNames[SQLStandardParser.RULE_deleteStatement];
     public static final String insertStatement = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertStatement];
     public static final String insertColumnsAndSource = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertColumnsAndSource];
+    public static final String oracleMultiInsert = SQLStandardParser.ruleNames[SQLStandardParser.RULE_oracleMultiInsert];
+    public static final String oracleInsertWhen = SQLStandardParser.ruleNames[SQLStandardParser.RULE_oracleInsertWhen];
+    public static final String oracleInsertElse = SQLStandardParser.ruleNames[SQLStandardParser.RULE_oracleInsertElse];
+    public static final String oracleInsertInto = SQLStandardParser.ruleNames[SQLStandardParser.RULE_oracleInsertInto];
+    public static final String oracleInsertValues = SQLStandardParser.ruleNames[SQLStandardParser.RULE_oracleInsertValues];
+    public static final String insertBulk = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertBulk];
+    public static final String insertBulkColumn = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertBulkColumn];
+    public static final String insertBulkOptions = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertBulkOptions];
+    public static final String insertBulkOption = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertBulkOption];
+    public static final String insertBulkOrderColumn = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertBulkOrderColumn];
+    public static final String insertTargetAlias = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertTargetAlias];
+    public static final String insertRowAlias = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertRowAlias];
+    public static final String insertSingularValues = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertSingularValues];
+    public static final String insertSetSource = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertSetSource];
+    public static final String insertConflictClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertConflictClause];
+    public static final String insertConflictTarget = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertConflictTarget];
+    public static final String insertConflictIndexElement = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertConflictIndexElement];
+    public static final String createTableAsQuery = SQLStandardParser.ruleNames[SQLStandardParser.RULE_createTableAsQuery];
     public static final String insertColumnList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_insertColumnList];
     public static final String updateStatement = SQLStandardParser.ruleNames[SQLStandardParser.RULE_updateStatement];
     public static final String setClauseList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_setClauseList];
@@ -373,6 +507,7 @@ public class STMKnownRuleNames {
     public static final String rollbackStatement = SQLStandardParser.ruleNames[SQLStandardParser.RULE_rollbackStatement];
     public static final String callStatement = SQLStandardParser.ruleNames[SQLStandardParser.RULE_callStatement];
     public static final String callStatementParams = SQLStandardParser.ruleNames[SQLStandardParser.RULE_callStatementParams];
+    public static final String executeArgumentList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_executeArgumentList];
 
     // session
     public static final String sqlSessionStatement = SQLStandardParser.ruleNames[SQLStandardParser.RULE_sqlSessionStatement];
@@ -391,17 +526,28 @@ public class STMKnownRuleNames {
     public static final String anyProperty = SQLStandardParser.ruleNames[SQLStandardParser.RULE_anyProperty];
     public static final String anyWordsWithProperty = SQLStandardParser.ruleNames[SQLStandardParser.RULE_anyWordsWithProperty];
     public static final String functionCallExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_functionCallExpression];
+    public static final String nthValueFromClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_nthValueFromClause];
     public static final String functionCallCore = SQLStandardParser.ruleNames[SQLStandardParser.RULE_functionCallCore];
     public static final String functionCallTargetName = SQLStandardParser.ruleNames[SQLStandardParser.RULE_functionCallTargetName];
     public static final String functionCallOperand = SQLStandardParser.ruleNames[SQLStandardParser.RULE_functionCallOperand];
+    public static final String lambdaCallArgument = SQLStandardParser.ruleNames[SQLStandardParser.RULE_lambdaCallArgument];
+    public static final String chainedCallArguments = SQLStandardParser.ruleNames[SQLStandardParser.RULE_chainedCallArguments];
+    public static final String approximateCallPrefix = SQLStandardParser.ruleNames[SQLStandardParser.RULE_approximateCallPrefix];
+    public static final String nullTreatment = SQLStandardParser.ruleNames[SQLStandardParser.RULE_nullTreatment];
     public static final String aggregateOrderByClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_aggregateOrderByClause];
+    public static final String aggregateHavingClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_aggregateHavingClause];
     public static final String aggregateSortSpecification = SQLStandardParser.ruleNames[SQLStandardParser.RULE_aggregateSortSpecification];
     public static final String separatorClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_separatorClause];
+    public static final String withinDistinctClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_withinDistinctClause];
     public static final String withinGroupClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_withinGroupClause];
     public static final String keepClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_keepClause];
     public static final String filterClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_filterClause];
+    public static final String inCallFilterClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_inCallFilterClause];
     public static final String overClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_overClause];
     public static final String windowClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_windowClause];
+    public static final String streamingWindowClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_streamingWindowClause];
+    public static final String streamingWindowDuration = SQLStandardParser.ruleNames[SQLStandardParser.RULE_streamingWindowDuration];
+    public static final String emitChangesClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_emitChangesClause];
     public static final String windowDefinition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_windowDefinition];
     public static final String windowSpecification = SQLStandardParser.ruleNames[SQLStandardParser.RULE_windowSpecification];
     public static final String directSubqueryExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_directSubqueryExpression];
@@ -424,16 +570,24 @@ public class STMKnownRuleNames {
     public static final String triggerHeaderPart = SQLStandardParser.ruleNames[SQLStandardParser.RULE_triggerHeaderPart];
     public static final String triggerTransition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_triggerTransition];
     public static final String triggerBody = SQLStandardParser.ruleNames[SQLStandardParser.RULE_triggerBody];
+    public static final String constraintTriggerTarget = SQLStandardParser.ruleNames[SQLStandardParser.RULE_constraintTriggerTarget];
+    public static final String constraintTriggerBody = SQLStandardParser.ruleNames[SQLStandardParser.RULE_constraintTriggerBody];
     public static final String localVariableDeclaration = SQLStandardParser.ruleNames[SQLStandardParser.RULE_localVariableDeclaration];
+    public static final String localVariableDeclarationContents =
+        SQLStandardParser.ruleNames[SQLStandardParser.RULE_localVariableDeclarationContents];
     public static final String localTypedVariable = SQLStandardParser.ruleNames[SQLStandardParser.RULE_localTypedVariable];
 
     public static final String ARRAY_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.ARRAY);
     public static final String EXTRACT_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.EXTRACT);
     public static final String RECURSIVE_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.RECURSIVE);
     public static final String SET_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.SET);
+    public static final String DO_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.DO);
     public static final String SELECT_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.SELECT);
+    public static final String FROM_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.FROM);
     public static final String INTO_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.INTO);
+    public static final String NOT_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.NOT);
     public static final String ASTERISK_TERM = SQLStandardParser.VOCABULARY.getSymbolicName(SQLStandardParser.Asterisk);
+    public static final String DOLLAR_TERM = SQLStandardParser.VOCABULARY.getSymbolicName(SQLStandardParser.Dollar);
     public static final String PERIOD_TERM = SQLStandardParser.VOCABULARY.getSymbolicName(SQLStandardParser.Period);
     public static final String LEFT_PAREN_TERM = SQLStandardParser.VOCABULARY.getSymbolicName(SQLStandardParser.LeftParen);
     public static final String RIGHT_PAREN_TERM = SQLStandardParser.VOCABULARY.getSymbolicName(SQLStandardParser.RightParen);

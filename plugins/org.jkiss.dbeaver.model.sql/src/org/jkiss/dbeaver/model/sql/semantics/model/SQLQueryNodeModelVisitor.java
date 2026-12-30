@@ -42,11 +42,41 @@ public interface SQLQueryNodeModelVisitor<T, R> {
     @Nullable
     R visitValueFlatExpr(@NotNull SQLQueryValueFlattenedExpression flattenedExpr, T arg);
 
+    @Nullable
+    R visitValueCollationExpr(@NotNull SQLQueryValueCollationExpression collationExpr, T arg);
+
+    @Nullable
+    R visitValueJsonNavigationExpr(@NotNull SQLQueryValueJsonNavigationExpression jsonNavigationExpr, T arg);
+
+    @Nullable
+    R visitValueLambdaExpr(@NotNull SQLQueryValueLambdaExpression lambdaExpr, T arg);
+
+    @Nullable
+    R visitValueMemberCallExpr(@NotNull SQLQueryValueMemberCallExpression memberCallExpr, T arg);
+
+    @Nullable
+    R visitValueRecordConstructorExpr(@NotNull SQLQueryValueRecordConstructorExpression recordConstructorExpr, T arg);
+
+    @Nullable
+    R visitValueTupleElementExpr(@NotNull SQLQueryValueTupleElementExpression tupleElementExpr, T arg);
+
     /**
      * Visit value expressions tree
      */
     @Nullable
     R visitValueFunctionExpr(@NotNull SQLQueryValueFunctionExpression funcExpr, T arg);
+
+    @Nullable
+    R visitValueStringCallExpr(@NotNull SQLQueryValueSpecialCallExpression.StringCall call, @Nullable T arg);
+
+    @Nullable
+    R visitValueXmlCallExpr(@NotNull SQLQueryValueSpecialCallExpression.XmlCall call, @Nullable T arg);
+
+    @Nullable
+    R visitValueJsonQueryCallExpr(@NotNull SQLQueryValueSpecialCallExpression.JsonQueryCall call, @Nullable T arg);
+
+    @Nullable
+    R visitValueJsonConstructorCallExpr(@NotNull SQLQueryValueSpecialCallExpression.JsonConstructorCall call, @Nullable T arg);
 
     @Nullable
     R visitValueAggregateCallExpr(@NotNull SQLQueryValueAggregateCallExpression aggregate, T arg);
@@ -374,6 +404,51 @@ public interface SQLQueryNodeModelVisitor<T, R> {
     @Nullable
     default R visitRowsSelectIntoResult(@NotNull SQLQuerySelectIntoResultModel statement, T arg) {
         return statement.getResultQuery().apply(this, arg);
+    }
+
+    @Nullable
+    default R visitRowsResultTail(@NotNull SQLQueryRowsResultTailModel model, T arg) {
+        return model.getResultQuery().apply(this, arg);
+    }
+
+    @Nullable
+    default R visitRowsPipeWhere(@NotNull SQLQueryRowsPipeWhereModel model, @Nullable T arg) {
+        return model.getSource().apply(this, arg);
+    }
+
+    @Nullable
+    default R visitRowsUnmodeledTransform(@NotNull SQLQueryRowsUnmodeledTransform model, @Nullable T arg) {
+        return null;
+    }
+
+    @Nullable
+    default R visitMerge(@NotNull SQLQueryMergeModel model, @Nullable T arg) {
+        return null;
+    }
+
+    @Nullable
+    default R visitAuxiliaryStatement(@NotNull SQLQueryAuxiliaryStatementModel model, @Nullable T arg) {
+        return null;
+    }
+
+    @Nullable
+    default R visitDmlWith(@NotNull SQLQueryDmlWithModel model, @Nullable T arg) {
+        return model.getStatement().apply(this, arg);
+    }
+
+    @Nullable
+    default R visitMultiInsert(@NotNull SQLQueryMultiInsertModel model, @Nullable T arg) {
+        return null;
+    }
+
+    @Nullable
+    default R visitDmlResult(@NotNull SQLQueryDmlResultModel model, @Nullable T arg) {
+        return null;
+    }
+
+    @Nullable
+    default R visitRowsDml(@NotNull SQLQueryRowsDmlModel model, @Nullable T arg) {
+        return model.getStatement().apply(this, arg);
     }
 
     R visitRowsProjectionIntoTargetsList(SQLQuerySelectIntoModel.SQLQuerySelectIntoTargetsList targetsList, T arg);

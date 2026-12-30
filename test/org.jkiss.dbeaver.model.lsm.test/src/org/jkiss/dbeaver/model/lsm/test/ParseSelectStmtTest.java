@@ -16,10 +16,9 @@
  */
 package org.jkiss.dbeaver.model.lsm.test;
 
-import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CommonTokenStream;
-import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
-import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
+import org.jkiss.dbeaver.model.lsm.LSMAnalyzer;
+import org.jkiss.dbeaver.model.lsm.sql.dialect.SQLStandardAnalyzerFactory;
+import org.jkiss.dbeaver.model.stm.STMSource;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -59,44 +58,13 @@ public class ParseSelectStmtTest extends DBeaverUnitTest {
     @Test
     public void testModel() throws IOException {
         var statementsToParse = readStatements(ParseSelectStmtTest.class.getResourceAsStream(_selectStatementsSqlTextResourceName));
-        
+        LSMAnalyzer analyzer = new SQLStandardAnalyzerFactory().createAnalyzer(SQLStandardTestAnalyzer.genericParameters());
+
         for (String stmtText : statementsToParse) {
-            var input = CharStreams.fromString(stmtText);
-            var ll = new SQLStandardLexer(input);
-            var tokens = new CommonTokenStream(ll);
-            tokens.fill();
-            
-            var pp = new SQLStandardParser(tokens);
-            pp.setBuildParseTree(true);
-            
-            var tree = pp.sqlQuery();
-            var noErrors = pp.getNumberOfSyntaxErrors() == 0;
-            if (!noErrors) {
-                System.err.println();
-                System.err.println(stmtText);
-                System.err.println();
-                
-                tokens.getTokens().forEach(t -> System.err.println(t.toString() + " - " + ll.getVocabulary().getSymbolicName(t.getType())));
-            }
-            Assertions.assertTrue(noErrors);
-            
-//            SyntaxModel model = new SyntaxModel(pp);
-//            var ierrs = model.introduce(SelectStatement.class);
-//            if (!ierrs.isEmpty()) {
-//                ierrs.printToStderr();
-//            }
-//            Assertions.assertTrue(ierrs.isEmpty());
-//
-//            var result = model.map(tree, SelectStatement.class);
-//
-//            if (!result.isNoErrors()) {
-//                System.err.println();
-//                System.err.println(model.stringify(result.getModel()));
-//                System.err.println();
-//                result.getErrors().printToStderr();
-//                System.err.println();
-//            }
-//            Assertions.assertTrue(result.isNoErrors());
+            var errors = new SQLStandardTestAnalyzer.Errors();
+            var tree = analyzer.parseSqlQueryTree(STMSource.fromString(stmtText), errors);
+            Assertions.assertNotNull(tree, stmtText);
+            Assertions.assertTrue(errors.isEmpty(), () -> stmtText + "\n" + errors.describe());
         }
     }
 }

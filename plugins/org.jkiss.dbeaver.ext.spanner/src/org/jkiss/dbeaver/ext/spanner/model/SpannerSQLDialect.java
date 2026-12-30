@@ -16,15 +16,34 @@
  */
 package org.jkiss.dbeaver.ext.spanner.model;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
+
+import java.util.Set;
 
 /**
  * Spanner dialect
  */
 public class SpannerSQLDialect extends GenericSQLDialect {
+    private static final SQLDialectFeatures DIALECT_FEATURES = new AbstractSQLDialectFeatures() {
+        @NotNull
+        @Override
+        public Set<String> getTypedLiteralPrefixes() {
+            return Set.of("JSON");
+        }
+    };
+
     public SpannerSQLDialect() {
         super("Spanner", "spanner");
         systemCatalog = systemSchemas(INFORMATION_SCHEMA_UPPER);
+    }
+
+    @NotNull
+    @Override
+    public SQLDialectFeatures getDialectFeatures() {
+        return DIALECT_FEATURES;
     }
 
 	@Override

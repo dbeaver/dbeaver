@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.IntFunction;
 
@@ -58,6 +59,38 @@ public interface SQLDialectFeatures {
     @NotNull
     default Set<String> getTypeModifierKeywords() {
         return Set.of("PRECISION", "VARYING", "LARGE", "OBJECT", "RAW");
+    }
+
+    /**
+     * Uppercase, unquoted prefixes for typed string literals in addition to the standard temporal forms.
+     */
+    @NotNull
+    default Set<String> getTypedLiteralPrefixes() {
+        return Set.of();
+    }
+
+    /**
+     * Whether PostgreSQL-style named type prefixes, including qualified names and type modifiers, are supported.
+     */
+    default boolean supportsArbitraryTypedLiteralPrefixes() {
+        return false;
+    }
+
+    /**
+     * One-based positions that accept arrow lambdas, by uppercase unqualified function name.
+     */
+    @NotNull
+    default Map<String, Set<Integer>> getLambdaCallArgumentPositions() {
+        return Map.of();
+    }
+
+    enum CollectionConstructorSyntax {
+        STANDARD, GOOGLESQL, DUCKDB
+    }
+
+    @NotNull
+    default CollectionConstructorSyntax getCollectionConstructorSyntax() {
+        return CollectionConstructorSyntax.STANDARD;
     }
 
     /**
@@ -104,6 +137,68 @@ public interface SQLDialectFeatures {
     @NotNull
     default TrailingSelectIntoSupport getTrailingSelectIntoSupport() {
         return TrailingSelectIntoSupport.NONE;
+    }
+
+    /**
+     * Whether {@code &&} has the precedence and meaning of logical AND instead of overlap.
+     */
+    default boolean usesDoubleAmpersandForLogicalAnd() {
+        return false;
+    }
+
+    /**
+     * Whether {@code MATCH (...) AGAINST (...)} is recognized as a full-text search expression.
+     */
+    default boolean supportsMatchAgainst() {
+        return false;
+    }
+
+    /** Whether a direct subquery after unmodified infix {@code MATCH} is a scalar operand. */
+    default boolean usesScalarSubqueryForBareMatch() {
+        return false;
+    }
+
+    /**
+     * Whether ambiguous symbolic operators use their PostgreSQL interpretation.
+     * Unambiguous operators are recognized by the shared grammar.
+     */
+    default boolean supportsPostgreSQLSymbolicOperators() {
+        return false;
+    }
+
+    /** Whether SELECT accepts a per-key {@code LIMIT ... BY} before the global limit. */
+    default boolean supportsLimitBy() {
+        return false;
+    }
+
+    /** Whether SELECT recognizes ClickHouse's {@code FINAL}, {@code PREWHERE}, and {@code SETTINGS} clauses. */
+    default boolean supportsClickHouseSelectModifiers() {
+        return false;
+    }
+
+    default boolean supportsOracleBlockStatements() {
+        return false;
+    }
+
+    default boolean supportsUnparenthesizedSelectSource() {
+        return false;
+    }
+
+    /** Default type of an unadorned {@code 0x...} literal, before any implicit coercion. */
+    @NotNull
+    default DBPDataKind getHexadecimalLiteralDataKind() {
+        return DBPDataKind.UNKNOWN;
+    }
+
+    /** Dialect-specific choices for expression syntax that can compete with other grammar paths. */
+    enum VendorExpressionSyntax {
+        LIKE_BINARY_MODIFIER, BARE_IN_TABLE,
+        ORACLE_OUTER_JOIN, LEGACY_TSQL_OUTER_JOIN, ORACLE_OPERATORS
+    }
+
+    @NotNull
+    default Set<VendorExpressionSyntax> getVendorExpressionSyntax() {
+        return Set.of();
     }
 
     /**

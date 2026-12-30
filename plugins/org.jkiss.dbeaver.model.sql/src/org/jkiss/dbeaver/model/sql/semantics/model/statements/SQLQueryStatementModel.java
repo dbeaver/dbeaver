@@ -48,7 +48,8 @@ public abstract class SQLQueryStatementModel extends SQLQueryModelContent {
             case SQLStandardParser.RULE_proceduralIf, SQLStandardParser.RULE_proceduralCase,
                 SQLStandardParser.RULE_proceduralLoop, SQLStandardParser.RULE_proceduralRepeat,
                 SQLStandardParser.RULE_proceduralTryCatch -> SQLQueryConditionalStatement.recognize(recognizer, node);
-            case SQLStandardParser.RULE_routineArgument, SQLStandardParser.RULE_localVariableDeclaration ->
+            case SQLStandardParser.RULE_routineArgument, SQLStandardParser.RULE_localVariableDeclaration,
+                SQLStandardParser.RULE_declaredLocalVariable ->
                 SQLQueryVariableDeclarationStatement.recognize(recognizer, node);
             case SQLStandardParser.RULE_cursorDeclaration, SQLStandardParser.RULE_localRelationDeclaration ->
                 SQLQueryRelationDeclarationStatement.recognize(recognizer, node);
@@ -60,7 +61,7 @@ public abstract class SQLQueryStatementModel extends SQLQueryModelContent {
             case SQLStandardParser.RULE_variableAssignmentStatement -> SQLQueryAssignmentStatement.recognize(recognizer, node);
             case SQLStandardParser.RULE_directSqlDataStatement, SQLStandardParser.RULE_selectStatementSingleRow,
                 SQLStandardParser.RULE_dropTableStatement,
-                SQLStandardParser.RULE_callStatement ->
+                SQLStandardParser.RULE_callStatement, SQLStandardParser.RULE_constraintTriggerBody ->
                 SQLQueryEmbeddedStatement.recognize(recognizer, node);
             case SQLStandardParser.RULE_proceduralStatements, SQLStandardParser.RULE_proceduralDeclarations,
                 SQLStandardParser.RULE_routineDeclarationsAndBlock, SQLStandardParser.RULE_firebirdBlock,

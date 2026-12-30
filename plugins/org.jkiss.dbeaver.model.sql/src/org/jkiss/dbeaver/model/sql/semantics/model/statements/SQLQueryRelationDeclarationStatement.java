@@ -147,7 +147,7 @@ public final class SQLQueryRelationDeclarationStatement extends SQLQueryStatemen
                 this.rows.resolveRowSources(context, statistics);
             }
             SQLQueryLocalVariableInfo binding = new SQLQueryLocalVariableInfo(
-                this.name, this.kind, SQLQueryExprType.UNKNOWN, this.rows, false);
+                this.name, this.kind, SQLQueryExprType.UNKNOWN, this.rows, false, false);
             if (this.temporary) {
                 context = context.withTemporaryRelation(binding);
                 this.name.setDefinition(binding);

@@ -51,6 +51,8 @@ public class SQLQueryObjectDataModel extends SQLQueryRowsSourceModel implements 
     @NotNull
     private DBSObjectType objectType;
     @NotNull
+    private final Set<DBSObjectType> alternativeObjectTypes;
+    @NotNull
     private Set<DBSObjectType> objectContainerTypes;
     @Nullable
     private DBSObject object = null;
@@ -60,13 +62,24 @@ public class SQLQueryObjectDataModel extends SQLQueryRowsSourceModel implements 
     public SQLQueryObjectDataModel(
         @NotNull STMTreeNode syntaxNode,
         @NotNull SQLQueryComplexName name,
-        @NotNull DBSObjectType objectTypes,
+        @NotNull DBSObjectType objectType,
         @NotNull Set<DBSObjectType> objectContainerTypes
+    ) {
+        this(syntaxNode, name, objectType, objectContainerTypes, Set.of());
+    }
+
+    public SQLQueryObjectDataModel(
+        @NotNull STMTreeNode syntaxNode,
+        @NotNull SQLQueryComplexName name,
+        @NotNull DBSObjectType objectType,
+        @NotNull Set<DBSObjectType> objectContainerTypes,
+        @NotNull Set<DBSObjectType> alternativeObjectTypes
     ) {
         super(syntaxNode);
         this.name = name;
-        this.objectType = objectTypes;
+        this.objectType = objectType;
         this.objectContainerTypes = objectContainerTypes;
+        this.alternativeObjectTypes = Set.copyOf(alternativeObjectTypes);
     }
 
     @NotNull
@@ -105,9 +118,28 @@ public class SQLQueryObjectDataModel extends SQLQueryRowsSourceModel implements 
         Set<DBSObjectType> scopeMemberTypes = new HashSet<>();
         scopeMemberTypes.addAll(this.objectContainerTypes);
         scopeMemberTypes.add(this.objectType);
+        scopeMemberTypes.addAll(this.alternativeObjectTypes);
         this.objectNameOrigin = new SQLQuerySymbolOrigin.DbObjectRef(context, scopeMemberTypes, false);
 
-        List<? extends DBSObject> candidates = context.getConnectionInfo().findRealObjects(statistics.getMonitor(), objectType, this.name.stringParts);
+        if (this.name.invalidPartsCount > 0) {
+            SQLQuerySemanticUtils.performPartialResolution(
+                context, statistics, this.name, this.objectNameOrigin, SQLQuerySymbolOrigin.DbObjectFilterMode.OBJECT, SQLQuerySymbolClass.ERROR
+            );
+            statistics.appendError(this.getSyntaxNode(), "Incomplete object name");
+            return context.resetAsUnresolved();
+        }
+
+        List<? extends DBSObject> candidates;
+        if (this.alternativeObjectTypes.isEmpty()) {
+            candidates = context.getConnectionInfo().findRealObjects(
+                statistics.getMonitor(), this.objectType, this.name.stringParts
+            );
+        } else {
+            Set<Class<? extends DBSObject>> objectClasses = new HashSet<>();
+            objectClasses.add(this.objectType.getTypeClass());
+            this.alternativeObjectTypes.forEach(type -> objectClasses.add(type.getTypeClass()));
+            candidates = context.getConnectionInfo().findRealObjects(statistics.getMonitor(), objectClasses, this.name.stringParts);
+        }
         if (candidates.isEmpty()) {
             boolean noFuncNoErr = objectType.isCompatibleWith(RelationalObjectType.TYPE_PROCEDURE) && !statistics.validateFunctions();
             SQLQuerySemanticUtils.performPartialResolution(
@@ -137,7 +169,8 @@ public class SQLQueryObjectDataModel extends SQLQueryRowsSourceModel implements 
                 this.objectNameOrigin,
                 SQLQuerySymbolOrigin.DbObjectFilterMode.OBJECT
             );
-            if (!this.objectType.getTypeClass().isAssignableFrom(this.object.getClass())) {
+            if (!this.objectType.getTypeClass().isInstance(this.object)
+                && this.alternativeObjectTypes.stream().noneMatch(type -> type.getTypeClass().isInstance(this.object))) {
                 statistics.appendError(
                     this.getSyntaxNode(),
                     SQLQuerySemanticUtils.getObjectTypeName(this.object) + " found while expecting " + this.objectType.getTypeName()

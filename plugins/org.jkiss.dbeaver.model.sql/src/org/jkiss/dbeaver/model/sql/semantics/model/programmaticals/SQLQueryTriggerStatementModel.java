@@ -114,6 +114,13 @@ public abstract class SQLQueryTriggerStatementModel extends SQLQueryProgrammatic
         SQLQueryObjectDataModel existingObject = alter && name != null
             ? new SQLQueryObjectDataModel(nameNode, name, RelationalObjectType.TYPE_TRIGGER, Set.of()) : null;
         SQLQueryRowsTableDataModel table = null;
+        STMTreeNode constraintTarget = node.findFirstChildOfName(STMKnownRuleNames.constraintTriggerTarget);
+        if (constraintTarget != null) {
+            STMTreeNode tableNode = constraintTarget.findFirstChildOfName(STMKnownRuleNames.tableName);
+            if (tableNode != null) {
+                table = recognizer.collectTableReference(tableNode, false);
+            }
+        }
         List<TransitionAlias> aliases = new ArrayList<>();
         for (STMTreeNode part : node.findChildrenOfName(STMKnownRuleNames.triggerHeaderPart)) {
             STMTreeNode tableNode = part.findFirstChildOfName(STMKnownRuleNames.tableName);
@@ -133,6 +140,9 @@ public abstract class SQLQueryTriggerStatementModel extends SQLQueryProgrammatic
             }
         }
         STMTreeNode bodyNode = node.findFirstChildOfName(STMKnownRuleNames.triggerBody);
+        if (bodyNode == null) {
+            bodyNode = node.findFirstChildOfName(STMKnownRuleNames.constraintTriggerBody);
+        }
         SQLQueryStatementModel body = bodyNode == null ? null : SQLQueryStatementModel.recognize(recognizer, bodyNode);
         return alter
             ? new SQLQueryTriggerAlterModel(node, name, existingObject, table, aliases, body)
@@ -195,7 +205,7 @@ public abstract class SQLQueryTriggerStatementModel extends SQLQueryProgrammatic
                 rows = new AffectedSubsetModel(alias.getSyntaxNode(), this.table);
             }
             SQLQueryLocalVariableInfo binding = new SQLQueryLocalVariableInfo(
-                alias, kind, SQLQueryExprType.UNKNOWN, rows, false);
+                alias, kind, SQLQueryExprType.UNKNOWN, rows, false, false);
             SQLQueryLocalVariablesContext next = bindings.withLocalVariable(binding);
             if (next != bindings) {
                 alias.setDefinition(binding);
@@ -212,7 +222,7 @@ public abstract class SQLQueryTriggerStatementModel extends SQLQueryProgrammatic
                 ? new AffectedSubsetModel(alias.getSyntaxNode(), this.table) : this.table;
             SQLQueryLocalVariableInfo binding = new SQLQueryLocalVariableInfo(
                 alias, transition.table() ? SQLDialectFeatures.LocalVariableKind.ROWSET
-                    : SQLDialectFeatures.LocalVariableKind.ROW_REFERENCE, SQLQueryExprType.UNKNOWN, rows, false);
+                    : SQLDialectFeatures.LocalVariableKind.ROW_REFERENCE, SQLQueryExprType.UNKNOWN, rows, false, false);
             SQLQueryLocalVariablesContext next = bindings.withLocalVariable(binding);
             if (next != bindings) {
                 alias.setDefinition(binding);

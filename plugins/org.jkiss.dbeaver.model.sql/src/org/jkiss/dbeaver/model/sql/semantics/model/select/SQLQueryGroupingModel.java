@@ -16,8 +16,10 @@
  */
 package org.jkiss.dbeaver.model.sql.semantics.model.select;
 
+import org.antlr.v4.runtime.Token;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryLexicalScope;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer;
@@ -41,19 +43,26 @@ public final class SQLQueryGroupingModel extends SQLQueryValueFlattenedExpressio
 
     @NotNull
     private final Kind kind;
+    private final boolean distinct;
 
     private SQLQueryGroupingModel(
         @NotNull STMTreeNode syntaxNode,
         @NotNull Kind kind,
-        @NotNull List<SQLQueryValueExpression> operands
+        @NotNull List<SQLQueryValueExpression> operands,
+        boolean distinct
     ) {
         super(syntaxNode, List.copyOf(operands));
         this.kind = kind;
+        this.distinct = distinct;
     }
 
     @NotNull
     public Kind getKind() {
         return this.kind;
+    }
+
+    public boolean isDistinct() {
+        return this.distinct;
     }
 
     @Nullable
@@ -91,7 +100,10 @@ public final class SQLQueryGroupingModel extends SQLQueryValueFlattenedExpressio
                 }
             }
         }
-        return new SQLQueryGroupingModel(syntaxNode, kind, operands);
+        boolean distinct = kind == Kind.CLAUSE &&
+            syntaxNode.findNonErrorChildren().stream().anyMatch(child ->
+                child.getPayload() instanceof Token token && token.getType() == SQLStandardLexer.DISTINCT);
+        return new SQLQueryGroupingModel(syntaxNode, kind, operands, distinct);
     }
 
     @NotNull
@@ -117,7 +129,7 @@ public final class SQLQueryGroupingModel extends SQLQueryValueFlattenedExpressio
                         operands.add(recognizer.collectValueExpression(item, scope));
                     }
                 }
-                return new SQLQueryGroupingModel(node, Kind.SET, operands);
+                return new SQLQueryGroupingModel(node, Kind.SET, operands, false);
             }
         }
         return recognizer.collectValueExpression(key, scope);

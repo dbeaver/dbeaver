@@ -501,7 +501,8 @@ public class OracleDataType extends OracleObject<DBSObject>
 
     @Nullable
     @Association
-    public Collection<OracleDataTypeMethod> getMethods(DBRProgressMonitor monitor)
+    @Override
+    public Collection<OracleDataTypeMethod> getMethods(@NotNull DBRProgressMonitor monitor)
         throws DBException
     {
         return methodCache != null ? methodCache.getAllObjects(monitor, this) : null;

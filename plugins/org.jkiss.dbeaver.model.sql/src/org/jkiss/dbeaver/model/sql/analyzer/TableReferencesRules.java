@@ -34,8 +34,17 @@ public class TableReferencesRules {
         STMKnownRuleNames.insertStatement,
         STMKnownRuleNames.selectStatement,
         STMKnownRuleNames.updateStatement,
+        STMKnownRuleNames.updateTargetTerm,
+        STMKnownRuleNames.updateFromBeforeSet,
+        STMKnownRuleNames.deleteStatement,
+        STMKnownRuleNames.deleteTarget,
+        STMKnownRuleNames.deleteUsingClause,
         STMKnownRuleNames.insertColumnsAndSource,
+        STMKnownRuleNames.directSubqueryExpression,
         STMKnownRuleNames.queryExpression,
+        STMKnownRuleNames.queryPipeline,
+        STMKnownRuleNames.pipeParenthesizedSeed,
+        STMKnownRuleNames.subquery,
         STMKnownRuleNames.nonJoinQueryTerm,
         STMKnownRuleNames.queryPrimary,
         STMKnownRuleNames.nonJoinQueryPrimary,
@@ -44,9 +53,14 @@ public class TableReferencesRules {
         STMKnownRuleNames.querySpecification,
         STMKnownRuleNames.naturalJoinTerm,
         STMKnownRuleNames.crossJoinTerm,
+        STMKnownRuleNames.applyJoinTerm,
         STMKnownRuleNames.tableExpression,
+        STMKnownRuleNames.fromFirstQuery,
         STMKnownRuleNames.fromClause,
         STMKnownRuleNames.fromClauseTerm,
+        STMKnownRuleNames.parenthesizedFromGroup,
+        STMKnownRuleNames.unparenthesizedSelectSource,
+        STMKnownRuleNames.groupedFromTerm,
         STMKnownRuleNames.tableReference);
 
     public static final Set<String> extractRulesToTableRef = Set.of(
@@ -56,7 +70,8 @@ public class TableReferencesRules {
 
     public static final Set<String> expandRulesToTableName = Set.of(
         STMKnownRuleNames.nonjoinedTableReference,
-        STMKnownRuleNames.correlationSpecification);
+        STMKnownRuleNames.correlationSpecification,
+        STMKnownRuleNames.onlyTableReference);
 
     public static final Set<String> extractRulesToTableName = Set.of(
         STMKnownRuleNames.tableName,

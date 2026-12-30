@@ -55,8 +55,9 @@ public abstract class SQLQueryRowsSourceModel extends SQLQueryModelContent {
         }
     }
 
+    /** Returns the row source context produced by {@link #resolveRowSources}. */
     @NotNull
-    protected SQLQueryRowsSourceContext getRowsSources() {
+    public SQLQueryRowsSourceContext getRowsSources() {
         if (this.rowsSourceContext == null) {
             throw new IllegalStateException("Rows sources were not resolved yet");
         } else {

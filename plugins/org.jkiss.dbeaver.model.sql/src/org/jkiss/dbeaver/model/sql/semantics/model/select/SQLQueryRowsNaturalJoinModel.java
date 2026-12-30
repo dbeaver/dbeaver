@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpression;
+import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 
 import java.util.List;
@@ -49,6 +50,7 @@ public class SQLQueryRowsNaturalJoinModel extends SQLQueryRowsSetOperationModel
     private final SQLQueryLexicalScope conditionScope;
 
     private final boolean isLateral;
+    private final boolean leftSemi;
 
     @NotNull
     private Supplier<SQLQueryRowsDataContext> relatedRightContextProvider = this::getRowsDataContext;
@@ -66,6 +68,7 @@ public class SQLQueryRowsNaturalJoinModel extends SQLQueryRowsSetOperationModel
         super(range, syntaxNode, left, right);
         this.rightSourceScope = rightSourceScope;
         this.isLateral = isLateral;
+        this.leftSemi = isLeftSemi(syntaxNode);
         this.condition = condition;
         this.conditionScope = conditionScope;
         this.columnsToJoin = null;
@@ -93,6 +96,7 @@ public class SQLQueryRowsNaturalJoinModel extends SQLQueryRowsSetOperationModel
         super(range, syntaxNode, left, right);
         this.rightSourceScope = rightSourceScope;
         this.isLateral = isLateral;
+        this.leftSemi = isLeftSemi(syntaxNode);
         this.condition = null;
         this.conditionScope = conditionScope;
         this.columnsToJoin = columnsToJoin;
@@ -134,7 +138,7 @@ public class SQLQueryRowsNaturalJoinModel extends SQLQueryRowsSetOperationModel
             this.condition.resolveRowSources(result, statistics);
         }
 
-        return result;
+        return this.leftSemi ? leftResult : result;
     }
 
     @Override
@@ -210,7 +214,12 @@ public class SQLQueryRowsNaturalJoinModel extends SQLQueryRowsSetOperationModel
             }
         }
 
-        return combinedContext;
+        return this.leftSemi ? this.left.getRowsDataContext() : combinedContext;
+    }
+
+    private static boolean isLeftSemi(@NotNull STMTreeNode syntaxNode) {
+        STMTreeNode type = syntaxNode.findFirstChildOfName(STMKnownRuleNames.joinType);
+        return type != null && type.findFirstChildOfName(STMKnownRuleNames.semiJoinType) != null;
     }
 
     @Override

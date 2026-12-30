@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model.sql.semantics.model.expressions;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer.TypeReference;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySemanticUtils;
@@ -35,20 +36,46 @@ public class SQLQueryValueTypeCastExpression extends SQLQueryValueExpression {
     private final SQLQueryValueExpression value;
     @NotNull
     private final TypeReference typeReference;
+    @Nullable
+    private final STMTreeNode castKeyword;
+    @Nullable
+    private final STMTreeNode formatClause;
 
     public SQLQueryValueTypeCastExpression(
         @NotNull STMTreeNode syntaxNode,
         @NotNull SQLQueryValueExpression value,
         @NotNull TypeReference typeReference
     ) {
+        this(syntaxNode, value, typeReference, null, null);
+    }
+
+    public SQLQueryValueTypeCastExpression(
+        @NotNull STMTreeNode syntaxNode,
+        @NotNull SQLQueryValueExpression value,
+        @NotNull TypeReference typeReference,
+        @Nullable STMTreeNode castKeyword,
+        @Nullable STMTreeNode formatClause
+    ) {
         super(syntaxNode, value);
         this.value = value;
         this.typeReference = typeReference;
+        this.castKeyword = castKeyword;
+        this.formatClause = formatClause;
+    }
+
+    @Nullable
+    public STMTreeNode getCastKeyword() {
+        return this.castKeyword;
+    }
+
+    @Nullable
+    public STMTreeNode getFormatClause() {
+        return this.formatClause;
     }
 
     @NotNull
     public String getTypeRefString() {
-        return this.typeReference.spelling();
+        return this.typeReference.spelling() + "[]".repeat(this.typeReference.arrayDimensions());
     }
 
     @NotNull

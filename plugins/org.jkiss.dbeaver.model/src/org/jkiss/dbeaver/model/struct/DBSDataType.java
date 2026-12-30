@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,6 +24,8 @@ import org.jkiss.dbeaver.model.exec.DBCAttributeMetaData;
 import org.jkiss.dbeaver.model.exec.DBCLogicalOperator;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 
+import java.util.Collection;
+
 /**
  * Data type descriptor.
  */
@@ -39,6 +41,12 @@ public interface DBSDataType extends DBSObject, DBSTypedObject
     @Nullable
     DBSDataType getComponentType(@NotNull DBRProgressMonitor monitor)
         throws DBException;
+
+    /** Returns the object type's methods, or {@code null} if method metadata is unavailable. */
+    @Nullable
+    default Collection<? extends DBSEntityMethod> getMethods(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return null;
+    }
 
     int getMinScale();
 

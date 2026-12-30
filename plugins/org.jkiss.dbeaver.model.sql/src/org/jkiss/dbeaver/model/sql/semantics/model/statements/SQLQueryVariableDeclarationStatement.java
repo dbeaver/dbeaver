@@ -121,6 +121,7 @@ public final class SQLQueryVariableDeclarationStatement extends SQLQueryStatemen
         List<Declaration> declarations = new ArrayList<>();
         boolean individuallyTyped = false;
         boolean sharedType = false;
+        STMTreeNode contents = node.findFirstChildOfName(STMKnownRuleNames.localVariableDeclarationContents);
         if (node.getNodeKindId() == SQLStandardParser.RULE_routineArgument) {
             STMTreeNode identifier = node.findFirstChildOfName(STMKnownRuleNames.identifier);
             STMTreeNode type = node.findFirstChildOfName(STMKnownRuleNames.dataType);
@@ -136,8 +137,8 @@ public final class SQLQueryVariableDeclarationStatement extends SQLQueryStatemen
                     declarations.add(declaration);
                 }
             }
-        } else {
-            List<STMTreeNode> typed = node.findChildrenOfName(STMKnownRuleNames.localTypedVariable);
+        } else if (contents != null) {
+            List<STMTreeNode> typed = contents.findChildrenOfName(STMKnownRuleNames.localTypedVariable);
             individuallyTyped = typed.size() > 1;
             for (STMTreeNode item : typed) {
                 STMTreeNode identifier = item.findFirstChildOfName(STMKnownRuleNames.identifier);
@@ -152,10 +153,10 @@ public final class SQLQueryVariableDeclarationStatement extends SQLQueryStatemen
                 }
             }
             if (typed.isEmpty()) {
-                List<STMTreeNode> names = node.findChildrenOfName(STMKnownRuleNames.identifier);
+                List<STMTreeNode> names = contents.findChildrenOfName(STMKnownRuleNames.identifier);
                 sharedType = names.size() > 1;
-                STMTreeNode type = node.findFirstChildOfName(STMKnownRuleNames.localVariableType);
-                STMTreeNode value = node.findFirstChildOfName(STMKnownRuleNames.valueExpression);
+                STMTreeNode type = contents.findFirstChildOfName(STMKnownRuleNames.localVariableType);
+                STMTreeNode value = contents.findFirstChildOfName(STMKnownRuleNames.valueExpression);
                 SQLQueryValueExpression initializer = value == null ? null : recognizer.collectValueExpression(value, null);
                 SQLQueryModelRecognizer.TypeReference typeReference = type == null ? null : recognizer.collectTypeReference(type);
                 for (STMTreeNode child : names) {
@@ -205,7 +206,7 @@ public final class SQLQueryVariableDeclarationStatement extends SQLQueryStatemen
             SQLDialectFeatures.LocalVariableKind kind = "refcursor".equalsIgnoreCase(typeRefString)
                 ? SQLDialectFeatures.LocalVariableKind.CURSOR_VALUE : SQLDialectFeatures.LocalVariableKind.VALUE;
             SQLQueryLocalVariableInfo binding = new SQLQueryLocalVariableInfo(
-                declaration.getName(), kind, declaration.getType(), null, declaration.isParameter());
+                declaration.getName(), kind, declaration.getType(), null, declaration.isParameter(), false);
             SQLQueryLocalVariablesContext next = context.getLocalVariables().withLocalVariable(binding);
             if (next == context.getLocalVariables()) {
                 statistics.appendError(declaration.getName().getSyntaxNode(), "Local variable is already declared in this scope");

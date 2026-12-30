@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,8 +18,9 @@ package org.jkiss.dbeaver.model.sql.semantics.model.expressions;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer.TypeReference;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
-import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolClass;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySemanticUtils;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryExprType;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsDataContext;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
@@ -32,11 +33,23 @@ import org.jkiss.dbeaver.model.stm.STMTreeNode;
 public class SQLQueryValueConstantExpression extends SQLQueryValueExpression {
     @NotNull
     protected String valueString;
+    @Nullable
+    private final TypeReference explicitType;
     
     public SQLQueryValueConstantExpression(@NotNull STMTreeNode syntaxNode, @NotNull String valueString, @NotNull SQLQueryExprType type) {
+        this(syntaxNode, valueString, type, null);
+    }
+
+    public SQLQueryValueConstantExpression(
+        @NotNull STMTreeNode syntaxNode,
+        @NotNull String valueString,
+        @NotNull SQLQueryExprType type,
+        @Nullable TypeReference explicitType
+    ) {
         super(syntaxNode);
         this.valueString = valueString;
         this.type = type;
+        this.explicitType = explicitType;
     }
     
     @NotNull
@@ -54,7 +67,8 @@ public class SQLQueryValueConstantExpression extends SQLQueryValueExpression {
         @NotNull SQLQueryRowsDataContext context,
         @NotNull SQLQueryRecognitionContext statistics
     ) {
-        return this.type;
+        return this.explicitType == null
+            ? this.type : SQLQuerySemanticUtils.resolveTypeReference(context.getRowsSources(), statistics, this.explicitType);
     }
 
     @Override

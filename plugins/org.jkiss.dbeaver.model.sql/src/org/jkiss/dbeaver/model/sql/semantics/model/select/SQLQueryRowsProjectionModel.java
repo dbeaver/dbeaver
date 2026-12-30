@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryResultColumn;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryResultPseudoColumn;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsDataContext;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
+import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryTupleRefEntry;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpression;
@@ -55,7 +56,7 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
     public static class FiltersData<T> {
 
         @NotNull
-        private static final FiltersData<?> EMPTY = new FiltersData<>(null, null, null, null, null, null, null);
+        private static final FiltersData<?> EMPTY = new FiltersData<>(null, null, null, null, null, null, null, null, null, null, null);
 
         @NotNull
         @SuppressWarnings("unchecked")
@@ -67,7 +68,7 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         public static <T> FiltersData<T> of(
             @Nullable T where, @Nullable T groupBy, @Nullable T having, @Nullable T orderBy, @Nullable T rowLimit
         ) {
-            return new FiltersData<>(where, groupBy, having, null, orderBy, null, rowLimit);
+            return new FiltersData<>(where, null, groupBy, having, null, orderBy, null, null, null, null, rowLimit);
         }
 
         @NotNull
@@ -77,6 +78,8 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
 
         @Nullable
         public final T whereClause;
+        @Nullable
+        private final T preferringClause;
         @Nullable
         public final T groupByClause;
         @Nullable
@@ -88,23 +91,37 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         @Nullable
         public final T windowClause;
         @Nullable
+        private final T streamingWindowClause;
+        @Nullable
+        private final T limitByClause;
+        @Nullable
+        private final T prewhereClause;
+        @Nullable
         private final T rowLimitClause;
 
         private FiltersData(
             @Nullable T where,
+            @Nullable T preferring,
             @Nullable T groupBy,
             @Nullable T having,
             @Nullable T qualify,
             @Nullable T orderBy,
             @Nullable T window,
+            @Nullable T streamingWindow,
+            @Nullable T limitBy,
+            @Nullable T prewhere,
             @Nullable T rowLimit
         ) {
             this.whereClause = where;
+            this.preferringClause = preferring;
             this.groupByClause = groupBy;
             this.havingClause = having;
             this.qualifyClause = qualify;
             this.orderByClause = orderBy;
             this.windowClause = window;
+            this.streamingWindowClause = streamingWindow;
+            this.limitByClause = limitBy;
+            this.prewhereClause = prewhere;
             this.rowLimitClause = rowLimit;
         }
     }
@@ -127,6 +144,8 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
     private final SQLQueryLexicalScope tailScope;
     @Nullable
     private final SQLQueryRowsProjectionDistinctModel distinctOn;
+    @Nullable
+    private final STMTreeNode resultTail;
 
     public SQLQueryRowsProjectionModel(
         @NotNull STMTreeNode syntaxNode,
@@ -140,15 +159,22 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         @Nullable SQLQueryRowsProjectionDistinctModel distinctOn
     ) {
         super(
+            syntaxNode.getNodeKindId() == SQLStandardParser.RULE_pipeSelectStage
+                ? Interval.of(syntaxNode.getParentNode().getRealInterval().a, syntaxNode.getRealInterval().b)
+                : syntaxNode.getRealInterval(),
             syntaxNode,
             fromSource,
             result,
             filterExprs.whereClause,
+            filterExprs.preferringClause,
             filterExprs.havingClause,
             filterExprs.groupByClause,
             filterExprs.qualifyClause,
             filterExprs.orderByClause,
             filterExprs.windowClause,
+            filterExprs.streamingWindowClause,
+            filterExprs.limitByClause,
+            filterExprs.prewhereClause,
             distinctOn,
             filterExprs.rowLimitClause
         );
@@ -158,18 +184,24 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         this.filterExprs = filterExprs;
         this.filterScopes = filterScopes;
         this.distinctOn = distinctOn;
+        this.resultTail = syntaxNode.findFirstChildOfName(STMKnownRuleNames.queryResultTail);
 
+        registerNonBindingTailScopes(this, this.resultTail);
         this.registerLexicalScope(selectListScope);
         if (fromScope != null) {
             this.registerLexicalScope(fromScope);
         }
         Stream.of(
             filterScopes.whereClause,
+            filterScopes.preferringClause,
             filterScopes.havingClause,
             filterScopes.groupByClause,
             filterScopes.qualifyClause,
             filterScopes.orderByClause,
             filterScopes.windowClause,
+            filterScopes.streamingWindowClause,
+            filterScopes.limitByClause,
+            filterScopes.prewhereClause,
             filterScopes.rowLimitClause
         ).filter(Objects::nonNull).forEach(this::registerLexicalScope);
 
@@ -190,6 +222,16 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
     @Nullable
     public SQLQueryValueExpression getWhereClause() {
         return this.filterExprs.whereClause;
+    }
+
+    @Nullable
+    public SQLQueryValueExpression getPrewhereClause() {
+        return this.filterExprs.prewhereClause;
+    }
+
+    @Nullable
+    public SQLQueryValueExpression getPreferringClause() {
+        return this.filterExprs.preferringClause;
     }
 
     @Nullable
@@ -222,6 +264,37 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         return this.filterExprs.rowLimitClause;
     }
 
+    @Nullable
+    public SQLQueryValueExpression getLimitByClause() {
+        return this.filterExprs.limitByClause;
+    }
+
+    @Nullable
+    public SQLQueryValueExpression getStreamingWindowClause() {
+        return this.filterExprs.streamingWindowClause;
+    }
+
+    public boolean isEmitChanges() {
+        return this.resultTail != null && this.resultTail.findFirstChildOfName(STMKnownRuleNames.emitChangesClause) != null;
+    }
+
+    @Nullable
+    @Override
+    protected SQLQueryNodeModel findChildNodeContaining(int position) {
+        return boundTailChild(super.findChildNodeContaining(position), this.resultTail, position);
+    }
+
+    @Nullable
+    @Override
+    protected SQLQueryNodeModel findChildNodeForLexicalContext(int position) {
+        SQLQueryNodeModel child = super.findChildNodeForLexicalContext(position);
+        if (child == this.fromSource && this.getSyntaxNode().getNodeKindId() == SQLStandardParser.RULE_pipeSelectStage
+            && position >= this.getSyntaxNode().getRealInterval().a) {
+            return null;
+        }
+        return boundTailChild(child, this.resultTail, position);
+    }
+
     /**
      * TODO Expose query-local window declarations to navigation and window-name completion.
      * Until then only the value operands are resolved, using the query input.
@@ -246,6 +319,9 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         if (this.filterExprs.whereClause != null) {
             this.filterExprs.whereClause.resolveRowSources(resolvedContext, statistics);
         }
+        if (this.filterExprs.preferringClause != null) {
+            this.filterExprs.preferringClause.resolveRowSources(resolvedContext, statistics);
+        }
         if (this.filterExprs.havingClause != null) {
             this.filterExprs.havingClause.resolveRowSources(resolvedContext, statistics);
         }
@@ -258,8 +334,17 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         if (this.filterExprs.windowClause != null) {
             this.filterExprs.windowClause.resolveRowSources(resolvedContext, statistics);
         }
+        if (this.filterExprs.streamingWindowClause != null) {
+            this.filterExprs.streamingWindowClause.resolveRowSources(resolvedContext, statistics);
+        }
         if (this.filterExprs.orderByClause != null) {
             this.filterExprs.orderByClause.resolveRowSources(resolvedContext, statistics);
+        }
+        if (this.filterExprs.limitByClause != null) {
+            this.filterExprs.limitByClause.resolveRowSources(resolvedContext, statistics);
+        }
+        if (this.filterExprs.prewhereClause != null) {
+            this.filterExprs.prewhereClause.resolveRowSources(resolvedContext, statistics);
         }
         if (this.distinctOn != null) {
             this.distinctOn.resolveRowSources(resolvedContext, statistics);
@@ -276,7 +361,9 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         @NotNull SQLQueryRowsDataContext context,
         @NotNull SQLQueryRecognitionContext statistics
     ) {
-        SQLQueryRowsDataContext unresolvedResult = context.combine(this.fromSource.getRowsDataContext());
+        boolean pipeStage = this.getSyntaxNode().getNodeKindId() == SQLStandardParser.RULE_pipeSelectStage;
+        SQLQueryRowsDataContext inputRows = this.fromSource.getRowsDataContext();
+        SQLQueryRowsDataContext unresolvedResult = pipeStage ? inputRows : context.combine(inputRows);
         this.selectListScope.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(unresolvedResult));
         EnumSet<ProjectionAliasVisibilityScope> aliasVisibilities = this.getRowsSources().getDialect().getDialectFeatures().getProjectionAliasVisibilityScope();
 
@@ -284,6 +371,10 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         List<SQLQueryResultPseudoColumn> resultPseudoColumns = unresolvedResult.getPseudoColumnsList().stream()
             .filter(s -> s.propagationPolicy.projected).toList();
         SQLQueryRowsDataContext resolvedResult = this.getRowsSources().makeTuple(this, resultColumns, resultPseudoColumns);
+        if (pipeStage) {
+            this.setTailOrigin(new SQLQuerySymbolOrigin.RowsDataRef(resolvedResult));
+            return resolvedResult;
+        }
         if (this.filterExprs.rowLimitClause != null) {
             // Count and offset are evaluated without the rows or projection aliases of this SELECT.
             if (!this.filterExprs.rowLimitClause.tryResolveValueRelations(context, statistics)) {
@@ -293,17 +384,19 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         }
 
         SQLQueryRowsDataContext filtersContext = unresolvedResult.combine(resolvedResult);
+        SQLQueryRowsDataContext whereContext = aliasVisibilities.contains(ProjectionAliasVisibilityScope.WHERE)
+            ? filtersContext : unresolvedResult;
         if (this.filterExprs.whereClause != null) {
-            SQLQueryRowsDataContext clauseCtx = aliasVisibilities.contains(ProjectionAliasVisibilityScope.WHERE)
-                ? filtersContext
-                : unresolvedResult;
-            boolean resolved = clauseCtx == unresolvedResult
-                ? this.filterExprs.whereClause.tryResolveValueRelations(clauseCtx, statistics)
-                : this.filterExprs.whereClause.tryResolveContextAwareValueRelations(clauseCtx, unresolvedResult, statistics);
-            if (!resolved) {
+            if (!this.filterExprs.whereClause.tryResolveContextAwareValueRelations(whereContext, unresolvedResult, statistics)) {
                 return resolvedResult;
             }
-            this.filterScopes.whereClause.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(clauseCtx));
+            this.filterScopes.whereClause.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(whereContext));
+        }
+        if (this.filterExprs.preferringClause != null) {
+            if (!this.filterExprs.preferringClause.tryResolveContextAwareValueRelations(whereContext, unresolvedResult, statistics)) {
+                return resolvedResult;
+            }
+            this.filterScopes.preferringClause.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(whereContext));
         }
         if (this.filterExprs.havingClause != null) {
             SQLQueryRowsDataContext clauseCtx = aliasVisibilities.contains(ProjectionAliasVisibilityScope.HAVING)
@@ -341,6 +434,12 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
             }
             this.filterScopes.windowClause.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(unresolvedResult));
         }
+        if (this.filterExprs.streamingWindowClause != null) {
+            if (!this.filterExprs.streamingWindowClause.tryResolveValueRelations(unresolvedResult, statistics)) {
+                return resolvedResult;
+            }
+            this.filterScopes.streamingWindowClause.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(unresolvedResult));
+        }
         if (this.filterExprs.qualifyClause != null) {
             if (!this.filterExprs.qualifyClause.tryResolveContextAwareValueRelations(filtersContext, unresolvedResult, statistics)) {
                 return resolvedResult;
@@ -358,6 +457,19 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
                 return resolvedResult;
             }
             this.filterScopes.orderByClause.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(clauseCtx));
+        }
+        if (this.filterExprs.limitByClause != null) {
+            // Per-key limits use SELECT columns and projection aliases, like ClickHouse's ORDER BY.
+            if (!this.filterExprs.limitByClause.tryResolveContextAwareValueRelations(filtersContext, unresolvedResult, statistics)) {
+                return resolvedResult;
+            }
+            this.filterScopes.limitByClause.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(filtersContext));
+        }
+        if (this.filterExprs.prewhereClause != null) {
+            if (!this.filterExprs.prewhereClause.tryResolveValueRelations(unresolvedResult, statistics)) {
+                return resolvedResult;
+            }
+            this.filterScopes.prewhereClause.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(unresolvedResult));
         }
 
         if (this.tailScope != null) {
@@ -396,6 +508,41 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         );
     }
 
+    @Nullable
+    private static SQLQuerySelectionResultSublistSpec.StarModifiers collectStarModifiers(
+        @NotNull STMTreeNode selectSublist,
+        @NotNull SQLQueryLexicalScope scope,
+        @NotNull SQLQueryModelRecognizer recognizer
+    ) {
+        STMTreeNode modifiers = selectSublist.findFirstChildOfName(STMKnownRuleNames.selectStarModifiers);
+        if (modifiers == null) {
+            return null;
+        }
+        STMTreeNode exclusion = modifiers.findFirstChildOfName(STMKnownRuleNames.selectStarExclusion);
+        List<SQLQuerySymbolEntry> excluded = exclusion == null ? List.of() : exclusion.findChildrenOfName(STMKnownRuleNames.identifier)
+            .stream().map(n -> recognizer.collectIdentifier(n, null)).filter(Objects::nonNull).toList();
+        List<SQLQueryComplexName> qualifiedExcluded = exclusion == null ? List.of()
+            : exclusion.findChildrenOfName(STMKnownRuleNames.selectStarQualifiedExclusion)
+                .stream().map(recognizer::collectQualifiedName).filter(Objects::nonNull).toList();
+
+        List<SQLQuerySelectionResultSublistSpec.StarReplacement> replacements = new ArrayList<>();
+        STMTreeNode replace = modifiers.findFirstChildOfName(STMKnownRuleNames.selectStarReplace);
+        if (replace != null) {
+            for (STMTreeNode replacement : replace.findChildrenOfName(STMKnownRuleNames.selectStarReplacement)) {
+                STMTreeNode name = replacement.findFirstChildOfName(STMKnownRuleNames.identifier);
+                STMTreeNode value = replacement.findFirstChildOfName(STMKnownRuleNames.valueExpression);
+                if (name != null && value != null) {
+                    SQLQuerySymbolEntry target = recognizer.collectIdentifier(name, null);
+                    SQLQueryValueExpression expression = recognizer.collectValueExpression(value, scope);
+                    if (target != null && expression != null) {
+                        replacements.add(new SQLQuerySelectionResultSublistSpec.StarReplacement(target, expression));
+                    }
+                }
+            }
+        }
+        return new SQLQuerySelectionResultSublistSpec.StarModifiers(excluded, qualifiedExcluded, replacements);
+    }
+
     @NotNull
     public static SQLQueryRowsSourceModel recognize(
         @NotNull STMTreeNode syntaxNode,
@@ -403,13 +550,16 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         @NotNull  SQLQueryModelRecognizer recognizer,
         @NotNull ProjectionModelCtor ctor
     ) {
-        STMTreeNode selectListNode = syntaxNode.findFirstChildOfName(STMKnownRuleNames.selectList);
+        boolean pipeStage = syntaxNode.getNodeKindId() == SQLStandardParser.RULE_pipeSelectStage;
+        STMTreeNode selectListNode = syntaxNode.findFirstChildOfName(pipeStage ? STMKnownRuleNames.pipeSelectList : STMKnownRuleNames.selectList);
         if (selectListNode == null) {
             log.debug("Invalid querySpecification: missing selectList");
             return SQLQueryExpressionMapper.makeEmptyRowsModel(syntaxNode);
         }
 
-        List<STMTreeNode> selectSublists = selectListNode.findChildrenOfName(STMKnownRuleNames.selectSublist);
+        List<STMTreeNode> selectSublists = selectListNode.findChildrenOfName(
+            pipeStage ? STMKnownRuleNames.pipeSelectItem : STMKnownRuleNames.selectSublist
+        );
         SQLQuerySelectionResultModel resultModel = new SQLQuerySelectionResultModel(selectListNode, selectSublists.size());
 
         SQLQueryLexicalScope selectListScope;
@@ -425,7 +575,18 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
             for (STMTreeNode selectSublist : selectSublists) {
                 STMTreeNode sublistNode = selectSublist.findFirstNonErrorChild();
                 if (sublistNode != null) {
-                    switch (sublistNode.getNodeKindId()) { // selectSublist: (Asterisk|derivedColumn)? anyUnexpected??;
+                    switch (sublistNode.getNodeKindId()) {
+                        case SQLStandardParser.RULE_qualifiedSelectStar -> {
+                            SQLQueryValueTupleReferenceExpression tupleRef = recognizer.collectQualifiedSelectStar(sublistNode);
+                            if (tupleRef != null) {
+                                if (tupleRef.getTupleRefEntry() != null) {
+                                    recognizer.registerScopeItem(tupleRef.getTupleRefEntry());
+                                }
+                                resultModel.addTupleSpec(
+                                    selectSublist, tupleRef, collectStarModifiers(selectSublist, selectListScope, recognizer)
+                                );
+                            }
+                        }
                         case SQLStandardParser.RULE_derivedColumn -> {
                             // derivedColumn: valueExpression (asClause)?; asClause: (AS)? columnName;
                             STMTreeNode exprNode = sublistNode.findFirstChildOfName(STMKnownRuleNames.valueExpression);
@@ -438,13 +599,9 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
                                 }
                                 resultModel.addTupleSpec(sublistNode, tupleRef);
                             } else {
-                                STMTreeNode asClauseNode = sublistNode.findLastChildOfName(STMKnownRuleNames.asClause);
-                                if (asClauseNode != null) {
-                                    STMTreeNode columnNameNode = asClauseNode.findLastChildOfName(STMKnownRuleNames.columnName);
-                                    SQLQuerySymbolEntry asColumnName = columnNameNode == null
-                                        ? null
-                                        : recognizer.collectIdentifier(columnNameNode, null);
-                                    resultModel.addColumnSpec(sublistNode, expr, asColumnName);
+                                 STMTreeNode asClauseNode = sublistNode.findLastChildOfName(STMKnownRuleNames.asClause);
+                                 if (asClauseNode != null) {
+                                     resultModel.addColumnSpec(sublistNode, expr, recognizer.collectProjectionAlias(asClauseNode));
                                 } else {
                                     resultModel.addColumnSpec(sublistNode, expr);
                                 }
@@ -458,7 +615,8 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
                             if (STMKnownRuleNames.ASTERISK_TERM.equals(sublistNode.getNodeName())) {
                                 SQLQueryTupleRefEntry tupleRefEntry = new SQLQueryTupleRefEntry(sublistNode);
                                 recognizer.registerScopeItem(tupleRefEntry);
-                                resultModel.addCompleteTupleSpec(sublistNode, tupleRefEntry);
+                                var modifiers = collectStarModifiers(selectSublist, selectListScope, recognizer);
+                                resultModel.addCompleteTupleSpec(modifiers == null ? sublistNode : selectSublist, tupleRefEntry, modifiers);
                             }
                         }
                     }
@@ -466,57 +624,66 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
             }
         }
 
+        SQLQueryRowsSourceModel source = sourceModels.isEmpty()
+            ? SQLQueryExpressionMapper.makeEmptyRowsModel(syntaxNode)
+            : sourceModels.getFirst();
+        if (pipeStage) {
+            Interval keywords = findLeadingKeywordsInterval(syntaxNode);
+            int listStart = selectListNode.getRealInterval().a;
+            selectListScope.setInterval(Interval.of(keywords == null ? listStart : keywords.b + 1, syntaxNode.getRealInterval().b));
+            return ctor.apply(
+                syntaxNode, selectListScope, source, null, FiltersData.empty(), FiltersData.empty(), resultModel, null, null
+            );
+        }
+
         STMTreeNode setQuantifierNode = syntaxNode.findFirstChildOfName(STMKnownRuleNames.setQuantifier);
         STMTreeNode distinctOnNode = setQuantifierNode == null ? null : setQuantifierNode.findFirstChildOfName(STMKnownRuleNames.distinctOnClause);
         SQLQueryRowsProjectionDistinctModel distinctOn = distinctOnNode == null
             ? null : SQLQueryRowsProjectionDistinctModel.recognize(distinctOnNode, recognizer);
-        // keyword itself should not be included to the scope
-        // antlr give us interval end as the pos of the last symbol of the keyword
-        // so, move completion context to the place after the keyword and space
-        int selectListScopeStart = (setQuantifierNode != null ? setQuantifierNode : selectKeywordNode).getRealInterval().b + 2;
-
-        SQLQueryRowsSourceModel source = sourceModels.isEmpty()
-            ? SQLQueryExpressionMapper.makeEmptyRowsModel(syntaxNode)
-            : sourceModels.get(0);
-        STMTreeNode tableExpr = syntaxNode.findFirstChildOfName(STMKnownRuleNames.tableExpression);
-        STMTreeNode rowLimitNode = (tableExpr == null ? syntaxNode : tableExpr).findFirstChildOfName(STMKnownRuleNames.fetchClause);
-        if (rowLimitNode == null && tableExpr != null) {
-            rowLimitNode = tableExpr.findFirstChildOfName(STMKnownRuleNames.limitClause);
-        }
-        int scopeEnd = rowLimitNode == null ? Integer.MAX_VALUE : rowLimitNode.getRealInterval().a - 1;
-        SQLQueryLexicalScope rowLimitScope = null;
-        SQLQueryValueExpression rowLimitExpr = null;
-        if (rowLimitNode != null) {
-            try (SQLQueryModelRecognizer.LexicalScopeHolder holder = recognizer.openScope()) {
-                rowLimitScope = holder.lexicalScope;
-                List<SQLQueryValueExpression> operands = new ArrayList<>();
-                for (STMTreeNode child : rowLimitNode.findNonErrorChildren()) {
-                    STMTreeNode expression = switch (child.getNodeKindId()) {
-                        case SQLStandardParser.RULE_valueExpression -> child;
-                        case SQLStandardParser.RULE_fetchCount -> child.findFirstNonErrorChild();
-                        default -> null;
-                    };
-                    if (expression != null) {
-                        operands.add(recognizer.collectValueExpression(expression, rowLimitScope));
-                    }
-                }
-                Interval region = rowLimitNode.getRealInterval();
-                Interval keywords = findLeadingKeywordsInterval(rowLimitNode);
-                rowLimitScope.setInterval(Interval.of(keywords == null ? region.a : keywords.b + 1, region.b));
-                rowLimitExpr = new SQLQueryValueFlattenedExpression(rowLimitNode, operands);
+        // Header tokens do not belong to the SELECT-list completion scope.
+        int headerEnd = selectKeywordNode.getRealInterval().b;
+        for (String rule : List.of(
+            STMKnownRuleNames.selectStraightJoinClause, STMKnownRuleNames.selectSkipClause, STMKnownRuleNames.selectFirstClause,
+            STMKnownRuleNames.setQuantifier, STMKnownRuleNames.selectMySqlModifier, STMKnownRuleNames.topExpression, STMKnownRuleNames.selectValueShape
+        )) {
+            STMTreeNode headerPart = syntaxNode.findFirstChildOfName(rule);
+            if (headerPart != null) {
+                headerEnd = Math.max(headerEnd, headerPart.getRealInterval().b);
             }
         }
+        int selectListStart = selectListNode.getRealInterval().a;
+        int selectListScopeStart = selectListStart > headerEnd ? Math.min(headerEnd + 2, selectListStart) : headerEnd + 2;
+
+        STMTreeNode tableExpr = syntaxNode.findFirstChildOfName(STMKnownRuleNames.tableExpression);
+        STMTreeNode resultTail = findProjectionTail(syntaxNode);
+        STMTreeNode modelNode = resultTail == null ? syntaxNode : resultTail.getParentNode();
+        STMTreeNode rowLimitNode = findClause(resultTail, STMKnownRuleNames.queryRowLimiting);
+        STMTreeNode optionNode = findClause(resultTail, STMKnownRuleNames.queryOptionClause);
+        STMTreeNode formatNode = findClause(resultTail, STMKnownRuleNames.queryFormatClause);
+        int scopeEnd = Stream.of(rowLimitNode, optionNode, formatNode)
+            .filter(Objects::nonNull).mapToInt(node -> node.getRealInterval().a - 1).min().orElse(Integer.MAX_VALUE);
+        ScopedClause rowLimit = rowLimitNode == null ? null : recognizeRowLimiting(rowLimitNode, recognizer);
+        SQLQueryLexicalScope rowLimitScope = rowLimit == null ? null : rowLimit.scope();
+        SQLQueryValueExpression rowLimitExpr = rowLimit == null ? null : rowLimit.expression();
+        STMTreeNode orderBy = findClause(resultTail, STMKnownRuleNames.orderByClause);
+        STMTreeNode limitBy = findClause(resultTail, STMKnownRuleNames.limitByClause);
         SQLQueryRowsProjectionModel projectionModel;
-        if (tableExpr != null) {
-            selectListScope.setInterval(Interval.of(selectListScopeStart, tableExpr.getRealInterval().a - 1));
-            SQLQueryLexicalScope fromScope = new SQLQueryLexicalScope();
+        if (tableExpr != null || orderBy != null || limitBy != null) {
+            STMTreeNode firstClause = tableExpr == null ? resultTail : tableExpr;
+            selectListScope.setInterval(Interval.of(selectListScopeStart, firstClause.getRealInterval().a - 1));
+            STMTreeNode fromClause = findClause(tableExpr, STMKnownRuleNames.fromClause);
+            SQLQueryLexicalScope fromScope = fromClause == null ? null : new SQLQueryLexicalScope();
             STMTreeNode[] filterNodes = new STMTreeNode[]{
-                tableExpr.findFirstChildOfName(STMKnownRuleNames.whereClause),
-                tableExpr.findFirstChildOfName(STMKnownRuleNames.groupByClause),
-                tableExpr.findFirstChildOfName(STMKnownRuleNames.havingClause),
-                tableExpr.findFirstChildOfName(STMKnownRuleNames.qualifyClause),
-                tableExpr.findFirstChildOfName(STMKnownRuleNames.orderByClause),
-                tableExpr.findFirstChildOfName(STMKnownRuleNames.windowClause)
+                findClause(tableExpr, STMKnownRuleNames.whereClause),
+                findClause(tableExpr, STMKnownRuleNames.selectPreferringClause),
+                findClause(tableExpr, STMKnownRuleNames.groupByClause),
+                findClause(tableExpr, STMKnownRuleNames.havingClause),
+                findClause(tableExpr, STMKnownRuleNames.qualifyClause),
+                orderBy,
+                findClause(tableExpr, STMKnownRuleNames.windowClause),
+                findClause(tableExpr, STMKnownRuleNames.streamingWindowClause),
+                limitBy,
+                findClause(tableExpr, STMKnownRuleNames.clickHousePrewhereClause)
             };
             // Dialects can place WINDOW on either side of QUALIFY.
             int[] clauseOrder = IntStream.range(0, filterNodes.length).filter(i -> filterNodes[i] != null).boxed()
@@ -535,15 +702,22 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
                     int scopeIndex = i + 1;
                     try (SQLQueryModelRecognizer.LexicalScopeHolder exprScope = recognizer.openScope()) {
                         filterExprs[i] = switch (filterNode.getNodeKindId()) {
+                            case SQLStandardParser.RULE_selectPreferringClause ->
+                                recognizer.collectPreferringClause(filterNode, exprScope.lexicalScope);
                             case SQLStandardParser.RULE_groupByClause ->
                                 SQLQueryGroupingModel.recognize(filterNode, exprScope.lexicalScope, recognizer);
                             case SQLStandardParser.RULE_windowClause ->
                                 recognizer.collectWindowClause(filterNode, exprScope.lexicalScope);
+                            case SQLStandardParser.RULE_streamingWindowClause, SQLStandardParser.RULE_limitByClause ->
+                                new SQLQueryValueFlattenedExpression(filterNode, filterNode.findNonErrorChildren().stream()
+                                    .filter(child -> !(child instanceof STMTreeTermNode))
+                                    .map(child -> recognizer.collectValueExpression(child, exprScope.lexicalScope))
+                                    .toList());
                             default -> recognizer.collectValueExpression(filterNode, exprScope.lexicalScope);
                         };
                         nextScopeNodes[prevScopeIndex] = filterNode;
                         scopes[scopeIndex] = exprScope.lexicalScope;
-                        prevScopes[scopeIndex] = scopes[prevScopeIndex];
+                        prevScopes[scopeIndex] = scopes[prevScopeIndex] == null ? selectListScope : scopes[prevScopeIndex];
                         prevScopeIndex = scopeIndex;
                     }
                 }
@@ -558,9 +732,12 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
                     Interval leadingKeywordInterval = null;
                     STMTreeNode leadingNode;
                     if (i == 0) {
-                        leadingNode = tableExpr.findFirstNonErrorChild();
+                        leadingNode = fromClause;
                     } else {
                         leadingNode = filterNodes[i - 1];
+                        if (leadingNode.getNodeKindId() == SQLStandardParser.RULE_selectPreferringClause) {
+                            leadingNode = findClause(leadingNode, STMKnownRuleNames.preferringClause);
+                        }
                     }
                     if (leadingNode != null) {
                         leadingKeywordInterval = findLeadingKeywordsInterval(leadingNode);
@@ -575,29 +752,37 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
                         from = prevScopes[i].getInterval().b;
                     }
                     int to = nextScopeNodes[i] != null ? nextScopeNodes[i].getRealInterval().a : Integer.MAX_VALUE;
-                    scope.setInterval(Interval.of(from, to));
+                    int clauseStart = leadingNode == null ? from - 1 : leadingNode.getRealInterval().a;
+                    scope.setInterval(Interval.of(from, Math.min(to, tailScopeEndAfter(resultTail, clauseStart))));
                 }
             }
 
-            if (rowLimitNode != null && tailScope != null) {
-                tailScope.setInterval(Interval.of(tailScope.getInterval().a, scopeEnd));
-                tailScope = null;
+            if (tailScope != null) {
+                Interval region = tailScope.getInterval();
+                int tailEnd = Math.min(region.b, scopeEnd);
+                if (tailEnd != Integer.MAX_VALUE) {
+                    tailScope.setInterval(Interval.of(region.a, tailEnd));
+                    tailScope = null;
+                }
             }
 
             projectionModel = ctor.apply(
-                syntaxNode, selectListScope, source, fromScope,
-                new FiltersData<>(filterExprs[0], filterExprs[1], filterExprs[2], filterExprs[3], filterExprs[4], filterExprs[5], rowLimitExpr),
-                new FiltersData<>(scopes[1], scopes[2], scopes[3], scopes[4], scopes[5], scopes[6], rowLimitScope),
+                modelNode, selectListScope, source, fromScope,
+                new FiltersData<>(filterExprs[0], filterExprs[1], filterExprs[2], filterExprs[3],
+                    filterExprs[4], filterExprs[5], filterExprs[6], filterExprs[7], filterExprs[8], filterExprs[9], rowLimitExpr),
+                new FiltersData<>(scopes[1], scopes[2], scopes[3], scopes[4], scopes[5], scopes[6], scopes[7],
+                    scopes[8], scopes[9], scopes[10], rowLimitScope),
                 resultModel, tailScope, distinctOn
             );
         } else {
-            int selectListEnd = rowLimitNode == null ? syntaxNode.getRealInterval().b : scopeEnd;
+            int tailEnd = Math.min(scopeEnd, tailScopeEndAfter(resultTail, selectListStart));
+            int selectListEnd = tailEnd == Integer.MAX_VALUE ? syntaxNode.getRealInterval().b : tailEnd;
             selectListScope.setInterval(Interval.of(selectListScopeStart, selectListEnd));
             projectionModel = ctor.apply(
-                syntaxNode, selectListScope, source, null,
+                modelNode, selectListScope, source, null,
                 FiltersData.ofLimit(rowLimitExpr),
                 FiltersData.ofLimit(rowLimitScope),
-                resultModel, rowLimitNode == null ? selectListScope : null, distinctOn
+                resultModel, tailEnd == Integer.MAX_VALUE ? selectListScope : null, distinctOn
             );
         }
 
@@ -605,7 +790,110 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
     }
 
     @Nullable
-    private static Interval findLeadingKeywordsInterval(@NotNull STMTreeNode node) {
+    private static STMTreeNode findClause(@Nullable STMTreeNode owner, @NotNull String name) {
+        return owner == null ? null : owner.findFirstChildOfName(name);
+    }
+
+    @Nullable
+    private static STMTreeNode findProjectionTail(@NotNull STMTreeNode projection) {
+        if (projection.getNodeKindId() == SQLStandardParser.RULE_selectStatementSingleRow) {
+            return projection.findFirstChildOfName(STMKnownRuleNames.queryResultTail);
+        }
+        // Only a bare, single SELECT can reuse its query result's tail. Stop at set operators and parentheses.
+        STMTreeNode child = projection;
+        for (STMTreeNode parent = child.getParentNode(); parent != null; parent = child.getParentNode()) {
+            switch (parent.getNodeKindId()) {
+                case SQLStandardParser.RULE_simpleTable, SQLStandardParser.RULE_nonJoinQueryPrimary,
+                    SQLStandardParser.RULE_queryPrimary, SQLStandardParser.RULE_nonJoinQueryTerm -> {
+                    if (parent.getChildCount() != 1) {
+                        return null;
+                    }
+                    child = parent;
+                }
+                case SQLStandardParser.RULE_queryExpression -> {
+                    var children = parent.findNonErrorChildren();
+                    return children.size() == 2 && children.getFirst() == child
+                        && children.getLast().getNodeKindId() == SQLStandardParser.RULE_queryResultTail ? children.getLast() : null;
+                }
+                default -> {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isNonBindingTailClause(@NotNull STMTreeNode clause) {
+        return switch (clause.getNodeKindId()) {
+            case SQLStandardParser.RULE_queryLockClause, SQLStandardParser.RULE_queryIsolationClause,
+                SQLStandardParser.RULE_queryOptimizeClause, SQLStandardParser.RULE_clickHouseSettingsClause -> true;
+            default -> false;
+        };
+    }
+
+    static void registerNonBindingTailScopes(@NotNull SQLQueryNodeModel model, @Nullable STMTreeNode tail) {
+        if (tail != null) {
+            for (STMTreeNode clause : tail.getChildren()) {
+                if (isNonBindingTailClause(clause)) {
+                    // Even inside a subquery, these clauses do not inherit an enclosing query's scope.
+                    SQLQueryLexicalScope scope = new SQLQueryLexicalScope();
+                    scope.setInterval(clause.getRealInterval());
+                    model.registerLexicalScope(scope);
+                }
+            }
+        }
+    }
+
+    static int tailScopeEndAfter(@Nullable STMTreeNode tail, int position) {
+        if (tail != null) {
+            for (STMTreeNode clause : tail.getChildren()) {
+                int start = clause.getRealInterval().a;
+                if (start > position && isNonBindingTailClause(clause)) {
+                    return start - 1;
+                }
+            }
+        }
+        return Integer.MAX_VALUE;
+    }
+
+    @Nullable
+    static SQLQueryNodeModel boundTailChild(@Nullable SQLQueryNodeModel child, @Nullable STMTreeNode tail, int position) {
+        // FROM and JOIN models can own completion scopes extending beyond their parsed intervals.
+        return child != null && position <= tailScopeEndAfter(tail, child.getInterval().b) ? child : null;
+    }
+
+    record ScopedClause(@NotNull SQLQueryLexicalScope scope, @NotNull SQLQueryValueExpression expression) {
+    }
+
+    @NotNull
+    static ScopedClause recognizeRowLimiting(@NotNull STMTreeNode rowLimiting, @NotNull SQLQueryModelRecognizer recognizer) {
+        try (SQLQueryModelRecognizer.LexicalScopeHolder holder = recognizer.openScope()) {
+            List<STMTreeNode> clauses = rowLimiting.getNodeKindId() == SQLStandardParser.RULE_pipeLimitClause
+                ? List.of(rowLimiting) : rowLimiting.findNonErrorChildren();
+            List<SQLQueryValueExpression> operands = new ArrayList<>();
+            for (STMTreeNode clause : clauses) {
+                for (STMTreeNode child : clause.findNonErrorChildren()) {
+                    STMTreeNode expression = switch (child.getNodeKindId()) {
+                        case SQLStandardParser.RULE_valueExpression -> child;
+                        case SQLStandardParser.RULE_fetchCount -> child.findFirstNonErrorChild();
+                        default -> null;
+                    };
+                    if (expression != null) {
+                        operands.add(recognizer.collectValueExpression(expression, holder.lexicalScope));
+                    }
+                }
+            }
+            Interval region = rowLimiting.getRealInterval();
+            STMTreeNode firstClause = rowLimiting.findFirstNonErrorChild();
+            Interval keywords = firstClause == null ? null : findLeadingKeywordsInterval(firstClause);
+            holder.lexicalScope.setInterval(Interval.of(keywords == null ? region.a : keywords.b + 1, region.b));
+            STMTreeNode syntax = clauses.size() == 1 ? clauses.getFirst() : rowLimiting;
+            return new ScopedClause(holder.lexicalScope, new SQLQueryValueFlattenedExpression(syntax, operands));
+        }
+    }
+
+    @Nullable
+    static Interval findLeadingKeywordsInterval(@NotNull STMTreeNode node) {
         Iterator<STMTreeNode> it = node.getChildren().iterator();
         if (it.hasNext() && it.next() instanceof STMTreeTermNode t1) {
             Interval i = t1.getRealInterval();

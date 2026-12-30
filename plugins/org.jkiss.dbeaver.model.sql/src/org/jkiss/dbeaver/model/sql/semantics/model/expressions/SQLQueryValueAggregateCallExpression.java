@@ -64,8 +64,13 @@ public class SQLQueryValueAggregateCallExpression extends SQLQueryValueFunctionE
     }
 
     @Override
+    public boolean isAggregateCall() {
+        return true;
+    }
+
+    @Override
     protected boolean hasUnambiguousArgumentList() {
-        return this.unambiguousArgumentList;
+        return this.unambiguousArgumentList && super.hasUnambiguousArgumentList();
     }
 
     @Nullable

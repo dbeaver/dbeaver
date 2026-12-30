@@ -117,6 +117,22 @@ public abstract class SQLQueryExprType {
         return Collections.emptyList();
     }
 
+    /** Zero-based field index, for types with an ordered field list. */
+    @Nullable
+    public SQLQueryExprType getPositionalMemberType(@NotNull DBRProgressMonitor monitor, int zeroBasedIndex) throws DBException {
+        return null;
+    }
+
+    /** One-based field ordinal. Negative ordinals count from the last field. */
+    @Nullable
+    public SQLQueryExprType getOrdinalMemberType(@NotNull DBRProgressMonitor monitor, int ordinal) throws DBException {
+        return null;
+    }
+
+    private static int fieldIndexForOrdinal(int ordinal, int fieldCount) {
+        return ordinal >= 0 ? ordinal - 1 : fieldCount + ordinal;
+    }
+
     /**
      * Find an indexed member by the specified indexes and return corresponding item type if exists
      */
@@ -168,7 +184,21 @@ public abstract class SQLQueryExprType {
         @NotNull SQLQuerySymbolDefinition declaratorDefinition,
         @NotNull Map<String, SQLQueryExprType> members
     ) {
-        return new SQLQueryExprSynthesizedComplexType(displayName, dataSource, declaratorDefinition, members);
+        return forSynthesizedComposite(displayName, dataSource.getSQLDialect(), declaratorDefinition, members.entrySet().stream()
+            .map(field -> new ConstructorMember(field.getKey(), field.getValue())).toList());
+    }
+
+    public record ConstructorMember(@Nullable String name, @NotNull SQLQueryExprType type) {
+    }
+
+    @NotNull
+    public static SQLQueryExprType forSynthesizedComposite(
+        @NotNull String displayName,
+        @NotNull SQLDialect dialect,
+        @NotNull SQLQuerySymbolDefinition declaratorDefinition,
+        @NotNull List<ConstructorMember> members
+    ) {
+        return new SQLQueryExprSynthesizedComplexType(displayName, dialect, declaratorDefinition, members);
     }
 
     @NotNull
@@ -246,7 +276,7 @@ public abstract class SQLQueryExprType {
                         a -> a,
                         (a, b) -> a)
                     );
-                    return new SQLQueryExprComplexType<>(declaratorDefinition, (DBSEntity & DBSTypedObject) complexType, attrsByName);
+                    return new SQLQueryExprComplexType<>(declaratorDefinition, (DBSEntity & DBSTypedObject) complexType, attrs, attrsByName);
                 }
             }
         }
@@ -462,6 +492,18 @@ public abstract class SQLQueryExprType {
 
         @Nullable
         @Override
+        public SQLQueryExprType getPositionalMemberType(@NotNull DBRProgressMonitor monitor, int zeroBasedIndex) throws DBException {
+            return this.base.getPositionalMemberType(monitor, zeroBasedIndex);
+        }
+
+        @Nullable
+        @Override
+        public SQLQueryExprType getOrdinalMemberType(@NotNull DBRProgressMonitor monitor, int ordinal) throws DBException {
+            return this.base.getOrdinalMemberType(monitor, ordinal);
+        }
+
+        @Nullable
+        @Override
         public SQLQueryExprType findIndexedItemType(
             @NotNull DBRProgressMonitor monitor,
             int depth,
@@ -504,6 +546,24 @@ public abstract class SQLQueryExprType {
             return this.referencedSource.source.getRowsDataContext().getColumnsList().stream().map(
                 c -> new SQLQueryExprTypeMemberInfo(this, c.symbol.getName(), c.type, c.realAttr, c)
             ).toList();
+        }
+
+        @Nullable
+        @Override
+        public SQLQueryExprType getPositionalMemberType(@NotNull DBRProgressMonitor monitor, int zeroBasedIndex) {
+            return SQLQueryExprRowType.getColumnType(this.referencedSource.source.getRowsDataContext().getColumnsList(), zeroBasedIndex);
+        }
+
+        @Nullable
+        @Override
+        public SQLQueryExprType getOrdinalMemberType(@NotNull DBRProgressMonitor monitor, int ordinal) {
+            List<SQLQueryResultColumn> columns = this.referencedSource.source.getRowsDataContext().getColumnsList();
+            return SQLQueryExprRowType.getColumnType(columns, SQLQueryExprType.fieldIndexForOrdinal(ordinal, columns.size()));
+        }
+
+        @Nullable
+        private static SQLQueryExprType getColumnType(@NotNull List<SQLQueryResultColumn> columns, int zeroBasedIndex) {
+            return zeroBasedIndex >= 0 && zeroBasedIndex < columns.size() ? columns.get(zeroBasedIndex).type : null;
         }
 
         @Nullable
@@ -594,20 +654,20 @@ public abstract class SQLQueryExprType {
         @NotNull
         private final String displayName;
         @NotNull
-        private final DBPDataSource dataSource;
+        private final SQLDialect dialect;
         @NotNull
-        private final Map<String, SQLQueryExprType> attrs;
+        private final List<ConstructorMember> attrs;
 
         public SQLQueryExprSynthesizedComplexType(
             @NotNull String displayName,
-            @NotNull DBPDataSource dataSource,
+            @NotNull SQLDialect dialect,
             @NotNull SQLQuerySymbolDefinition declaratorDefinition,
-            @NotNull Map<String, SQLQueryExprType> attrs
+            @NotNull List<ConstructorMember> attrs
         ) {
             super(declaratorDefinition, DBPDataKind.STRUCT);
             this.displayName = displayName;
-            this.dataSource = dataSource;
-            this.attrs = attrs;
+            this.dialect = dialect;
+            this.attrs = List.copyOf(attrs);
         }
 
         @NotNull
@@ -620,31 +680,50 @@ public abstract class SQLQueryExprType {
         @Override
         public List<SQLQueryExprTypeMemberInfo> getNamedMembers(@NotNull DBRProgressMonitor monitor) throws DBException {
             List<SQLQueryExprTypeMemberInfo> result = new ArrayList<>(this.attrs.size());
-            for (Map.Entry<String, SQLQueryExprType> attr : this.attrs.entrySet()) {
-                result.add(new SQLQueryExprTypeMemberInfo(this, attr.getKey(), attr.getValue(), null, null));
+            for (ConstructorMember attr : this.attrs) {
+                if (attr.name() != null) {
+                    result.add(new SQLQueryExprTypeMemberInfo(this, attr.name(), attr.type(), null, null));
+                }
             }
             return result;
         }
 
         @Nullable
         @Override
+        public SQLQueryExprType getPositionalMemberType(@NotNull DBRProgressMonitor monitor, int zeroBasedIndex) {
+            return zeroBasedIndex >= 0 && zeroBasedIndex < this.attrs.size() ? this.attrs.get(zeroBasedIndex).type() : null;
+        }
+
+        @Nullable
+        @Override
+        public SQLQueryExprType getOrdinalMemberType(@NotNull DBRProgressMonitor monitor, int ordinal) {
+            return this.getPositionalMemberType(monitor, SQLQueryExprType.fieldIndexForOrdinal(ordinal, this.attrs.size()));
+        }
+
+        @Nullable
+        @Override
         public SQLQueryExprType findNamedMemberType(@NotNull DBRProgressMonitor monitor, @NotNull String memberName) throws DBException {
-            SQLQueryExprType attrType = this.attrs.get(memberName);
+            SQLQueryExprType attrType = this.findMemberType(memberName, false);
             if (attrType == null) {
-                SQLDialect dialect = this.dataSource.getSQLDialect();
-                String unquoted = dialect.getUnquotedIdentifier(memberName);
-                attrType = this.attrs.get(unquoted);
-                if (attrType == null) {
-                    // "some" database plugins "intentionally" doesn't implement data type's attribute lookup, so try to mimic its logic
-                    boolean isQuoted = DBUtils.isQuotedIdentifier(this.dataSource, memberName);
-                    if ((!isQuoted && dialect.storesUnquotedCase() == DBPIdentifierCase.MIXED) || dialect.useCaseInsensitiveNameLookup()) {
-                        attrType = attrs.entrySet().stream()
-                            .filter(e -> e.getKey().equalsIgnoreCase(unquoted))
-                            .findFirst().map(Map.Entry::getValue).orElse(null);
-                    }
+                String unquoted = this.dialect.getUnquotedIdentifier(memberName);
+                attrType = this.findMemberType(unquoted, false);
+                boolean isQuoted = this.dialect.isQuotedIdentifier(memberName);
+                if (attrType == null && ((!isQuoted && this.dialect.storesUnquotedCase() == DBPIdentifierCase.MIXED)
+                    || this.dialect.useCaseInsensitiveNameLookup())) {
+                    attrType = this.findMemberType(unquoted, true);
                 }
             }
             return attrType;
+        }
+
+        @Nullable
+        private SQLQueryExprType findMemberType(@NotNull String name, boolean ignoreCase) {
+            for (ConstructorMember member : this.attrs) {
+                if (ignoreCase ? name.equalsIgnoreCase(member.name()) : name.equals(member.name())) {
+                    return member.type();
+                }
+            }
+            return null;
         }
 
         @NotNull
@@ -656,15 +735,18 @@ public abstract class SQLQueryExprType {
 
     private static class SQLQueryExprComplexType<T extends DBSEntity & DBSTypedObject> extends SQLQueryExprTypeBase {
         private final T complexType;
+        private final List<? extends DBSEntityAttribute> orderedAttrs;
         private final Map<String, DBSEntityAttribute> attrs;
 
         public SQLQueryExprComplexType(
             @Nullable SQLQuerySymbolDefinition declaratorDefinition,
             @NotNull T complexType,
+            @NotNull List<? extends DBSEntityAttribute> orderedAttrs,
             @NotNull Map<String, DBSEntityAttribute> attrs
         ) {
             super(declaratorDefinition, complexType);
             this.complexType = complexType;
+            this.orderedAttrs = List.copyOf(orderedAttrs);
             this.attrs = attrs;
         }
 
@@ -672,6 +754,20 @@ public abstract class SQLQueryExprType {
         @Override
         public String getDisplayName() {
             return this.complexType.getFullTypeName();
+        }
+
+        @Nullable
+        @Override
+        public SQLQueryExprType getPositionalMemberType(@NotNull DBRProgressMonitor monitor, int zeroBasedIndex) throws DBException {
+            return zeroBasedIndex >= 0 && zeroBasedIndex < this.orderedAttrs.size()
+                ? SQLQueryExprType.forTypedObject(monitor, this.orderedAttrs.get(zeroBasedIndex), SQLQuerySymbolClass.COMPOSITE_FIELD)
+                : null;
+        }
+
+        @Nullable
+        @Override
+        public SQLQueryExprType getOrdinalMemberType(@NotNull DBRProgressMonitor monitor, int ordinal) throws DBException {
+            return this.getPositionalMemberType(monitor, SQLQueryExprType.fieldIndexForOrdinal(ordinal, this.orderedAttrs.size()));
         }
 
         @NotNull
