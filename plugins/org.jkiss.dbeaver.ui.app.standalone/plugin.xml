@@ -282,7 +282,7 @@
             <command commandId="org.eclipse.ui.file.saveAll"/>
             <command commandId="org.eclipse.ui.file.close"/>
             <command commandId="org.eclipse.ui.file.print"/>
-            <command commandId="org.eclipse.ui.edit.rename"/>
+            <command commandId="org.eclipse.ui.edit.rename" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/rename.svg"/>
             <command commandId="org.eclipse.ui.file.refresh"/>
 
             <separator name="preferences" visible="true"/>

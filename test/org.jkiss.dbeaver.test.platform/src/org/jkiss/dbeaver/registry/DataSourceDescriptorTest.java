@@ -17,23 +17,119 @@
 package org.jkiss.dbeaver.registry;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceConfigurationStorage;
+import org.jkiss.dbeaver.model.DBPDataSourceInfo;
+import org.jkiss.dbeaver.model.DBPDataSourceProvider;
+import org.jkiss.dbeaver.model.DBPEvent;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
+import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
+import org.jkiss.dbeaver.model.connection.DBPDriverConfigurationType;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.secret.DBSSecretValue;
+import org.jkiss.dbeaver.model.struct.DBSObjectState;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 public class DataSourceDescriptorTest extends DBeaverUnitTest {
     private static final String TEST_EXTENSION = "test.settings";
+
+    @Test
+    public void testExplicitCredentialsConnectTheNavigatorSourceWithoutChangingSavedSettings() throws DBException {
+        var configuration = new DBPConnectionConfiguration();
+        configuration.setUserName("saved-user");
+        configuration.setUserPassword("saved-password");
+        configuration.setRuntimeAttribute("session", "original");
+        var source = Mockito.spy(createDataSource(configuration));
+        var driver = source.getDriver();
+        var provider = Mockito.mock(DBPDataSourceProvider.class);
+        var database = Mockito.mock(DBPDataSource.class);
+        Mockito.when(source.getRegistry().getProject()).thenReturn(Mockito.mock(DBPProject.class));
+        Mockito.when(driver.getDataSourceProvider()).thenReturn(provider);
+        Mockito.when(driver.getConnectionURL(Mockito.any())).thenReturn("jdbc:test");
+        Mockito.when(database.getInfo()).thenReturn(Mockito.mock(DBPDataSourceInfo.class));
+        Mockito.when(provider.openDataSource(monitor, source)).thenReturn(database);
+        // Use the normal provider opening path without initializing a real metadata session.
+        Mockito.doAnswer(call -> {
+            source.openDataSource(monitor, false);
+            return null;
+        }).when(source).openDataSource(monitor, true);
+        var authId = UUID.randomUUID();
+        var credentials = new DBPAuthInfo("browser-user", "browser-password", false);
+        Assertions.assertTrue(source.connectWithCredentials(monitor, credentials, authId));
+        Assertions.assertSame(database, source.getDataSource());
+        Assertions.assertEquals(DBSObjectState.ACTIVE, source.getObjectState());
+        Assertions.assertEquals(authId, source.getConnectionAuthId());
+        Assertions.assertEquals("browser-user", source.getActualConnectionConfiguration().getUserName());
+        Assertions.assertEquals("browser-password", source.getActualConnectionConfiguration().getUserPassword());
+        Assertions.assertSame(configuration, source.getConnectionConfiguration());
+        Assertions.assertEquals("saved-user", configuration.getUserName());
+        Assertions.assertEquals("saved-password", configuration.getUserPassword());
+        Assertions.assertEquals("original", configuration.getRuntimeAttribute("session"));
+        Assertions.assertFalse(source.connectWithCredentials(monitor, credentials, UUID.randomUUID()));
+        Assertions.assertEquals(authId, source.getConnectionAuthId());
+        var events = ArgumentCaptor.forClass(DBPEvent.class);
+        Mockito.verify(source.getRegistry(), Mockito.times(3)).notifyDataSourceListeners(events.capture());
+        Assertions.assertEquals(
+            List.of(DBPEvent.Action.BEFORE_CONNECT, DBPEvent.Action.AFTER_CONNECT, DBPEvent.Action.OBJECT_UPDATE),
+            events.getAllValues().stream().map(DBPEvent::getAction).toList());
+        Assertions.assertSame(source, events.getValue().getObject());
+        Assertions.assertEquals(Boolean.TRUE, events.getValue().getEnabled());
+        Assertions.assertTrue(source.disconnect(monitor));
+        Assertions.assertNull(source.getConnectionAuthId());
+        Assertions.assertSame(configuration, source.getActualConnectionConfiguration());
+        Assertions.assertEquals(DBSObjectState.NORMAL, source.getObjectState());
+    }
+
+    @Test
+    public void testFailedExplicitConnectClearsCredentialsAndNotifiesNavigator() throws DBException {
+        var configuration = new DBPConnectionConfiguration();
+        var source = createDataSource(configuration);
+        Mockito.when(source.getRegistry().getProject()).thenReturn(Mockito.mock(DBPProject.class));
+        Mockito.when(source.getDriver().getConnectionURL(Mockito.any())).thenReturn("jdbc:test");
+        var provider = Mockito.mock(DBPDataSourceProvider.class);
+        Mockito.when(source.getDriver().getDataSourceProvider()).thenReturn(provider);
+        Mockito.when(provider.openDataSource(monitor, source)).thenThrow(new DBException("Connection unavailable"));
+        Assertions.assertThrows(DBException.class, () ->
+            source.connectWithCredentials(monitor, new DBPAuthInfo("test-user", "test-password", false), UUID.randomUUID()));
+        Assertions.assertNull(source.getConnectionAuthId());
+        Assertions.assertSame(configuration, source.getActualConnectionConfiguration());
+        Assertions.assertNull(configuration.getUserPassword());
+        Assertions.assertEquals(DBSObjectState.INVALID, source.getObjectState());
+        Mockito.verify(source.getRegistry()).notifyDataSourceListeners(Mockito.argThat(event ->
+            event.getAction() == DBPEvent.Action.OBJECT_UPDATE && Boolean.FALSE.equals(event.getEnabled())));
+    }
+
+    @Test
+    public void testExplicitCredentialsRequireHostSettingsAndARequiredPassword() {
+        var configuration = new DBPConnectionConfiguration();
+        var dataSource = createDataSource(configuration);
+        var progress = Mockito.mock(DBRProgressMonitor.class);
+
+        configuration.setConfigurationType(DBPDriverConfigurationType.URL);
+        var urlError = Assertions.assertThrows(DBException.class,
+            () -> dataSource.connectWithCredentials(progress, new DBPAuthInfo("test-user", "test-password", false), UUID.randomUUID()));
+        Assertions.assertEquals("Explicit credentials require a host-based database connection", urlError.getMessage());
+
+        configuration.setConfigurationType(DBPDriverConfigurationType.MANUAL);
+        var passwordError = Assertions.assertThrows(DBException.class,
+            () -> dataSource.connectWithCredentials(progress, new DBPAuthInfo("test-user", "", false), UUID.randomUUID()));
+        Assertions.assertEquals("A password is required for this database connection", passwordError.getMessage());
+    }
 
     @Test
     public void testExtensionModelDoesNotWaitForDatasourceMonitor() throws Exception {

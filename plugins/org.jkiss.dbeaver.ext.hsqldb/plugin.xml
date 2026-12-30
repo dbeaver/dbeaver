@@ -3,6 +3,10 @@
 
 <plugin>
 
+    <extension point="org.jkiss.dbeaver.connectionValidator">
+        <validator id="hsqldb_server" class="org.jkiss.dbeaver.ext.hsqldb.model.HsqlServerConnectionValidator"/>
+    </extension>
+
     <extension point="org.jkiss.dbeaver.generic.meta">
         <meta id="hsqldb" class="org.jkiss.dbeaver.ext.hsqldb.model.HSQLMetaModel" driverClass="org.hsqldb.jdbcDriver,org.hsqldb.jdbc.JDBCDriver" dialect="hsqldb"/>
     </extension>

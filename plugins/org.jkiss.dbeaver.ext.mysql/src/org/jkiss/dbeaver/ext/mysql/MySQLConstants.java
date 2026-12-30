@@ -151,6 +151,21 @@ public class MySQLConstants {
     public static final String COL_CHARACTER_SET_CLIENT = "CHARACTER_SET_CLIENT";
     public static final String COL_SRS_ID = "SRS_ID";
 
+    public static final String COL_ACCOUNT_LOCKED = "account_locked";
+
+    // MySQL keeps the account lock flag ('Y'/'N') in mysql.user, MariaDB 10.4+ only in the mysql.global_priv JSON
+    public static final String QUERY_MYSQL_ACCOUNT_LOCKED = "SELECT account_locked FROM mysql.user WHERE User=? AND Host=?";
+    public static final String QUERY_MARIADB_ACCOUNT_LOCKED =
+        "SELECT JSON_VALUE(Priv, '$.account_locked') FROM mysql.global_priv WHERE User=? AND Host=?";
+    private static final String MARIADB_USER_COLUMNS =
+        "u.User, u.Host, u.is_role, u.Password, u.ssl_type, u.ssl_cipher, u.x509_issuer, u.x509_subject, " +
+        "u.max_questions, u.max_updates, u.max_connections, u.max_user_connections";
+    public static final String QUERY_MARIADB_USERS =
+        "SELECT " + MARIADB_USER_COLUMNS + ", JSON_VALUE(g.Priv, '$.account_locked') AS account_locked " +
+        "FROM mysql.user u LEFT JOIN mysql.global_priv g ON g.Host = u.Host AND g.User = u.User ORDER BY u.User";
+    public static final String QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE =
+        "SELECT " + MARIADB_USER_COLUMNS + ", NULL AS account_locked FROM mysql.user u ORDER BY u.User";
+
     public static final String COL_TRIGGER_SCHEMA = "TRIGGER_SCHEMA";
     public static final String COL_TRIGGER_NAME = "TRIGGER_NAME";
     public static final String COL_TRIGGER_EVENT_MANIPULATION = "EVENT_MANIPULATION";
@@ -247,7 +262,11 @@ public class MySQLConstants {
     public static final String PRIVILEGE_EVENT_NAME = "Event";
 
     // https://dev.mysql.com/doc/mysql-errors/8.4/en/server-error-reference.html
+    public static final int ER_DBACCESS_DENIED_ERROR = 1044;
     public static final int ER_ACCESS_DENIED_ERROR = 1045;
+    public static final int ER_TABLEACCESS_DENIED_ERROR = 1142;
+    public static final int ER_COLUMNACCESS_DENIED_ERROR = 1143;
+    public static final int ER_SPECIFIC_ACCESS_DENIED_ERROR = 1227;
     public static final int ER_MUST_CHANGE_PASSWORD_LOGIN = 1862;
 
     // https://mariadb.com/kb/en/e1820/

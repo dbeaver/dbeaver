@@ -22,7 +22,6 @@ html, body {
 }
 
 #chat-meta {
-    border-bottom: 1px solid var(--border-color);
     color: var(--text-color);
     padding: 0 0 5px 5px;
 

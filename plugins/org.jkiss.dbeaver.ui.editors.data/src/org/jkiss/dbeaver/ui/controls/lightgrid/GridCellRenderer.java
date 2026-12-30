@@ -322,9 +322,12 @@ public class GridCellRenderer extends AbstractRenderer {
                 // Thick strokes must not leave corner pixels outside the cell.
                 gc.setClipping(oldClipping.intersection(bounds));
                 if (grid.isFocusControl()) {
+                    // Center the two-pixel stroke inside the cell, clear of the left grid line.
                     gc.setLineWidth(2);
+                    gc.drawRectangle(bounds.x + 2, bounds.y + 1, bounds.width - 3, bounds.height - 2);
+                } else {
+                    gc.drawRectangle(bounds.x + 1, bounds.y, bounds.width - 2, bounds.height - 1);
                 }
-                gc.drawRectangle(bounds.x + 1, bounds.y, bounds.width - 2, bounds.height - 1);
             } finally {
                 gc.setClipping(oldClipping);
                 gc.setLineWidth(oldLineWidth);

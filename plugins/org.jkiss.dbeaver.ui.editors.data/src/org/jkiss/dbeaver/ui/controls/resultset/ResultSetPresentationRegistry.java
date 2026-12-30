@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,6 +20,8 @@ package org.jkiss.dbeaver.ui.controls.resultset;
 import org.eclipse.core.runtime.IConfigurationElement;
 import org.eclipse.core.runtime.IExtensionRegistry;
 import org.eclipse.core.runtime.Platform;
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.exec.DBCResultSet;
 import org.jkiss.dbeaver.ui.controls.resultset.panel.ResultSetPanelDescriptor;
@@ -69,10 +71,11 @@ public class ResultSetPresentationRegistry {
                 panels.add(descriptor);
             }
         }
+        panels.sort(Comparator.comparingInt(ResultSetPanelDescriptor::getOrder).thenComparing(ResultSetPanelDescriptor::getId));
     }
 
-    public ResultSetPresentationDescriptor getPresentation(String id)
-    {
+    @Nullable
+    public ResultSetPresentationDescriptor getPresentation(@NotNull String id) {
         for (ResultSetPresentationDescriptor descriptor : presentations) {
             if (descriptor.getId().equals(id)) {
                 return descriptor;
@@ -96,8 +99,10 @@ public class ResultSetPresentationRegistry {
         return presentations;
     }
 
-    public List<ResultSetPresentationDescriptor> getAvailablePresentations(DBCResultSet resultSet, IResultSetContext context)
-    {
+    @NotNull
+    public List<ResultSetPresentationDescriptor> getAvailablePresentations(
+        @NotNull DBCResultSet resultSet, @NotNull IResultSetContext context
+    ) {
         List<ResultSetPresentationDescriptor> result = new ArrayList<>();
         for (ResultSetPresentationDescriptor descriptor : presentations) {
             if (descriptor.supportedBy(resultSet, context)) {
@@ -127,7 +132,6 @@ public class ResultSetPresentationRegistry {
                 result.add(panel);
             }
         }
-        result.sort(Comparator.comparing(ResultSetPanelDescriptor::getLabel));
         return result;
     }
 

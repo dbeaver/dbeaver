@@ -94,6 +94,7 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectState;
 import org.jkiss.dbeaver.registry.ApplicationPolicyProvider;
 import org.jkiss.dbeaver.registry.confirmation.ConfirmationConstants;
+import org.jkiss.dbeaver.runtime.DBInterruptedException;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.jobs.DataSourceMonitorJob;
 import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI;
@@ -145,6 +146,7 @@ import java.util.*;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -686,7 +688,21 @@ public class SQLEditor extends SQLEditorBase implements
         UIUtils.asyncExec(() -> fireDataSourceChanged(null));
     }
 
-    private void initSeparateConnection(@NotNull DBPDataSource dataSource, Runnable onSuccess, boolean readDefaultsFromInstance) {
+    @Nullable
+    DBCExecutionContext awaitExecutionContext(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (!UIUtils.isUIThread()) {
+            // The reconnect notification may still be queued on the UI thread. Schedule the context job before joining it.
+            UIUtils.syncExec(() -> updateExecutionContext(null));
+            try {
+                Job.getJobManager().join(this, monitor.getNestedMonitor());
+            } catch (InterruptedException | OperationCanceledException e) {
+                throw new DBInterruptedException("Waiting for SQL editor connection was canceled", e);
+            }
+        }
+        return getExecutionContext();
+    }
+
+    private void initSeparateConnection(@NotNull DBPDataSource dataSource, @Nullable Runnable onSuccess, boolean readDefaultsFromInstance) {
         final OpenContextJob job = new OpenContextJob(dataSource, onSuccess, readDefaultsFromInstance);
         job.schedule();
     }
@@ -926,8 +942,8 @@ public class SQLEditor extends SQLEditorBase implements
         }
 
         @Override
-        public boolean belongsTo(Object family) {
-            if (family == this || family == dataSourceContainer) {
+        public boolean belongsTo(@Nullable Object family) {
+            if (family == this || family == SQLEditor.this || family == dataSourceContainer) {
                 return true;
             }
             return super.belongsTo(family);
@@ -1486,7 +1502,7 @@ public class SQLEditor extends SQLEditorBase implements
             return;
         }
 
-        presentationSwitchFolder = new VerticalFolder(sqlEditorPanel, SWT.RIGHT);
+        presentationSwitchFolder = new VerticalFolder(sqlEditorPanel, SWT.RIGHT, SQLPreferenceConstants.EDITOR_TOOLBAR);
         CSSUtils.markConnectionTypeColor(presentationSwitchFolder);
         presentationSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
 
@@ -1504,6 +1520,7 @@ public class SQLEditor extends SQLEditorBase implements
 
         switchPresentationSQLButton = new VerticalButton(presentationSwitchFolder, SWT.RIGHT | SWT.CHECK);
         switchPresentationSQLButton.setText(SQLEditorMessages.editors_sql_editor_presentation);
+        switchPresentationSQLButton.setToolTipText(SQLEditorMessages.editors_sql_editor_presentation);
         switchPresentationSQLButton.setImage(DBeaverIcons.getImage(DBIcon.TREE_SCRIPT));
         switchPresentationSQLButton.setChecked(true);
         switchPresentationSQLButton.addSelectionListener(switchListener);
@@ -1517,7 +1534,7 @@ public class SQLEditor extends SQLEditorBase implements
         switchPresentationExtraButtons = buttons.toArray(VerticalButton[]::new);
 
         // Stretch
-        UIUtils.createEmptyLabel(presentationSwitchFolder, 1, 1).setLayoutData(new GridData(GridData.FILL_VERTICAL));
+        presentationSwitchFolder.addVerticalGap();
         createResultPositionButtons();
     }
 
@@ -1592,17 +1609,7 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     private void createResultTabs() {
-        resultTabs = new CTabFolder(resultsSash, SWT.TOP | SWT.FLAT) {
-            // prevent eclipse from overriding this CTabFolder's css class
-            @Override
-            public void setBackground(Color color) {
-                if (resultTabs != null && !resultTabs.isDisposed()) {
-                    UIUtils.asyncExec(() -> CSSUtils.markConnectionTypeColor(resultTabs));
-                } else {
-                    super.setBackground(color);
-                }
-            }
-        };
+        resultTabs = new CTabFolder(resultsSash, SWT.TOP | SWT.FLAT);
         CSSUtils.markConnectionTypeColor(resultTabs);
         resultTabsReorder = new TabFolderReorder(resultTabs);
         resultTabs.setLayoutData(new GridData(GridData.FILL_BOTH));
@@ -3368,7 +3375,9 @@ public class SQLEditor extends SQLEditorBase implements
             scriptContext = createScriptContext();
         }
 
-        if (stopDangerousQueriesExecutionConfirmation(queries, objectOperationCache)) {
+        if (stopDangerousQueriesExecutionConfirmation(
+            getSite().getShell(), queries, query -> recognizeObjectOperation(query, objectOperationCache)
+        )) {
             return false;
         }
 
@@ -3501,25 +3510,33 @@ public class SQLEditor extends SQLEditorBase implements
         );
     }
 
-    private boolean stopDangerousQueriesExecutionConfirmation(
+    /** Apply the SQL editor's statement safeguards to a single query outside an editor tab. */
+    public static boolean confirmDangerousQuery(@NotNull Shell shell, @NotNull SQLSyntaxManager syntax, @NotNull SQLQuery query) {
+        return !stopDangerousQueriesExecutionConfirmation(
+            shell, List.of(query), q -> recognizeObjectOperations(q.getDataSource(), syntax, q).stream().findFirst().orElse(null)
+        );
+    }
+
+    private static boolean stopDangerousQueriesExecutionConfirmation(
+        @NotNull Shell shell,
         @NotNull List<SQLScriptElement> queries,
-        @NotNull Map<SQLQuery, List<SQLObjectOperation>> objectOperationCache
+        @NotNull Function<SQLQuery, SQLObjectOperation> recognizeOperation
     ) {
         boolean isStopDropQueriesConfirmed = showDangerousQueriesStopExecutionConfirmation(
-            getDropQueries(queries, objectOperationCache),
-            this::createDropQueryConfirmationDialog
+            getDropQueries(queries, recognizeOperation),
+            (query, type) -> createDropQueryConfirmationDialog(shell, query, type)
         );
         return isStopDropQueriesConfirmed ||
             showDangerousQueriesStopExecutionConfirmation(
                 getDangerousUpdateDeleteQueries(queries),
-                this::createDangerousUpdateDeleteQueryConfirmationDialog
+                (query, type) -> createDangerousUpdateDeleteQueryConfirmationDialog(shell, query, type)
             );
     }
 
     @NotNull
-    private List<SQLQuery> getDropQueries(
+    private static List<SQLQuery> getDropQueries(
         @NotNull List<SQLScriptElement> queries,
-        @NotNull Map<SQLQuery, List<SQLObjectOperation>> objectOperationCache
+        @NotNull Function<SQLQuery, SQLObjectOperation> recognizeOperation
     ) {
         return queries
             .stream()
@@ -3527,7 +3544,7 @@ public class SQLEditor extends SQLEditorBase implements
             .map(q -> (SQLQuery) q)
             .filter(query -> query.mayBeDDLStatement() &&
                 (query.isDropDangerous() ||
-                    isDropOperation(recognizeObjectOperation(query, objectOperationCache))))
+                    isDropOperation(recognizeOperation.apply(query))))
             .toList();
     }
 
@@ -3549,9 +3566,17 @@ public class SQLEditor extends SQLEditorBase implements
 
     @NotNull
     private List<SQLObjectOperation> recognizeObjectOperations(@NotNull SQLQuery query) {
-        SQLSyntaxManager syntaxManager = getSyntaxManager();
+        return recognizeObjectOperations(getDataSource(), getSyntaxManager(), query);
+    }
+
+    @NotNull
+    private static List<SQLObjectOperation> recognizeObjectOperations(
+        @Nullable DBPDataSource dataSource,
+        @NotNull SQLSyntaxManager syntaxManager,
+        @NotNull SQLQuery query
+    ) {
         List<SQLObjectOperation> operations = SQLObjectOperationRecognizer.recognizeAll(
-            getDataSource(),
+            dataSource,
             syntaxManager.getDialect(),
             syntaxManager,
             query
@@ -3575,7 +3600,7 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     @NotNull
-    private List<SQLQuery> getDangerousUpdateDeleteQueries(@NotNull List<SQLScriptElement> queries) {
+    private static List<SQLQuery> getDangerousUpdateDeleteQueries(@NotNull List<SQLScriptElement> queries) {
         return queries
             .stream()
             .filter(q -> q instanceof SQLQuery)
@@ -3584,7 +3609,7 @@ public class SQLEditor extends SQLEditorBase implements
             .toList();
     }
 
-    private boolean showDangerousQueriesStopExecutionConfirmation(
+    private static boolean showDangerousQueriesStopExecutionConfirmation(
         @NotNull List<SQLQuery> dangerousQueries,
         @NotNull BiFunction<SQLQuery, Integer, Integer> dialogCreator
     ) {
@@ -3605,9 +3630,9 @@ public class SQLEditor extends SQLEditorBase implements
         return false;
     }
 
-    private int createDropQueryConfirmationDialog(@NotNull SQLQuery dropQuery, int dialogType) {
+    private static int createDropQueryConfirmationDialog(@NotNull Shell shell, @NotNull SQLQuery dropQuery, int dialogType) {
         return ConfirmationDialog.confirmAction(
-            getSite().getShell(),
+            shell,
             ConfirmationDialog.WARNING,
             ConfirmationConstants.CONFIRM_DROP_SQL_ID,
             dialogType,
@@ -3615,13 +3640,17 @@ public class SQLEditor extends SQLEditorBase implements
         );
     }
 
-    private int createDangerousUpdateDeleteQueryConfirmationDialog(@NotNull SQLQuery dangerousQuery, int dialogType) {
+    private static int createDangerousUpdateDeleteQueryConfirmationDialog(
+        @NotNull Shell shell,
+        @NotNull SQLQuery dangerousQuery,
+        int dialogType
+    ) {
         String targetName = "multiple rows";
         if (dangerousQuery.getEntityMetadata(false) != null) {
             targetName = dangerousQuery.getEntityMetadata(false).getEntityName();
         }
         return ConfirmationDialog.confirmAction(
-            getSite().getShell(),
+            shell,
             ConfirmationDialog.WARNING,
             ConfirmationConstants.CONFIRM_DANGER_SQL_ID,
             dialogType,
@@ -3772,8 +3801,9 @@ public class SQLEditor extends SQLEditorBase implements
         if (sqlEditorPanel != null) {
             DatabaseEditorUtils.setPartBackground(this, sqlEditorPanel);
         }
-        if (resultTabs != null) {
-            DatabaseEditorUtils.setPartBackground(this, resultTabs);
+        if (resultTabs != null && !resultTabs.isDisposed()) {
+            // The folder inherits the datasource from resultsSash. Only the tab renderer needs a refresh.
+            resultTabs.redraw();
         }
         // Native toolbar items must be restyled after the datasource marker is set.
         if (topBarMan != null && topBarMan.getControl() instanceof ToolBar topBar) {
@@ -4417,7 +4447,7 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     @Override
-    public void preferenceChange(PreferenceChangeEvent event) {
+    public void preferenceChange(@NotNull PreferenceChangeEvent event) {
         switch (event.getProperty()) {
             case ModelPreferences.SCRIPT_STATEMENT_DELIMITER:
             case ModelPreferences.SCRIPT_IGNORE_NATIVE_DELIMITER:
@@ -4453,11 +4483,6 @@ public class SQLEditor extends SQLEditorBase implements
             }
         }
 
-        EditorPartContextualProperty contextualPropInfo = event.getProperty() == null
-            ? null
-            : EditorPartContextualProperty.findInfo(event.getProperty());
-        boolean triggersDataSourceChanged = contextualPropInfo == null || contextualPropInfo.triggersDataSourceChangedEvent;
-
         UIUtils.asyncExec(() -> {
             if (topBarMan != null) {
                 topBarMan.update(true);
@@ -4465,14 +4490,10 @@ public class SQLEditor extends SQLEditorBase implements
         });
         this.setCompletionContext(new SQLEditorCompletionContext(this));
 
-        if (triggersDataSourceChanged) {
-            fireDataSourceChanged(event);
-        }
-
         super.preferenceChange(event);
     }
 
-    private void fireDataSourceChanged(PreferenceChangeEvent event) {
+    private void fireDataSourceChanged(@Nullable PreferenceChangeEvent event) {
         // Notify listeners
         synchronized (listeners) {
             for (SQLEditorListener listener : listeners) {

@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -35,15 +35,12 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.format.SQLFormatUtils;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureType;
-import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * HSQLMetaModel
@@ -51,7 +48,6 @@ import java.util.regex.Pattern;
 public class HSQLMetaModel extends GenericMetaModel
 {
     private static final Log log = Log.getLog(HSQLMetaModel.class);
-    private static final Pattern PROHIBITED_PATTERN = Pattern.compile("jdbc:hsqldb:(file|mem|res)", Pattern.CASE_INSENSITIVE);
 
     public HSQLMetaModel() {
         super();
@@ -59,17 +55,10 @@ public class HSQLMetaModel extends GenericMetaModel
 
     @NotNull
     @Override
-    public GenericDataSource createDataSourceImpl(@NotNull DBRProgressMonitor monitor, @NotNull DBPDataSourceContainer container) throws DBException {
-        if (DBWorkbench.getPlatform().getApplication().isMultiuser()) {
-            String url = container.getConnectionConfiguration().getUrl();
-            if (!container.getDriver().isEmbedded() && url != null) {
-                final Matcher matcher = PROHIBITED_PATTERN.matcher(url);
-                if (matcher.find()) {
-                    throw new DBException("File access is not allowed for this driver. " +
-                        "Please use the embedded driver to access server files.");
-                }
-            }
-        }
+    public GenericDataSource createDataSourceImpl(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBPDataSourceContainer container
+    ) throws DBException {
         return new HSQLDataSource(monitor, container, this);
     }
 

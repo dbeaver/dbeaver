@@ -127,6 +127,7 @@
     <extension point="org.jkiss.dbeaver.resultset.panel">
         <panel
                 id="value-view"
+                order="100"
                 label="%panel.value-view.label"
                 description="%panel.value-view.description"
                 icon="icons/panel_value.svg"
@@ -136,6 +137,7 @@
         </panel>
         <panel
                 id="column-aggregate"
+                order="200"
                 label="%panel.column-aggregate.label"
                 description="%panel.column-aggregate.description"
                 icon="icons/panel_aggregate.svg"
@@ -145,14 +147,19 @@
         </panel>
         <panel
                 id="results-metadata"
+                order="500"
                 label="%panel.results-metadata.label"
                 description="%panel.results-metadata.description"
                 icon="icons/panel_metadata.svg"
                 default="false"
                 class="org.jkiss.dbeaver.ui.controls.resultset.panel.metadata.MetaDataPanel">
+            <supports type="columns"/>
+            <supports type="document"/>
+            <supports type="custom"/>
         </panel>
         <panel
                 id="results-grouping"
+                order="300"
                 label="%panel.results-grouping.label"
                 description="%panel.results-grouping.description"
                 icon="icons/panel_grouping.svg"
@@ -162,6 +169,7 @@
         </panel>
         <panel
                 id="results-references"
+                order="400"
                 label="%panel.results-references.label"
                 description="%panel.results-references.description"
                 icon="icons/panel_references.svg"
@@ -1333,6 +1341,10 @@
         </stylesheet>
         <stylesheet uri="css/e4-data-editor.css">
             <themeid refid="org.eclipse.e4.ui.css.theme.e4_default"/>
+        </stylesheet>
+        <stylesheet uri="css/e4-result-set.css">
+            <themeid refid="org.eclipse.e4.ui.css.theme.e4_default"/>
+            <themeid refid="org.eclipse.e4.ui.css.theme.e4_dark"/>
         </stylesheet>
     </extension>
 
