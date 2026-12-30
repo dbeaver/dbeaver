@@ -535,6 +535,7 @@ public class SQLQueryModelRecognizer {
         STMKnownRuleNames.nonjoinedTableReference,
         STMKnownRuleNames.namedColumnsJoin,
         STMKnownRuleNames.joinSpecification,
+        STMKnownRuleNames.joinOnSpecification,
         STMKnownRuleNames.naturalJoinTerm,
         STMKnownRuleNames.unionTerm,
         STMKnownRuleNames.exceptTerm,
@@ -1217,8 +1218,19 @@ public class SQLQueryModelRecognizer {
         if (qualified == null && (literalPrefix != null || type.getNodeKindId() == SQLStandardParser.RULE_googleSqlType)) {
             qualified = type.findFirstChildOfName(STMKnownRuleNames.qualifiedTypedLiteralName);
         }
-        SQLQueryComplexName qualifiedName = qualified == null ? null : this.collectQualifiedName(qualified);
         STMTreeNode head = owner.findFirstNonErrorChild();
+        SQLQueryComplexName qualifiedName;
+        if (qualified != null) {
+            qualifiedName = this.collectQualifiedName(qualified);
+        } else if (head != null && head.getPayload() instanceof Token token && switch (token.getType()) {
+            case SQLStandardLexer.XML, SQLStandardLexer.VARCHAR2, SQLStandardLexer.BLOB, SQLStandardLexer.CLOB, SQLStandardLexer.NCLOB -> true;
+            default -> false;
+        }) {
+            qualified = head;
+            qualifiedName = new SQLQueryComplexName(head, List.of(this.collectUnstructuredName(head)), 0, null);
+        } else {
+            qualifiedName = null;
+        }
         if (qualifiedName != null) {
             // Structural type lookup needs a complete, dot-separated identifier path.
             if (qualifiedName.invalidPartsCount == 0 && !qualifiedName.parts.isEmpty()
@@ -2217,7 +2229,9 @@ public class SQLQueryModelRecognizer {
                 name = term == null ? null : this.collectUnqualifiedFunctionName(term);
             }
         } else {
-            name = null;
+            STMTreeNode head = callNode.findFirstNonErrorChild();
+            name = head != null && head.getPayload() instanceof Token token && token.getType() == SQLStandardLexer.COUNT
+                ? this.collectUnqualifiedFunctionName(head) : null;
         }
 
         List<STMTreeNode> argNodes = callNode.findChildrenOfName(STMKnownRuleNames.functionCallOperand);

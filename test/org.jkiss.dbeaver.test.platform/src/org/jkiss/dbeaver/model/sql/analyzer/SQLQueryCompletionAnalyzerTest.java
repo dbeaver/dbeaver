@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.sql.analyzer;
 
+import org.antlr.v4.runtime.tree.ErrorNode;
 import org.eclipse.core.runtime.Platform;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -820,6 +821,13 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
         Assertions.assertEquals(semicolon, request.requestNewStrings("SELECT id FROM tbl; |"));
         Assertions.assertTrue(semicolon.contains("GROUP"));
         Assertions.assertFalse(semicolon.contains("SELECT"));
+
+        var afterSemicolon = request.prepareQuery("SELECT id FROM tbl; ").model().getSyntaxNode();
+        Assertions.assertEquals(List.of(";"), afterSemicolon.getChildren().stream()
+            .filter(ErrorNode.class::isInstance)
+            .map(ErrorNode.class::cast)
+            .map(ErrorNode::getText)
+            .toList());
     }
     
     @Test

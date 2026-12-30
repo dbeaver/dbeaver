@@ -332,7 +332,8 @@ public class LSMInspections {
     private static TermNodeKind classifyTermNode(@NotNull STMTreeNode term, boolean isAnySomething) {
         if (term instanceof STMTreeTermNode t && t.symbol.getType() == SQLStandardLexer.Period) {
             return TermNodeKind.PERIOD;
-        } else if (term instanceof STMTreeTermNode t && KNOWN_IDENTIFIER_PART_TOKENS.contains(t.symbol.getType())
+        } else if (term instanceof STMTreeTermNode t && (KNOWN_IDENTIFIER_PART_TOKENS.contains(t.symbol.getType())
+            || SQLStandardParser.isContextualWordToken(t.symbol.getType()))
             || (term.getParentNode() != null && term.getParentNode().getNodeKindId() == SQLStandardParser.RULE_nonReserved)
             || (term instanceof STMTreeTermErrorNode e && anyWordPattern.matcher(e.getText()).matches())
             || isAnySomething

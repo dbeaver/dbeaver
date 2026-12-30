@@ -1377,6 +1377,29 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     }
 
     @Test
+    void distinguishesFixedTypeHeadsFromQualifiedTypeNames() {
+        var tree = parseCompleteSelect("""
+            SELECT CAST(NULL AS XML(DOCUMENT dbo.catalog)), CAST(NULL AS VARCHAR2(10 CHAR)),
+                   CAST(NULL AS BLOB(2M)), CAST(NULL AS inventory.blob(10))
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_xmlTypeModifier, "(DOCUMENTdbo.catalog)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_oracleCharacterLength, "(10CHAR)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_largeObjectLength, "(2M)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_typeArguments, "(10)");
+    }
+
+    @Test
+    void distinguishesVersionAsOfFromVersionAliases() {
+        var timeTravel = parseCompleteSelect("SELECT id FROM stock SYSTEM_VERSION AS OF 5 AS snapshot");
+        assertRuleTexts(timeTravel, SQLStandardParser.RULE_databricksVersionAsOf, "SYSTEM_VERSIONASOF5");
+        assertRuleTexts(timeTravel, SQLStandardParser.RULE_correlationName, "snapshot");
+
+        var alias = parseCompleteSelect("SELECT version.id FROM stock version");
+        assertRuleTexts(alias, SQLStandardParser.RULE_databricksVersionAsOf);
+        assertRuleTexts(alias, SQLStandardParser.RULE_correlationName, "version");
+    }
+
+    @Test
     void parsesNationalCharacterTypesAndLengths() {
         var tree = parseCompleteSelect("""
             SELECT CAST(NULL AS NATIONAL CHARACTER), CAST(NULL AS NATIONAL CHARACTER(12)),
@@ -2331,6 +2354,46 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     }
 
     @Test
+    void recognizesRangeTypeOptionNamesBeforeAndAfterTheSubtype() {
+        var type = parseCompleteSelect("""
+            CREATE TYPE stock_range AS RANGE (
+                subtype_opclass = inventory.stock_ops,
+                collation = inventory.stock_collation,
+                subtype = integer,
+                canonical = inventory.stock_canonical,
+                subtype_diff = inventory.stock_diff,
+                multirange_type_name = stock_multirange
+            )
+            """);
+        assertRuleTexts(type, SQLStandardParser.RULE_rangeTypeNamedOptionName,
+            "subtype_opclass", "collation", "canonical", "subtype_diff", "multirange_type_name");
+        assertRuleTexts(type, SQLStandardParser.RULE_rangeTypeSubtypeOption, "subtype=integer");
+    }
+
+    @Test
+    void distinguishesFixedDdlPrefixesFromGenericObjectNames() {
+        assertRuleTexts(parseCompleteSelect("CREATE DOMAIN inventory.qty AS integer"),
+            SQLStandardParser.RULE_createDomainStatement, "CREATEDOMAINinventory.qtyASinteger");
+        assertRuleTexts(parseCompleteSelect("ALTER DOMAIN inventory.qty SET DEFAULT 1"),
+            SQLStandardParser.RULE_alterDomainStatement, "ALTERDOMAINinventory.qtySETDEFAULT1");
+        assertRuleTexts(parseCompleteSelect("CREATE EXTENSION IF NOT EXISTS hstore"),
+            SQLStandardParser.RULE_createExtensionStatement, "CREATEEXTENSIONIFNOTEXISTShstore");
+        assertRuleTexts(parseCompleteSelect("ALTER EXTENSION hstore UPDATE"),
+            SQLStandardParser.RULE_alterExtensionStatement, "ALTEREXTENSIONhstoreUPDATE");
+        assertRuleTexts(parseCompleteSelect("CREATE PUBLICATION stock_changes FOR TABLE stock"),
+            SQLStandardParser.RULE_createPublicationStatement, "CREATEPUBLICATIONstock_changesFORTABLEstock");
+        assertRuleTexts(parseCompleteSelect("ALTER PUBLICATION stock_changes ADD TABLE orders"),
+            SQLStandardParser.RULE_alterPublicationStatement, "ALTERPUBLICATIONstock_changesADDTABLEorders");
+        assertRuleTexts(parseCompleteSelect("CREATE SUBSCRIPTION stock_sync CONNECTION 'db' PUBLICATION stock_changes"),
+            SQLStandardParser.RULE_createSubscriptionStatement, "CREATESUBSCRIPTIONstock_syncCONNECTION'db'PUBLICATIONstock_changes");
+        assertRuleTexts(parseCompleteSelect("ALTER SUBSCRIPTION stock_sync ENABLE"),
+            SQLStandardParser.RULE_alterSubscriptionStatement, "ALTERSUBSCRIPTIONstock_syncENABLE");
+        var table = parseCompleteSelect("CREATE TABLE domain (id integer)");
+        assertRuleTexts(table, SQLStandardParser.RULE_createDomainStatement);
+        assertRuleTexts(table, SQLStandardParser.RULE_tableName, "domain");
+    }
+
+    @Test
     void recognizesAlterTableRenameTypeAndNullabilityActions() {
         var actions = parseCompleteSelect("""
             ALTER TABLE stock
@@ -2584,6 +2647,24 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     }
 
     @Test
+    void recognizesConstraintTriggerTargetAndExecutionBody() {
+        var trigger = parseCompleteSelect("""
+            CREATE CONSTRAINT TRIGGER enforce_stock AFTER INSERT ON inventory.stock
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory.check_stock()
+            """);
+        assertRuleTexts(trigger, SQLStandardParser.RULE_constraintTriggerTarget, "ONinventory.stock");
+        assertRuleTexts(trigger, SQLStandardParser.RULE_constraintTriggerBody, "EXECUTEFUNCTIONinventory.check_stock()");
+        assertRuleTexts(trigger, SQLStandardParser.RULE_callStatementParams, "()");
+    }
+
+    @Test
+    void recognizesInCallFilterOnlyForTheUnqualifiedCountBranch() {
+        var tree = parseCompleteSelect("SELECT COUNT(* WHERE id > 0), inventory.count(*) FROM stock");
+        assertRuleTexts(tree, SQLStandardParser.RULE_inCallFilterClause, "WHEREid>0");
+        assertRuleTexts(tree, SQLStandardParser.RULE_functionCallTargetName, "inventory.count");
+    }
+
+    @Test
     void ownsAdjacentLegacyExplainOptionsSeparately() {
         var explain = parseCompleteSelect("EXPLAIN VERBOSE FORMAT JSON BUFFERS FALSE SELECT * FROM stock");
         assertRuleTexts(explain, SQLStandardParser.RULE_explainNamedOption, "VERBOSE", "FORMATJSON", "BUFFERSFALSE");
@@ -2593,7 +2674,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
 
         var vertica = parseCompleteSelect("EXPLAIN VERBOSE JSON SELECT * FROM Album");
         assertRuleTexts(vertica, SQLStandardParser.RULE_explainNamedOption, "VERBOSEJSON");
-        assertRuleTexts(vertica, SQLStandardParser.RULE_explainFormatName, "JSON");
+        assertRuleTexts(vertica, SQLStandardParser.RULE_explainJsonFormatName, "JSON");
         assertRuleTexts(vertica, SQLStandardParser.RULE_explainableSqlQueryBody, "SELECT*FROMAlbum");
 
         var plan = parseCompleteSelect("EXPLAIN PLAN FOR UPDATE stock SET price = 3");
@@ -3051,6 +3132,8 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
         assertRuleTexts(mysql, SQLStandardParser.RULE_selectMySqlModifier, "SQL_NO_CACHE");
         assertRuleTexts(parseCompleteSelect("SELECT SQL_CALC_FOUND_ROWS * FROM stock"),
             SQLStandardParser.RULE_selectMySqlModifier, "SQL_CALC_FOUND_ROWS");
+        assertRuleTexts(parseCompleteSelect("SELECT sQl_CaChE id FROM stock"),
+            SQLStandardParser.RULE_selectMySqlModifier, "sQl_CaChE");
         assertRuleTexts(parseCompleteSelect("SELECT DISTINCTROW id FROM stock"), SQLStandardParser.RULE_distinctRowClause, "DISTINCTROW");
     }
 
@@ -3068,6 +3151,54 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
         var distinct = parseCompleteSelect("SELECT distinctrow.id FROM stock distinctrow");
         assertRuleTexts(distinct, SQLStandardParser.RULE_setQuantifier);
         assertRuleTexts(distinct, SQLStandardParser.RULE_selectList, "distinctrow.id");
+    }
+
+    @Test
+    void keepsContextualSelectKeywordsAvailableAsNames() {
+        for (String word : List.of("distinctrow", "sql_cache", "sql_calc_found_rows", "sql_no_cache")) {
+            var projection = parseCompleteSelect("SELECT " + word + " FROM stock");
+            assertRuleTexts(projection, SQLStandardParser.RULE_columnReference, word);
+            assertRuleTexts(projection, SQLStandardParser.RULE_selectMySqlModifier);
+            assertRuleTexts(projection, SQLStandardParser.RULE_distinctRowClause);
+
+            var qualified = parseCompleteSelect("SELECT t." + word + " AS " + word + " FROM " + word + " t");
+            assertRuleTexts(qualified, SQLStandardParser.RULE_columnReference, "t." + word);
+            assertRuleTexts(qualified, SQLStandardParser.RULE_tableName, word);
+        }
+
+        assertRuleTexts(parseCompleteSelect("SELECT sql_cache_extra FROM stock"),
+            SQLStandardParser.RULE_columnReference, "sql_cache_extra");
+        assertRuleTexts(parseCompleteSelect("SELECT \"sql_cache\" FROM stock"),
+            SQLStandardParser.RULE_columnReference, "\"sql_cache\"");
+        assertRuleTexts(parseCompleteSelect("SELECT SQL_CACHE"), SQLStandardParser.RULE_columnReference, "SQL_CACHE");
+        assertRuleTexts(parseCompleteSelect("SELECT SKIP sql_cache id FROM stock"),
+            SQLStandardParser.RULE_selectPrefixBound, "sql_cache");
+        assertRuleTexts(parseCompleteSelect("SELECT EXTRACT(sql_cache FROM ts) FROM stock"),
+            SQLStandardParser.RULE_extractField, "sql_cache");
+    }
+
+    @Test
+    void keepsContextualLockFileAndConflictKeywordsAvailableAsNames() {
+        var select = parseCompleteSelect("""
+            SELECT wait, nowait, skip, locked, share, outfile, dumpfile, analyse, conflict, duplicate
+            FROM share conflict
+            """);
+        assertRuleTexts(select, SQLStandardParser.RULE_columnReference,
+            "wait", "nowait", "skip", "locked", "share", "outfile", "dumpfile", "analyse", "conflict", "duplicate");
+        assertRuleTexts(select, SQLStandardParser.RULE_tableName, "share");
+        assertRuleTexts(select, SQLStandardParser.RULE_correlationName, "conflict");
+        assertRuleTexts(select, SQLStandardParser.RULE_selectSkipClause);
+        assertRuleTexts(select, SQLStandardParser.RULE_queryLockClause);
+    }
+
+    @Test
+    void keepsJdbcDateTimeMarkersAsOrdinaryIdentifiersOutsideEscapes() {
+        var select = parseCompleteSelect("""
+            SELECT d, t, ts, {d '2026-01-02'}, {T '12:30:01'}, {Ts '2026-01-02 12:30:01'} FROM items
+            """);
+        assertRuleTexts(select, SQLStandardParser.RULE_columnReference, "d", "t", "ts");
+        assertRuleTexts(select, SQLStandardParser.RULE_jdbcDatetimeEscape,
+            "{d'2026-01-02'}", "{T'12:30:01'}", "{Ts'2026-01-02 12:30:01'}");
     }
 
     @Test
@@ -3264,7 +3395,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
             var call = tree.sqlQueryBody().explainableSqlQueryBody().callStatement();
             Assertions.assertEquals(name, call.qualifiedName().getText());
             Assertions.assertEquals(tree.getText(), call.getText());
-            var arguments = call.callStatementParams();
+            var arguments = call.executeArgumentList();
             assertRuleTexts(arguments, SQLStandardParser.RULE_executeArgument, ":lane_no", ":shift_no");
             assertRuleTexts(arguments, SQLStandardParser.RULE_namedParameter, ":lane_no", ":shift_no");
             assertRuleTexts(parseCompleteSelect(makeParser("CALL " + name + " (:lane_no, 37)", parameters)),
@@ -3277,7 +3408,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
         var parser = makeParser("CALL dispatch.recount_lane ?; SELECT 1", parameters);
         var script = parser.sqlQueries();
         Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), () -> script.toStringTree(parser));
-        assertRuleTexts(script, SQLStandardParser.RULE_callStatementParams, "?");
+        assertRuleTexts(script, SQLStandardParser.RULE_executeArgumentList, "?");
         assertRuleTexts(script, SQLStandardParser.RULE_selectStatement, "SELECT1");
 
         for (String invalid : List.of(
@@ -4166,10 +4297,12 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
         assertRuleTexts(hints, SQLStandardParser.RULE_sqlServerJoinHint, "HASH", "LOOP");
         assertRuleTexts(hints, SQLStandardParser.RULE_joinType, "INNER", "OUTER");
         var window = parseCompleteSelect("""
-            SELECT s.id FROM stock s JOIN tags WITHIN (1 HOUR, 15 MINUTES) GRACE PERIOD 5 MINUTES ON s.id = tags.id
+            SELECT s.id FROM stock s JOIN tags WITHIN (1 HOUR, 15 MINUTES) GRACE PERIOD 5 MINUTES
+            ON s.id = tags.id ON s.version = tags.version
             """);
         assertRuleTexts(window, SQLStandardParser.RULE_streamingJoinWindow, "WITHIN(1HOUR,15MINUTES)GRACEPERIOD5MINUTES");
-        assertRuleTexts(window, SQLStandardParser.RULE_joinCondition, "ONs.id=tags.id");
+        assertRuleTexts(window, SQLStandardParser.RULE_joinOnSpecification, "ONs.id=tags.idONs.version=tags.version");
+        assertRuleTexts(window, SQLStandardParser.RULE_joinCondition, "ONs.id=tags.id", "ONs.version=tags.version");
         var alias = parseCompleteSelect("SELECT asof.id FROM stock asof");
         assertRuleTexts(alias, SQLStandardParser.RULE_correlationSpecification, "asof");
     }
@@ -4521,7 +4654,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
                 tree, SQLStandardParser.RULE_proceduralBlock).iterator().next();
             Assertions.assertNotNull(block.proceduralDeclarations());
             Assertions.assertEquals("1", block.proceduralDeclarations().proceduralDeclaration(0)
-                .localVariableDeclaration().localTypedVariable(0).valueExpression().getText());
+                .localVariableDeclaration().localVariableDeclarationContents().localTypedVariable(0).valueExpression().getText());
         }
     }
 
@@ -4532,11 +4665,11 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
             "SELECT typed_value + untyped_value; END");
         var tree = parser.sqlQueries();
         Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), tree.toStringTree(parser));
-        Assertions.assertEquals(2, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_localVariableDeclaration).size());
+        Assertions.assertEquals(2, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_localVariableDeclarationContents).size());
         Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_localTypedVariable).size());
         Assertions.assertEquals(2, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_valueExpression).stream()
             .filter(value -> value.getParent() instanceof SQLStandardParser.LocalTypedVariableContext ||
-                value.getParent() instanceof SQLStandardParser.LocalVariableDeclarationContext).count());
+                value.getParent() instanceof SQLStandardParser.LocalVariableDeclarationContentsContext).count());
     }
 
     @Test
@@ -4670,7 +4803,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
         var sharedTree = shared.sqlQuery();
         Assertions.assertEquals(0, shared.getNumberOfSyntaxErrors(), sharedTree.toStringTree(shared));
         Assertions.assertEquals(Token.EOF, shared.getInputStream().LA(1));
-        Assertions.assertEquals(1, Trees.findAllRuleNodes(sharedTree, SQLStandardParser.RULE_localVariableDeclaration).size());
+        Assertions.assertEquals(1, Trees.findAllRuleNodes(sharedTree, SQLStandardParser.RULE_localVariableDeclarationContents).size());
         Assertions.assertTrue(Trees.findAllRuleNodes(sharedTree, SQLStandardParser.RULE_localTypedVariable).isEmpty());
     }
 
@@ -4684,7 +4817,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
         var tree = parser.sqlQuery();
         Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), tree.toStringTree(parser));
         Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_firebirdBlock).size());
-        Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_localVariableDeclaration).size());
+        Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_declaredLocalVariable).size());
         Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_proceduralIf).size());
         Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_proceduralLoop).size());
         Assertions.assertEquals(4, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_directSqlDataStatement).size());

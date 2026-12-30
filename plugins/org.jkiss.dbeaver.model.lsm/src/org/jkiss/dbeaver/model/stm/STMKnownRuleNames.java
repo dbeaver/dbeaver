@@ -305,6 +305,7 @@ public class STMKnownRuleNames {
     public static final String semiJoinType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_semiJoinType];
     public static final String outerJoinType = SQLStandardParser.ruleNames[SQLStandardParser.RULE_outerJoinType];
     public static final String joinSpecification = SQLStandardParser.ruleNames[SQLStandardParser.RULE_joinSpecification];
+    public static final String joinOnSpecification = SQLStandardParser.ruleNames[SQLStandardParser.RULE_joinOnSpecification];
     public static final String joinCondition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_joinCondition];
     public static final String additionalJoinCondition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_additionalJoinCondition];
     public static final String namedColumnsJoin = SQLStandardParser.ruleNames[SQLStandardParser.RULE_namedColumnsJoin];
@@ -569,7 +570,11 @@ public class STMKnownRuleNames {
     public static final String triggerHeaderPart = SQLStandardParser.ruleNames[SQLStandardParser.RULE_triggerHeaderPart];
     public static final String triggerTransition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_triggerTransition];
     public static final String triggerBody = SQLStandardParser.ruleNames[SQLStandardParser.RULE_triggerBody];
+    public static final String constraintTriggerTarget = SQLStandardParser.ruleNames[SQLStandardParser.RULE_constraintTriggerTarget];
+    public static final String constraintTriggerBody = SQLStandardParser.ruleNames[SQLStandardParser.RULE_constraintTriggerBody];
     public static final String localVariableDeclaration = SQLStandardParser.ruleNames[SQLStandardParser.RULE_localVariableDeclaration];
+    public static final String localVariableDeclarationContents =
+        SQLStandardParser.ruleNames[SQLStandardParser.RULE_localVariableDeclarationContents];
     public static final String localTypedVariable = SQLStandardParser.ruleNames[SQLStandardParser.RULE_localTypedVariable];
 
     public static final String ARRAY_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.ARRAY);

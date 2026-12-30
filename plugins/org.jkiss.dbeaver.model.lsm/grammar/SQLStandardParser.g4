@@ -134,20 +134,23 @@ options {
         return _input.LA(2) == LeftParen && (token == ROW || googleSqlConstructors && token == STRUCT);
     }
 
-    private boolean identifierTextAhead(String... words) {
-        return identifierTextAt(1, words);
-    }
-
-    private boolean identifierTextAt(int offset, String... words) {
-        Token token = _input.LT(offset);
-        if (token.getType() == Identifier) {
-            for (String word : words) {
-                if (word.equalsIgnoreCase(token.getText())) {
-                    return true;
-                }
+    private boolean tokenAt(int offset, int... types) {
+        int token = _input.LA(offset);
+        for (int type : types) {
+            if (token == type) {
+                return true;
             }
         }
         return false;
+    }
+
+    private boolean jdbcDatetimeKindAhead() {
+        // These short JDBC markers are ordinary identifiers outside a JDBC escape.
+        Token token = _input.LT(1);
+        return token.getType() == Identifier && switch (token.getText().toLowerCase(Locale.ROOT)) {
+            case "d", "t", "ts" -> true;
+            default -> false;
+        };
     }
 
     private boolean alterActionBoundaryAt(int offset) {
@@ -204,15 +207,15 @@ options {
             }
         }
         int action = _input.LA(offset);
-        return action == USE || action == IGNORE || identifierTextAt(offset, "FORCE", "SHOW");
+        return action == USE || action == IGNORE || tokenAt(offset, FORCE, SHOW);
     }
 
     private boolean joinModifierAhead() {
-        return (identifierTextAhead("ASOF") && switch (_input.LA(2)) {
+        return ((_input.LA(1) == ASOF) && switch (_input.LA(2)) {
             case JOIN, INNER, LEFT, RIGHT, FULL, OUTER -> true;
             default -> false;
         }) || (_input.LA(2) == JOIN && (_input.LA(1) == LOOP || _input.LA(1) == MERGE
-            || identifierTextAhead("HASH", "REMOTE"))) || clickHouseGlobalJoinAhead() || clickHouseArrayJoinAhead();
+            || tokenAt(1, HASH, REMOTE))) || clickHouseGlobalJoinAhead() || clickHouseArrayJoinAhead();
     }
 
     private boolean clickHouseGlobalJoinAhead() {
@@ -311,10 +314,10 @@ options {
 
     private boolean tablePivotClauseAhead() {
         int opening;
-        if (identifierTextAhead("PIVOT")) {
-            opening = identifierTextAt(2, "XML") ? 3 : 2;
-        } else if (identifierTextAhead("UNPIVOT")) {
-            opening = (identifierTextAt(2, "INCLUDE") || _input.LA(2) == EXCLUDE) && _input.LA(3) == NULLS ? 4 : 2;
+        if ((_input.LA(1) == PIVOT)) {
+            opening = (_input.LA(2) == XML) ? 3 : 2;
+        } else if ((_input.LA(1) == UNPIVOT)) {
+            opening = ((_input.LA(2) == INCLUDE) || _input.LA(2) == EXCLUDE) && _input.LA(3) == NULLS ? 4 : 2;
         } else {
             return false;
         }
@@ -359,10 +362,10 @@ options {
         if (_input.LA(1) != ON) {
             return false;
         }
-        if (identifierTextAt(2, "DUPLICATE")) {
+        if (_input.LA(2) == DUPLICATE) {
             return _input.LA(3) == KEY && _input.LA(4) == UPDATE;
         }
-        if (!identifierTextAt(2, "CONFLICT")) {
+        if (_input.LA(2) != CONFLICT) {
             return false;
         }
         if (_input.LA(3) == ON || _input.LA(3) == DO) {
@@ -475,10 +478,14 @@ options {
                  SQLStandardLexer.XMLELEMENT, SQLStandardLexer.MAX, SQLStandardLexer.MIN,
                  XOR, RLIKE, MEMBER, MATCH_ANY, MATCH_ALL, MATCH_PHRASE, MATCH_PHRASE_PREFIX, MATCH_PHRASE_EDGE,
                   MATCH_REGEXP, INCLUDES, EXCLUDES,
-                  DISTRIBUTE, SORT, HOPPING, SIZE, ADVANCE, EMIT, CHANGES, MERGE, MATCHED, OUTPUT, UPSERT, BULK,
-                  MINUS, SAVEPOINT, RELEASE, LOCK, RESET, USE, OPTION, PREFERRING -> true;
-            default -> false;
+                   DISTRIBUTE, SORT, HOPPING, SIZE, ADVANCE, EMIT, CHANGES, MERGE, MATCHED, OUTPUT, UPSERT, BULK,
+                   MINUS, SAVEPOINT, RELEASE, LOCK, RESET, USE, OPTION, PREFERRING -> true;
+            default -> isContextualWordToken(type);
         };
+    }
+
+    public static boolean isContextualWordToken(int type) {
+        return _ATN.nextTokens(_ATN.ruleToStartState[RULE_contextualWord]).contains(type);
     }
 
     private boolean allowedTypedLiteralPrefixAhead() {
@@ -646,7 +653,7 @@ options {
     }
 
     private boolean executeOutputModeAhead() {
-        return _input.LA(1) == OUTPUT || identifierTextAhead("OUT");
+        return _input.LA(1) == OUTPUT || (_input.LA(1) == OUT);
     }
 
     private boolean isFirebirdProceduralSyntax() {
@@ -674,8 +681,7 @@ options {
         return switch (_input.LA(2)) {
             case UnsignedInteger, QuestionMark -> true;
             // In SELECT FIRST item FROM t, FIRST can be a column with an implicit alias.
-            case Identifier -> selectHeaderItemFollows(3);
-            default -> false;
+            default -> (_input.LA(2) == Identifier || isContextualWordToken(_input.LA(2))) && selectHeaderItemFollows(3);
         };
     }
 
@@ -695,16 +701,17 @@ options {
     }
 
     private boolean selectFileIntoAhead() {
-        return _input.LA(1) == INTO && identifierTextAt(2, "OUTFILE", "DUMPFILE") && _input.LA(3) == StringLiteralContent;
+        return _input.LA(1) == INTO && (_input.LA(2) == OUTFILE || _input.LA(2) == DUMPFILE)
+            && _input.LA(3) == StringLiteralContent;
     }
 
     private boolean procedureAnalyseAhead() {
-        return _input.LA(1) == PROCEDURE && identifierTextAt(2, "ANALYSE") && _input.LA(3) == LeftParen;
+        return _input.LA(1) == PROCEDURE && _input.LA(2) == ANALYSE && _input.LA(3) == LeftParen;
     }
 
     private boolean oracleHierarchyClauseAhead() {
-        return (identifierTextAhead("START") && _input.LA(2) == WITH)
-            || (identifierTextAhead("CONNECT") && _input.LA(2) == BY);
+        return ((_input.LA(1) == START) && _input.LA(2) == WITH)
+            || ((_input.LA(1) == CONNECT) && _input.LA(2) == BY);
     }
 
     private boolean queryTailKeywordAhead() {
@@ -723,12 +730,12 @@ options {
 
     private boolean clickHouseFinalAhead() {
         // An explicit AS alias is handled before this check; keep implicit aliases with column lists too.
-        return this.clickHouseSelectModifiersSupported && identifierTextAhead("FINAL")
+        return this.clickHouseSelectModifiersSupported && (_input.LA(1) == FINAL)
             && _input.LA(2) != LeftParen && _input.LA(2) != Period;
     }
 
     private boolean clickHousePrewhereAhead() {
-        if (!this.clickHouseSelectModifiersSupported || !identifierTextAhead("PREWHERE")) {
+        if (!this.clickHouseSelectModifiersSupported || !(_input.LA(1) == PREWHERE)) {
             return false;
         }
         // A bare PREWHERE can still be an implicit alias. Require the start of a condition.
@@ -743,12 +750,12 @@ options {
 
     private boolean clickHouseSettingsAt(int offset) {
         // SETTINGS by itself can still be an identifier or implicit alias.
-        return identifierTextAt(offset, "SETTINGS")
+        return (_input.LA(offset) == SETTINGS)
             && _input.LA(offset + 2) == EqualsOperator;
     }
 
     private boolean clickHouseInterpolateAhead() {
-        return clickHouseSelectModifiersSupported && identifierTextAhead("INTERPOLATE");
+        return clickHouseSelectModifiersSupported && (_input.LA(1) == INTERPOLATE);
     }
 
     private boolean clickHouseSelectBoundaryAhead() {
@@ -757,16 +764,16 @@ options {
 
     private boolean queryLockModeAt(int offset) {
         return switch (_input.LA(offset)) {
-            case UPDATE -> true;
+            case UPDATE, SHARE -> true;
             case NO -> _input.LA(offset + 1) == KEY && _input.LA(offset + 2) == UPDATE;
-            case KEY -> identifierTextAt(offset + 1, "SHARE");
+            case KEY -> _input.LA(offset + 1) == SHARE;
             case READ, FETCH -> _input.LA(offset + 1) == ONLY;
-            default -> identifierTextAt(offset, "SHARE");
+            default -> false;
         };
     }
 
     private boolean queryOutputFormatAt(int offset) {
-        return identifierTextAt(offset, "BROWSE", "XML", "JSON");
+        return tokenAt(offset, BROWSE, XML, JSON);
     }
 
     private boolean queryFormatBeforeSetOrClose() {
@@ -787,23 +794,25 @@ options {
                     i += 2;
                     break;
                 default:
-                    return false;
+                    if (!isContextualWordToken(_input.LA(i))) {
+                        return false;
+                    }
             }
         }
     }
 
     private boolean queryIsolationLevelAt(int offset) {
-        return identifierTextAt(offset, "UR", "RS", "RR", "CS");
+        return tokenAt(offset, UR, RS, RR, CS);
     }
 
     private boolean tableTemporalBeforeAliasAhead() {
         // These keywords can also introduce ordinary aliases, including alias column lists.
         return switch (_input.LA(1)) {
             case AT -> snowflakeTemporalArgumentAhead()
-                && (_input.LA(3) == TIMESTAMP || _input.LA(3) == OFFSET || identifierTextAt(3, "STATEMENT", "STREAM"));
-            case BEFORE -> snowflakeTemporalArgumentAhead() && identifierTextAt(3, "STATEMENT");
-            case CHANGES -> snowflakeTemporalArgumentAhead() && identifierTextAt(3, "INFORMATION");
-            default -> identifierTextAhead("VERSION", "SYSTEM_VERSION") && _input.LA(2) == AS && _input.LA(3) == OF;
+                && (_input.LA(3) == TIMESTAMP || _input.LA(3) == OFFSET || tokenAt(3, STATEMENT, STREAM));
+            case BEFORE -> snowflakeTemporalArgumentAhead() && (_input.LA(3) == STATEMENT);
+            case CHANGES -> snowflakeTemporalArgumentAhead() && (_input.LA(3) == INFORMATION);
+            default -> tokenAt(1, VERSION, SYSTEM_VERSION) && _input.LA(2) == AS && _input.LA(3) == OF;
         };
     }
 
@@ -812,18 +821,18 @@ options {
     }
 
     private boolean tableSystemTimeAsOfAhead() {
-        return _input.LA(1) == FOR && identifierTextAt(2, "SYSTEM_TIME")
+        return _input.LA(1) == FOR && (_input.LA(2) == SYSTEM_TIME)
             && _input.LA(3) == AS && _input.LA(4) == OF;
     }
 
     private boolean tableSampleClauseAhead() {
         if (_input.LA(1) == USING) {
-            return identifierTextAt(2, "SAMPLE") && identifierTextAt(3, "SYSTEM", "BERNOULLI");
+            return (_input.LA(2) == SAMPLE) && tokenAt(3, SYSTEM, BERNOULLI);
         }
-        if (identifierTextAhead("TABLESAMPLE")) {
-            return identifierTextAt(2, "SYSTEM", "BERNOULLI");
+        if ((_input.LA(1) == TABLESAMPLE)) {
+            return tokenAt(2, SYSTEM, BERNOULLI);
         }
-        if (!identifierTextAhead("SAMPLE")) {
+        if (!(_input.LA(1) == SAMPLE)) {
             return false;
         }
         int offset = _input.LA(2) == BLOCK ? 3 : 2;
@@ -870,7 +879,7 @@ options {
             }
             if (_input.LA(offset + 1) != Comma) {
                 int following = offset + 2;
-                return _input.LA(offset + 1) != RightParen || identifierTextAt(following, "PLUS")
+                return _input.LA(offset + 1) != RightParen || (_input.LA(following) == PLUS)
                     || _input.LA(following) == PRIOR && _input.LA(following + 1) == TO
                     || _input.LA(following) == PARTITION && _input.LA(following + 1) == BY;
             }
@@ -890,7 +899,7 @@ options {
     }
 
     private boolean forPortionAt(int offset) {
-        return _input.LA(offset) == FOR && identifierTextAt(offset + 1, "PORTION") && _input.LA(offset + 2) == OF;
+        return _input.LA(offset) == FOR && (_input.LA(offset + 1) == PORTION) && _input.LA(offset + 2) == OF;
     }
 
     private boolean minusSetOperationAhead() {
@@ -908,7 +917,7 @@ options {
         return switch (_input.LA(operand)) {
             case SELECT, VALUES, TABLE -> true;
             case ALL, DISTINCT, CORRESPONDING, BY -> operand == offset + 1;
-            default -> operand == offset + 1 && identifierTextAt(operand, "STRICT") && _input.LA(operand + 1) == CORRESPONDING;
+            default -> operand == offset + 1 && (_input.LA(operand) == STRICT) && _input.LA(operand + 1) == CORRESPONDING;
         };
     }
 
@@ -940,7 +949,7 @@ options {
 
     private boolean emitModeAt(int offset) {
         // EMIT alone can still be an implicit alias.
-        return _input.LA(offset) == CHANGES || identifierTextAt(offset, "FINAL");
+        return _input.LA(offset) == CHANGES || (_input.LA(offset) == FINAL);
     }
 
     private boolean fetchClauseAhead() {
@@ -1054,7 +1063,7 @@ datetimeLiteral: dateLiteral|timeLiteral|timestampLiteral|jdbcDatetimeEscape;
 dateLiteral: DATE StringLiteralContent;
 timeLiteral: TIME StringLiteralContent;
 timestampLiteral: TIMESTAMP StringLiteralContent;
-jdbcDatetimeEscape: LeftBrace {identifierTextAhead("d", "t", "ts")}? Identifier StringLiteralContent RightBrace;
+jdbcDatetimeEscape: LeftBrace {jdbcDatetimeKindAhead()}? Identifier StringLiteralContent RightBrace;
 // intervalLiteral: INTERVAL sign? StringLiteralContent intervalQualifier;
 intervalLiteral: INTERVAL sign? valueExpressionPrimary intervalQualifier?;
 
@@ -1072,19 +1081,17 @@ bareIdentifier: Identifier|nonReserved|FOR|OPTION|PREFERRING;
 // data types
 dataType: (arrayType|datetimeType|intervalType
     | {googleSqlConstructors}? (googleSqlStructType|googleSqlArrayType|rangeLiteralType)
-    | {identifierTextAhead("XML") && _input.LA(2) == LeftParen}? qualifiedName xmlTypeModifier
-    | {identifierTextAhead("VARCHAR2") && _input.LA(2) == LeftParen}?
-        qualifiedName oracleCharacterLength
-    | {identifierTextAhead("BLOB", "CLOB", "NCLOB") && _input.LA(2) == LeftParen}?
-        qualifiedName largeObjectLength (CHARACTER SET characterSetSpecification)?
+    | XML xmlTypeModifier
+    | VARCHAR2 oracleCharacterLength
+    | (BLOB | CLOB | NCLOB) largeObjectLength (CHARACTER SET characterSetSpecification)?
     | largeObjectTypeName largeObjectLength? (CHARACTER SET characterSetSpecification)?
     | NATIONAL (CHARACTER|CHAR) VARYING? typeArguments? (CHARACTER SET characterSetSpecification)?
     | (qualifiedName|CHARACTER) typeModifier* typeArguments? (CHARACTER SET characterSetSpecification)?);
 // A SQL Server XML type argument names a schema collection, optionally qualified by content kind.
 xmlTypeModifier: LeftParen (CONTENT|DOCUMENT)? qualifiedName RightParen;
-oracleCharacterLength: LeftParen UnsignedInteger (CHAR|{identifierTextAhead("BYTE")}? Identifier) RightParen;
+oracleCharacterLength: LeftParen UnsignedInteger (CHAR|BYTE) RightParen;
 largeObjectTypeName: (BINARY|NATIONAL? (CHARACTER|CHAR)|NCHAR) LARGE OBJECT;
-largeObjectLength: LeftParen UnsignedInteger ({identifierTextAhead("K", "M", "G")}? Identifier)? RightParen;
+largeObjectLength: LeftParen UnsignedInteger (K_WORD | M_WORD | G_WORD)? RightParen;
 typeArguments: LeftParen (typeArgument (Comma typeArgument?)*)? RightParen?;
 typeArgument: identifier dataType | anyValue;
 typeModifier: {modifierAhead(false)}? anyWord;
@@ -1123,11 +1130,11 @@ columnDefinition: columnName dataType typeModifier* columnAttribute* anyWordWith
 columnName: identifier;
 columnAttribute: defaultClause|onUpdateClause|columnConstraintDefinition|columnIdentityDefinition|columnSerialDefault;
 columnIdentityDefinition: columnIdentityIntroducer columnIdentityGeneration AS columnIdentityKeyword columnIdentityOptions?;
-columnIdentityIntroducer: GENERATED | {identifierTextAhead("SERIAL")}? Identifier;
-columnIdentityGeneration: {identifierTextAhead("ALWAYS")}? Identifier | BY DEFAULT;
-columnIdentityKeyword: {identifierTextAhead("IDENTITY")}? Identifier;
+columnIdentityIntroducer: GENERATED | SERIAL;
+columnIdentityGeneration: ALWAYS | BY DEFAULT;
+columnIdentityKeyword: IDENTITY;
 columnIdentityOptions: LeftParen sequenceOption+ RightParen;
-columnSerialDefault: {identifierTextAhead("SERIAL")}? Identifier DEFAULT VALUE;
+columnSerialDefault: SERIAL DEFAULT VALUE;
 
 // column values
 defaultClause: DEFAULT defaultOnNull? valueExpression;
@@ -1152,7 +1159,7 @@ referencedTableAndColumns: tableName (LeftParen referenceColumnList RightParen)?
 tableName: qualifiedName;
 referenceColumnList: columnNameList;
 columnNameList: (columnName|anyUnexpected??) (Comma (columnName|anyUnexpected??))* Comma*;
-matchType: FULL | PARTIAL | {identifierTextAhead("SIMPLE")}? Identifier;
+matchType: FULL | PARTIAL | SIMPLE;
 referentialTriggeredAction: updateRule deleteRule? | deleteRule updateRule?;
 updateRule: ON UPDATE referentialAction;
 referentialAction: CASCADE|RESTRICT|SET NULL|SET DEFAULT|NO ACTION;
@@ -1237,10 +1244,10 @@ with_list_element:
 cteMaterialization: NOT? MATERIALIZED;
 cteDmlSubquery: LeftParen withClause? (insertStatement | updateStatement | deleteStatement) RightParen;
 cteSearchClause:
-    {identifierTextAhead("SEARCH")}? Identifier {identifierTextAhead("BREADTH", "DEPTH")}? Identifier
+    SEARCH (BREADTH | DEPTH)
     FIRST BY columnNameList SET columnName;
 cteCycleClause:
-    {identifierTextAhead("CYCLE")}? Identifier columnNameList SET columnName
+    CYCLE columnNameList SET columnName
     (TO valueExpression DEFAULT valueExpression)? USING columnName;
 cteFunctionDeclaration: FUNCTION qualifiedName LeftParen (cteFunctionParameter (Comma cteFunctionParameter)*)? RightParen
     RETURNS dataType RETURN valueExpression;
@@ -1273,13 +1280,13 @@ querySpecification: SELECT selectStraightJoinClause?
     selectList (selectFileIntoClause tableExpression | tableExpression?)
     ({queryFormatBeforeSetOrClose()}? queryFormatClause)?;
 selectStraightJoinClause: STRAIGHT_JOIN;
-selectSkipClause: {identifierTextAhead("SKIP") && selectPrefixBoundAhead()}? Identifier selectPrefixBound;
+selectSkipClause: {selectPrefixBoundAhead()}? SKIP_WORD selectPrefixBound;
 selectFirstClause: {selectPrefixBoundAhead()}? (FIRST | LIMIT) selectPrefixBound;
-selectPrefixBound: UnsignedInteger | Identifier | QuestionMark;
-selectMySqlModifier: {identifierTextAhead("SQL_CALC_FOUND_ROWS", "SQL_CACHE", "SQL_NO_CACHE") && selectMySqlModifierAhead()}? Identifier;
+selectPrefixBound: UnsignedInteger | plainIdentifier | QuestionMark;
+selectMySqlModifier: {selectMySqlModifierAhead()}? (SQL_CACHE | SQL_CALC_FOUND_ROWS | SQL_NO_CACHE);
 selectValueShape: AS (STRUCT | VALUE);
 setQuantifier: distinctOnClause | distinctRowClause | ALL | UNIQUE;
-distinctRowClause: {identifierTextAhead("DISTINCTROW") && selectMySqlModifierAhead()}? Identifier;
+distinctRowClause: {selectMySqlModifierAhead()}? DISTINCTROW;
 distinctOnClause: DISTINCT (ON (LeftParen (distinctOnExpression (Comma distinctOnExpression)*)? RightParen?)?)?;
 distinctOnExpression: valueExpression | searchCondition;
 selectList: selectSublist (Comma selectSublist)*; // (Comma selectSublist)* contains any quantifier for error recovery;
@@ -1308,21 +1315,19 @@ tableExpression:
         (qualifyClause windowClause? | windowClause qualifyClause?)?
     | qualifyClause windowClause? | windowClause qualifyClause?;
 oracleHierarchyClause: oracleStartWithClause oracleConnectByClause | oracleConnectByClause oracleStartWithClause?;
-oracleStartWithClause: {identifierTextAhead("START")}? Identifier WITH valueExpression;
-oracleConnectByClause: {identifierTextAhead("CONNECT")}? Identifier BY oracleConnectNoCycle? valueExpression;
-oracleConnectNoCycle: {identifierTextAhead("NOCYCLE")}? Identifier;
+oracleStartWithClause: START WITH valueExpression;
+oracleConnectByClause: CONNECT BY oracleConnectNoCycle? valueExpression;
+oracleConnectNoCycle: NOCYCLE;
 streamingWindowClause: WINDOW (
       HOPPING LeftParen SIZE streamingWindowDuration Comma ADVANCE BY streamingWindowDuration
     | SESSION LeftParen streamingWindowDuration
-    | {identifierTextAhead("TUMBLING")}? Identifier LeftParen SIZE streamingWindowDuration
+    | TUMBLING LeftParen SIZE streamingWindowDuration
 ) (Comma streamingWindowGracePeriod)? RightParen;
-streamingWindowGracePeriod: {identifierTextAhead("GRACE")}? Identifier {identifierTextAhead("PERIOD")}? Identifier
+streamingWindowGracePeriod: GRACE PERIOD
     streamingWindowDuration;
-streamingWindowDuration: unsignedNumericLiteral (DAY|HOUR|MINUTE|SECOND|{identifierTextAhead(
-    "MILLISECOND", "MILLISECONDS", "SECONDS", "MINUTES", "HOURS", "DAYS"
-)}? Identifier);
+streamingWindowDuration: unsignedNumericLiteral (DAY|HOUR|MINUTE|SECOND|(MILLISECOND | MILLISECONDS | SECONDS | MINUTES | HOURS | DAYS));
 emitChangesClause: EMIT (CHANGES | emitFinalMode);
-emitFinalMode: {identifierTextAhead("FINAL")}? Identifier;
+emitFinalMode: FINAL;
 queryPrimary: (nonJoinQueryPrimary|joinedTable);
 queryTerm: (nonJoinQueryTerm|joinedTable);
 queryExpression: fromFirstQuery | (queryPipeline|joinedTable|nonJoinQueryTerm) (unionTerm|exceptTerm)* queryResultTail?;
@@ -1346,15 +1351,13 @@ queryResultTail:
     | queryIsolationClause (queryLockClause+ orderByClause?)? clickHouseSettingsClause? queryOptimizeClause?
     | clickHouseSettingsClause queryOptimizeClause? queryIsolationClause?
     | queryOptimizeClause queryIsolationClause?;
-clickHouseSettingsClause: {clickHouseSettingsAt(1)}? Identifier clickHouseSettingAssignment (Comma clickHouseSettingAssignment)*;
+clickHouseSettingsClause: {clickHouseSettingsAt(1)}? SETTINGS clickHouseSettingAssignment (Comma clickHouseSettingAssignment)*;
 clickHouseSettingAssignment: identifier EqualsOperator (DEFAULT | valueExpression)?;
-queryLockClause: {queryLockModeAt(2)}? FOR queryLockMode (OF qualifiedName (Comma qualifiedName)*)?
-    ({identifierTextAhead("WAIT")}? Identifier UnsignedInteger)?
-    ({identifierTextAhead("NOWAIT")}? Identifier | {identifierTextAhead("SKIP")}? Identifier
-        {identifierTextAhead("LOCKED")}? Identifier)?;
+queryLockClause: FOR queryLockMode (OF qualifiedName (Comma qualifiedName)*)?
+    (WAIT UnsignedInteger)? (NOWAIT | SKIP_WORD LOCKED)?;
 queryLockMode: UPDATE | queryShareKeyword | NO KEY UPDATE | KEY queryShareKeyword | READ ONLY | FETCH ONLY;
-queryShareKeyword: {identifierTextAhead("SHARE")}? Identifier;
-queryIsolationClause: {queryIsolationLevelAt(2)}? WITH Identifier;
+queryShareKeyword: SHARE;
+queryIsolationClause: WITH (UR | RS | RR | CS);
 queryOptimizeClause: OPTIMIZE FOR UnsignedInteger ROWS;
 queryOptionClause: OPTION LeftParen queryOptionHint (Comma queryOptionHint)* RightParen;
 queryOptionHint: queryOptionHintWord+
@@ -1364,20 +1367,19 @@ queryOptionHint: queryOptionHintWord+
     | {queryHintSpaceValueAhead()}? valueExpression)?;
 queryOptionHintWord: JOIN | ORDER | UNION | EXCEPT | INTERSECT | TABLE | UNKNOWN | LOOP | anyWord;
 queryOptionHintParameter: BatchVariableName UNKNOWN | Dollar UnsignedInteger | valueExpression;
-queryFormatClause: {queryOutputFormatAt(2)}? FOR
-    ({identifierTextAhead("BROWSE")}? Identifier | queryXmlFormat | queryJsonFormat);
-queryXmlFormat: {identifierTextAhead("XML")}? Identifier
+queryFormatClause: FOR (BROWSE | queryXmlFormat | queryJsonFormat);
+queryXmlFormat: XML
     (queryXmlRawOrAuto (Comma (queryXmlCommonOption | queryXmlDataOption | queryXmlSchemaOption | queryXmlElementsOption))*
-    | {identifierTextAhead("EXPLICIT")}? Identifier (Comma (queryXmlCommonOption | queryXmlDataOption))*
-    | {identifierTextAhead("PATH")}? Identifier queryFormatName? (Comma (queryXmlCommonOption | queryXmlElementsOption))*);
-queryXmlRawOrAuto: {identifierTextAhead("RAW")}? Identifier queryFormatName? | {identifierTextAhead("AUTO")}? Identifier;
-queryXmlCommonOption: BINARY {identifierTextAhead("BASE64")}? Identifier | TYPE | queryFormatRoot;
-queryXmlDataOption: {identifierTextAhead("XMLDATA")}? Identifier;
-queryXmlSchemaOption: {identifierTextAhead("XMLSCHEMA")}? Identifier queryFormatName?;
-queryXmlElementsOption: {identifierTextAhead("ELEMENTS")}? Identifier ({identifierTextAhead("XSINIL")}? Identifier | ABSENT)?;
-queryJsonFormat: {identifierTextAhead("JSON")}? Identifier {identifierTextAhead("AUTO", "PATH")}? Identifier
-    (Comma (queryFormatRoot | {identifierTextAhead("INCLUDE_NULL_VALUES", "WITHOUT_ARRAY_WRAPPER")}? Identifier))*;
-queryFormatRoot: {identifierTextAhead("ROOT")}? Identifier queryFormatName?;
+    | EXPLICIT (Comma (queryXmlCommonOption | queryXmlDataOption))*
+    | PATH queryFormatName? (Comma (queryXmlCommonOption | queryXmlElementsOption))*);
+queryXmlRawOrAuto: RAW queryFormatName? | AUTO;
+queryXmlCommonOption: BINARY BASE64 | TYPE | queryFormatRoot;
+queryXmlDataOption: XMLDATA;
+queryXmlSchemaOption: XMLSCHEMA queryFormatName?;
+queryXmlElementsOption: ELEMENTS (XSINIL | ABSENT)?;
+queryJsonFormat: JSON (AUTO | PATH)
+    (Comma (queryFormatRoot | (INCLUDE_NULL_VALUES | WITHOUT_ARRAY_WRAPPER)))*;
+queryFormatRoot: ROOT queryFormatName?;
 queryFormatName: LeftParen StringLiteralContent RightParen;
 queryRowLimiting:
     limitClause offsetClause? fetchClause?
@@ -1397,7 +1399,7 @@ pipeOrderStage: PipeArrow orderByClause;
 pipeLimitStage: PipeArrow pipeLimitClause;
 pipeLimitClause: LIMIT valueExpression (OFFSET valueExpression)?;
 pipeAliasStage: PipeArrow AS correlationName (LeftParen derivedColumnList RightParen)?;
-pipeExtendStage: {identifierTextAt(2, "EXTEND")}? PipeArrow Identifier pipeSelectList;
+pipeExtendStage: PipeArrow EXTEND pipeSelectList;
 pipeWindowStage: PipeArrow WINDOW pipeSelectList;
 pipeRenameStage: PipeArrow RENAME pipeSelectList;
 pipeSetStage: PipeArrow SET pipeSetAssignment (Comma pipeSetAssignment)*;
@@ -1408,7 +1410,7 @@ pipeSetTupleValue: subquery | LeftParen valueExpression (Comma valueExpression)*
 pipeDropStage: PipeArrow DROP pipeColumnList;
 pipeColumnList: pipeColumnName (Comma pipeColumnName)*;
 pipeColumnName: columnName (Period columnName)*;
-pipeAggregateStage: {identifierTextAt(2, "AGGREGATE")}? PipeArrow Identifier pipeAggregateList pipeAggregateGroupBy?;
+pipeAggregateStage: PipeArrow AGGREGATE pipeAggregateList pipeAggregateGroupBy?;
 pipeAggregateGroupBy: GROUP (AND ORDER)? BY pipeAggregateList;
 pipeAggregateList: pipeAggregateItem (Comma pipeAggregateItem)*;
 pipeAggregateItem: pipeSelectItem (orderingSpecification nullOrdering?)?;
@@ -1418,8 +1420,8 @@ pipeSetOperationStage: PipeArrow (UNION | INTERSECT | EXCEPT) (ALL | DISTINCT)? 
     pipeParenthesizedSeed (Comma pipeParenthesizedSeed)*;
 pipeCallStage: PipeArrow CALL (jsonTableSource | xmlTableSource | rowsFromTableFunction | functionCallExpression)
     tableFunctionOrdinality? correlationSpecification?;
-pipeSampleStage: {identifierTextAt(2, "TABLESAMPLE")}? PipeArrow Identifier
-    {identifierTextAhead("SYSTEM")}? Identifier LeftParen unsignedNumericLiteral PERCENT RightParen;
+pipeSampleStage: PipeArrow TABLESAMPLE
+    SYSTEM LeftParen unsignedNumericLiteral PERCENT RightParen;
 pipePivotStage: PipeArrow pivotClause;
 pipeUnpivotStage: PipeArrow unpivotClause;
 // Ordinary selectList also accepts empty items and recovery tokens for the editor.
@@ -1449,13 +1451,13 @@ nonjoinedTableReference:
     ) tableReferenceHints??;
 tablePivotClause: {tablePivotClauseAhead()}? (pivotXmlClause | pivotClause | unpivotClause);
 pivotClause: pivotKeyword LeftParen pivotAggregateList pivotForClause IN LeftParen pivotInList RightParen RightParen pivotResultAlias?;
-pivotXmlClause: pivotKeyword {identifierTextAhead("XML")}? Identifier LeftParen
+pivotXmlClause: pivotKeyword XML LeftParen
     pivotAggregateList pivotForClause IN LeftParen (pivotXmlAny | directSubqueryExpression | pivotInList) RightParen RightParen;
 pivotXmlAny: ANY;
-unpivotClause: {identifierTextAhead("UNPIVOT")}? Identifier unpivotNullMode? LeftParen
+unpivotClause: UNPIVOT unpivotNullMode? LeftParen
     pivotColumnList pivotForClause IN LeftParen pivotInList RightParen RightParen pivotResultAlias?;
-unpivotNullMode: ({identifierTextAhead("INCLUDE")}? Identifier | EXCLUDE) NULLS;
-pivotKeyword: {identifierTextAhead("PIVOT")}? Identifier;
+unpivotNullMode: (INCLUDE | EXCLUDE) NULLS;
+pivotKeyword: PIVOT;
 pivotAggregateList: pivotAggregateItem (Comma pivotAggregateItem)*;
 pivotAggregateItem: functionCallCore pivotItemAlias?;
 pivotForClause: FOR pivotColumnList;
@@ -1466,42 +1468,42 @@ pivotValueTuple: LeftParen valueExpression (Comma valueExpression)+ RightParen;
 pivotItemAlias: {_input.LA(1) != FOR}? AS? (identifier | StringLiteralContent);
 pivotResultAlias: correlationSpecification;
 rowsFromTableFunction: ROWS FROM LeftParen functionCallCore (Comma functionCallCore)* RightParen;
-tableFunctionOrdinality: WITH (OFFSET | {identifierTextAhead("ORDINALITY")}? Identifier);
-tableColumnOrdinality: FOR {identifierTextAhead("ORDINALITY")}? Identifier;
+tableFunctionOrdinality: WITH (OFFSET | ORDINALITY);
+tableColumnOrdinality: FOR ORDINALITY;
 
 // Keep these names contextual: a differently shaped call can still use the ordinary function grammar.
-jsonTableSource: {identifierTextAhead("JSON_TABLE")}? Identifier LeftParen
+jsonTableSource: JSON_TABLE LeftParen
     valueExpression jsonTableFormat? (Comma jsonTableNamedPath)? jsonTablePassingClause?
     jsonTableOnError? jsonTableParsingType? jsonTableOnEmpty? jsonTableColumns jsonTablePlan? jsonTableOnError? RightParen;
 jsonTableNamedPath: valueExpression (AS identifier)?;
-jsonTableFormat: FORMAT {identifierTextAhead("JSON")}? Identifier;
+jsonTableFormat: FORMAT JSON;
 jsonTablePassingClause: PASSING jsonTablePassingArgument (Comma jsonTablePassingArgument)*;
 jsonTablePassingArgument: valueExpression AS identifier;
 jsonTableOnError: jsonTableResponse ON ERROR;
 jsonTableOnEmpty: jsonTableResponse ON EMPTY;
 jsonTableResponse: ERROR | EMPTY | TRUE | FALSE | NULL;
-jsonTableParsingType: TYPE LeftParen {identifierTextAhead("LAX", "STRICT")}? Identifier RightParen;
-jsonTableColumns: {identifierTextAhead("COLUMNS")}? Identifier LeftParen
+jsonTableParsingType: TYPE LeftParen (LAX | STRICT) RightParen;
+jsonTableColumns: COLUMNS LeftParen
     (jsonTableColumnDefinition (Comma jsonTableColumnDefinition)*)? RightParen;
 jsonTableColumnDefinition:
       jsonTableNestedColumn
-    | {!identifierTextAhead("NESTED")}? columnName (tableColumnOrdinality | jsonTableValueColumnOptions);
-jsonTableNestedColumn: {identifierTextAhead("NESTED")}? Identifier
-    ({identifierTextAhead("PATH")}? Identifier)? jsonTableNamedPath jsonTableColumns;
+    | {!(_input.LA(1) == NESTED)}? columnName (tableColumnOrdinality | jsonTableValueColumnOptions);
+jsonTableNestedColumn: NESTED
+    (PATH)? jsonTableNamedPath jsonTableColumns;
 jsonTableValueColumnOptions: jsonTableColumnDataType? jsonTableColumnFormat? jsonTableScalars? EXISTS?
     jsonTableWrapper? tableColumnPath? jsonTableWrapper? jsonTableQuotes?
     jsonTableColumnOnEmpty? jsonTableColumnOnError? jsonTableColumnOnEmpty?;
 // These option introducers can also be identifiers, but may not stand in for the omitted type.
-jsonTableColumnDataType: {!identifierTextAhead("ALLOW", "DISALLOW", "OMIT", "PATH")
+jsonTableColumnDataType: {!tokenAt(1, ALLOW, DISALLOW, OMIT, PATH)
     && _input.LA(1) != FORMAT && _input.LA(1) != WITHOUT && _input.LA(1) != KEEP
     && _input.LA(1) != ERROR && _input.LA(1) != EMPTY && _input.LA(1) != TYPE && _input.LA(1) != FOR}? dataType;
 jsonTableColumnFormat: jsonTableFormat jsonTableEncoding?;
-jsonTableEncoding: {identifierTextAhead("ENCODING")}? Identifier {identifierTextAhead("UTF8", "UTF16", "UTF32")}? Identifier;
-jsonTableScalars: {identifierTextAhead("ALLOW", "DISALLOW")}? Identifier {identifierTextAhead("SCALARS")}? Identifier;
-jsonTableWrapper: (WITHOUT | WITH ({identifierTextAhead("CONDITIONAL", "UNCONDITIONAL")}? Identifier)?)
-    ARRAY? {identifierTextAhead("WRAPPER")}? Identifier;
-jsonTableQuotes: (KEEP | {identifierTextAhead("OMIT")}? Identifier) {identifierTextAhead("QUOTES")}? Identifier
-    (ON {identifierTextAhead("SCALAR")}? Identifier {identifierTextAhead("STRING")}? Identifier)?;
+jsonTableEncoding: ENCODING (UTF8 | UTF16 | UTF32);
+jsonTableScalars: (ALLOW | DISALLOW) SCALARS;
+jsonTableWrapper: (WITHOUT | WITH ((CONDITIONAL | UNCONDITIONAL))?)
+    ARRAY? WRAPPER;
+jsonTableQuotes: (KEEP | OMIT) QUOTES
+    (ON SCALAR STRING)?;
 jsonTableColumnOnEmpty: (jsonTableColumnResponse | DEFAULT valueExpression) ON EMPTY;
 jsonTableColumnOnError: jsonTableColumnResponse ON ERROR;
 jsonTableColumnResponse: ERROR | NULL | TRUE | FALSE | EMPTY (ARRAY | OBJECT)?;
@@ -1509,44 +1511,44 @@ jsonTablePlan: PLAN DEFAULT? LeftParen jsonTablePlanExpression RightParen;
 jsonTablePlanExpression: jsonTablePlanTerm ((Comma | INNER | OUTER | CROSS | UNION) jsonTablePlanTerm)*;
 jsonTablePlanTerm: LeftParen jsonTablePlanExpression RightParen | valueExpression;
 
-xmlTableSource: {identifierTextAhead("XMLTABLE")}? Identifier LeftParen
+xmlTableSource: XMLTABLE LeftParen
     valueExpression xmlTablePassingClause? xmlTableColumns? RightParen;
 xmlTablePassingClause: PASSING xmlTablePassingArgument (Comma xmlTablePassingArgument)*;
 xmlTablePassingArgument: valueExpression (AS identifier)?;
-xmlTableColumns: {identifierTextAhead("COLUMNS")}? Identifier xmlTableColumnDefinition (Comma xmlTableColumnDefinition)*;
+xmlTableColumns: COLUMNS xmlTableColumnDefinition (Comma xmlTableColumnDefinition)*;
 xmlTableColumnDefinition: columnName (tableColumnOrdinality | dataType tableColumnPath? xmlTableColumnDefault?);
-tableColumnPath: {identifierTextAhead("PATH")}? Identifier valueExpression;
+tableColumnPath: PATH valueExpression;
 xmlTableColumnDefault: DEFAULT valueExpression;
 
-clickHouseFinalClause: {clickHouseFinalAhead()}? Identifier;
+clickHouseFinalClause: {clickHouseFinalAhead()}? FINAL;
 tableTemporalBeforeAlias: {tableTemporalBeforeAliasAhead()}?
     (snowflakeTimeTravelStart | snowflakeTimeTravelChanges | databricksVersionAsOf);
 snowflakeTimeTravelStart: snowflakeTimeTravelAt | snowflakeTimeTravelBefore;
 snowflakeTimeTravelAt: AT LeftParen
-    (snowflakeTemporalSelector | {identifierTextAhead("STREAM")}? Identifier NamedArgumentArrow StringLiteralContent) RightParen;
+    (snowflakeTemporalSelector | STREAM NamedArgumentArrow StringLiteralContent) RightParen;
 snowflakeTimeTravelBefore: BEFORE LeftParen snowflakeStatementSelector RightParen;
-snowflakeTimeTravelChanges: CHANGES LeftParen {identifierTextAhead("INFORMATION")}? Identifier NamedArgumentArrow
-    (DEFAULT | {identifierTextAhead("APPEND_ONLY")}? Identifier) RightParen snowflakeTimeTravelStart snowflakeTimeTravelEnd?;
+snowflakeTimeTravelChanges: CHANGES LeftParen INFORMATION NamedArgumentArrow
+    (DEFAULT | APPEND_ONLY) RightParen snowflakeTimeTravelStart snowflakeTimeTravelEnd?;
 snowflakeTimeTravelEnd: {snowflakeTemporalArgumentAhead()}? END LeftParen snowflakeTemporalSelector RightParen;
 snowflakeTemporalSelector:
       (TIMESTAMP | OFFSET) NamedArgumentArrow (valueExpression | snowflakeTemporalVariable)
     | snowflakeStatementSelector;
-snowflakeStatementSelector: {identifierTextAhead("STATEMENT")}? Identifier NamedArgumentArrow
-    (StringLiteralContent | Identifier | DelimitedIdentifier | Quotted | snowflakeTemporalVariable);
+snowflakeStatementSelector: STATEMENT NamedArgumentArrow
+    (StringLiteralContent | plainIdentifier | DelimitedIdentifier | Quotted | snowflakeTemporalVariable);
 snowflakeTemporalVariable: {_input.LT(1).getStopIndex() + 1 == _input.LT(2).getStartIndex()}? Dollar bareIdentifier;
-databricksVersionAsOf: Identifier AS OF (UnsignedInteger | StringLiteralContent);
-bigQuerySystemTimeAsOf: {tableSystemTimeAsOfAhead()}? FOR Identifier AS OF valueExpression;
+databricksVersionAsOf: (VERSION | SYSTEM_VERSION) AS OF (UnsignedInteger | StringLiteralContent);
+bigQuerySystemTimeAsOf: FOR SYSTEM_TIME AS OF valueExpression;
 tableSampleClause: {tableSampleClauseAhead()}? tableSampleKind
     (LeftParen unsignedNumericLiteral tableSampleUnit? RightParen tableSampleRepeatable? tableSampleSeed?
     | unsignedNumericLiteral tableSampleOffset?);
 tableSampleKind:
-      {identifierTextAhead("SAMPLE")}? Identifier BLOCK?
-    | {identifierTextAhead("TABLESAMPLE")}? Identifier tableSampleMethod
-    | USING {identifierTextAhead("SAMPLE")}? Identifier tableSampleMethod;
-tableSampleMethod: {identifierTextAhead("SYSTEM", "BERNOULLI")}? Identifier;
+      SAMPLE BLOCK?
+    | TABLESAMPLE tableSampleMethod
+    | USING SAMPLE tableSampleMethod;
+tableSampleMethod: (SYSTEM | BERNOULLI);
 tableSampleUnit: Percent | PERCENT | ROWS;
 tableSampleRepeatable: REPEATABLE LeftParen unsignedNumericLiteral RightParen;
-tableSampleSeed: {identifierTextAhead("SEED")}? Identifier LeftParen unsignedNumericLiteral RightParen;
+tableSampleSeed: SEED LeftParen unsignedNumericLiteral RightParen;
 tableSampleOffset: OFFSET unsignedNumericLiteral;
 fileTableSource: StringLiteralContent;
 multipartTableSource: identifier (Period identifier)* multipartTableSeparator identifier ((Period | multipartTableSeparator) identifier)*;
@@ -1571,13 +1573,13 @@ tableReferenceHints:
             && !clickHouseSelectBoundaryAhead() && !oracleHierarchyClauseAhead()
              && !joinModifierAhead() && !streamingJoinWindowAhead() && !tablePivotClauseAhead()}? (tableHintKeywords|recoveryPropertyName)
          ({!queryTailKeywordAhead() && !preferringClauseAhead() && !clickHouseSelectBoundaryAhead()}? (tableHintKeywords|anyWord))* anyProperty;
-mysqlIndexHint: {mysqlIndexHintAt(1)}? (USE | IGNORE | Identifier) (INDEX | KEY)
+mysqlIndexHint: {mysqlIndexHintAt(1)}? (USE | IGNORE | FORCE | SHOW) (INDEX | KEY)
     mysqlIndexHintScope? LeftParen mysqlIndexHintName (Comma mysqlIndexHintName)* RightParen;
 mysqlIndexHintScope: FOR (JOIN | ORDER BY | GROUP BY);
 mysqlIndexHintName: identifier | PRIMARY;
 sqlServerTableHints: WITH LeftParen sqlServerTableHint (Comma sqlServerTableHint)* RightParen;
 sqlServerTableHint: INDEX LeftParen identifier (Comma identifier)* RightParen
-    | {identifierTextAhead("NOLOCK")}? Identifier;
+    | NOLOCK;
 joinedTable: (nonjoinedTableReference | {_input.LA(2) != SELECT}? LeftParen joinedTable RightParen)
     (naturalJoinTerm|crossJoinTerm|applyJoinTerm|clickHouseArrayJoinTerm)+;
 correlationSpecification: {validCorrelationNameFollows() && !mysqlIndexHintAt(1) && !preferringAfterTableAhead()
@@ -1594,42 +1596,42 @@ tableSubquery: subquery;
 
 //joins
 crossJoinTerm: CROSS JOIN LATERAL? tableReference;
-applyJoinTerm: (CROSS | OUTER) {identifierTextAhead("APPLY")}? Identifier tableReference;
+applyJoinTerm: (CROSS | OUTER) APPLY tableReference;
 naturalJoinTerm: (asOfJoinModifier? clickHouseGlobalJoin? clickHouseJoinStrictness? NATURAL? joinType?
     (sqlServerJoinHint JOIN | JOIN dorisJoinHint?) joinFetchModifier? LATERAL?
     | STRAIGHT_JOIN) tableReference
-    (streamingJoinWindow {_input.LA(1) == ON}? joinSpecification | joinSpecification clickHouseFinalClause? | anyUnexpected??)?;
-asOfJoinModifier: {identifierTextAhead("ASOF")}? Identifier;
+    (streamingJoinWindow joinOnSpecification | joinSpecification clickHouseFinalClause? | anyUnexpected??)?;
+asOfJoinModifier: ASOF;
 clickHouseGlobalJoin: {clickHouseGlobalJoinAhead()}? GLOBAL;
 clickHouseJoinStrictness: {clickHouseSelectModifiersSupported}? (ANY | ALL);
 clickHouseArrayJoinTerm: {clickHouseArrayJoinAhead()}? (LEFT | INNER)? ARRAY JOIN derivedColumn (Comma derivedColumn)*;
 // A simple name following FETCH could instead be an alias of a table named FETCH.
 joinFetchModifier: {_input.LA(3) == Period || _input.LA(2) == LeftParen}? FETCH;
-sqlServerJoinHint: LOOP | MERGE | {identifierTextAhead("HASH", "REMOTE")}? Identifier;
-dorisJoinHint: LeftBracket {identifierTextAhead("SHUFFLE", "BROADCAST")}? Identifier RightBracket;
+sqlServerJoinHint: LOOP | MERGE | (HASH | REMOTE);
+dorisJoinHint: LeftBracket (SHUFFLE | BROADCAST) RightBracket;
 streamingJoinWindow: WITHIN
     (LeftParen streamingWindowDuration (Comma streamingWindowDuration)? RightParen | streamingWindowDuration)
     streamingWindowGracePeriod?;
 joinType: (INNER|semiJoinType|outerJoinType (OUTER | clickHouseJoinStrictness)?|OUTER|UNION);
-semiJoinType: LEFT {identifierTextAhead("SEMI")}? Identifier;
+semiJoinType: LEFT SEMI;
 outerJoinType: (LEFT|RIGHT|FULL);
-joinSpecification: (joinCondition additionalJoinCondition* | namedColumnsJoin);
+joinSpecification: joinOnSpecification | namedColumnsJoin;
 joinCondition: {!insertConflictAhead()}? ON searchCondition?;
 additionalJoinCondition: joinCondition;
 namedColumnsJoin: USING LeftParen joinColumnList RightParen;
 joinColumnList: columnNameList;
 
 // conditions
-clickHousePrewhereClause: {clickHousePrewhereAhead()}? Identifier searchCondition;
+clickHousePrewhereClause: {clickHousePrewhereAhead()}? PREWHERE searchCondition;
 whereClause: WHERE searchCondition?;
 selectPreferringClause: preferringClause preferencePartitionBy?;
 preferringClause: {preferringClauseAhead()}? PREFERRING preferenceTerm;
 preferenceTerm: preferencePlus;
-preferencePlus: preferencePriorTo ({identifierTextAhead("PLUS")}? Identifier preferencePriorTo)*;
+preferencePlus: preferencePriorTo (PLUS preferencePriorTo)*;
 preferencePriorTo: preferencePrimary (PRIOR TO preferencePrimary)*;
 preferencePrimary: preferenceDirected | preferenceInverse | preferenceGroup | preferenceCondition;
-preferenceDirected: {identifierTextAhead("HIGH", "LOW")}? Identifier valueExpression;
-preferenceInverse: {identifierTextAhead("INVERSE")}? Identifier LeftParen preferenceTerm RightParen;
+preferenceDirected: (HIGH | LOW) valueExpression;
+preferenceInverse: INVERSE LeftParen preferenceTerm RightParen;
 preferenceGroup: LeftParen preferenceTerm RightParen;
 preferenceCondition: valueExpression;
 preferencePartitionBy: PARTITION BY (LeftParen preferencePartitionKeys RightParen | preferencePartitionKeys);
@@ -1650,9 +1652,9 @@ qualifyClause: QUALIFY searchCondition;
 tableValueConstructor: VALUES (rowValueConstructor (Comma rowValueConstructor)*);
 explicitTable: TABLE tableName?;
 correspondingSpec:
-      ({identifierTextAhead("STRICT")}? Identifier)? CORRESPONDING (ALL | DISTINCT)?
+      (STRICT)? CORRESPONDING (ALL | DISTINCT)?
         (BY (ALL | DISTINCT)? LeftParen correspondingColumnList RightParen)?
-    | BY NAME ({identifierTextAhead("MATCHING")}? Identifier LeftParen correspondingColumnList RightParen)?;
+    | BY NAME (MATCHING LeftParen correspondingColumnList RightParen)?;
 correspondingColumnList: columnNameList;
 caseExpression: (caseAbbreviation|searchedCase|simpleCase);
 caseAbbreviation: (NULLIF LeftParen valueExpression Comma valueExpression RightParen|COALESCE LeftParen valueExpression (Comma valueExpression)+ RightParen);
@@ -1775,7 +1777,7 @@ intervalFactor: factor intervalQualifier?;
 extractSource: valueExpression;
 
 extractExpression: EXTRACT LeftParen extractField FROM extractSource RightParen;
-extractField: datetimeField|timeZoneField|Identifier|DelimitedIdentifier|Quotted|StringLiteralContent|typeNameKeyword|callModeKeyword;
+extractField: datetimeField|timeZoneField|plainIdentifier|DelimitedIdentifier|Quotted|StringLiteralContent|typeNameKeyword|callModeKeyword;
 datetimeField: (nonSecondDatetimeField|SECOND);
 timeZoneField: (TIMEZONE_HOUR|TIMEZONE_MINUTE);
 
@@ -1788,10 +1790,10 @@ tableConstraintDefinition[boolean allowInformixSyntax]:
         (constraintCheckTime tableConstraintDeferrability? | tableConstraintDeferrability constraintCheckTime?)?
         (oracleConstraintState | tableConstraintNotValid)?;
 tableConstraintDeferrability: NOT? DEFERRABLE;
-tableConstraintNotValid: NOT {identifierTextAhead("VALID")}? Identifier;
+tableConstraintNotValid: NOT VALID;
 oracleConstraintState: oracleConstraintEnablement oracleConstraintValidation? | oracleConstraintValidation;
-oracleConstraintEnablement: {identifierTextAhead("ENABLE", "DISABLE")}? Identifier;
-oracleConstraintValidation: {identifierTextAhead("VALIDATE", "NOVALIDATE")}? Identifier;
+oracleConstraintEnablement: (ENABLE | DISABLE);
+oracleConstraintValidation: (VALIDATE | NOVALIDATE);
 tableConstraint: (uniqueConstraintDefinition|referentialConstraintDefinition|checkConstraintDefinition|exclusionConstraintDefinition
     |mysqlInlineIndexDefinition);
 exclusionConstraintDefinition: EXCLUDE createIndexMethod?
@@ -1807,11 +1809,11 @@ uniqueConstraintDefinition: (UNIQUE uniqueConstraintNulls? | PRIMARY KEY) create
     uniqueConstraintIndexOptions?;
 mysqlInlineIndexDefinition: mysqlInlineIndexKind identifier? createIndexMethod?
     LeftParen mysqlInlineIndexKey (Comma mysqlInlineIndexKey)* RightParen createIndexMethod? mysqlInlineIndexOption*;
-mysqlInlineIndexKind: (UNIQUE | {identifierTextAhead("FULLTEXT", "SPATIAL")}? Identifier)? (KEY | INDEX);
+mysqlInlineIndexKind: (UNIQUE | (FULLTEXT | SPATIAL))? (KEY | INDEX);
 mysqlInlineIndexKey: (columnName mysqlIndexPrefixLength? | LeftParen valueExpression RightParen) orderingSpecification?;
 mysqlIndexPrefixLength: LeftParen UnsignedInteger RightParen;
-mysqlInlineIndexOption: {identifierTextAhead("COMMENT")}? Identifier StringLiteralContent
-    | {identifierTextAhead("KEY_BLOCK_SIZE")}? Identifier EqualsOperator? UnsignedInteger;
+mysqlInlineIndexOption: COMMENT StringLiteralContent
+    | KEY_BLOCK_SIZE EqualsOperator? UnsignedInteger;
 uniqueConstraintNulls: NULLS NOT? DISTINCT;
 uniqueConstraintIndexOptions:
       createIndexIncludeClause createIndexStorageClause? constraintIndexTablespace?
@@ -1825,7 +1827,7 @@ foreignKeyIndexName: identifier;
 referencingColumns: referenceColumnList;
 
 // order by
-orderByClause: ORDER ({identifierTextAhead("SIBLINGS")}? Identifier)? BY sortSpecificationList clickHouseInterpolateClause?;
+orderByClause: ORDER (SIBLINGS)? BY sortSpecificationList clickHouseInterpolateClause?;
 limitClause: LIMIT (ALL | valueExpression) (OFFSET valueExpression)? (Comma valueExpression)?;
 limitByClause: {this.limitBySupported}? LIMIT valueExpression ((OFFSET|Comma) valueExpression)? BY limitByKeys;
 limitByKeys: valueExpression (Comma valueExpression)*;
@@ -1836,13 +1838,13 @@ sortSpecificationList: sortSpecification (Comma sortSpecification)*
 sortSpecification: sortKey sortLiteralCollation? orderingSpecification? nullOrdering? clickHouseWithFill? sortRollupSuffix?;
 sortLiteralCollation: COLLATE StringLiteralContent;
 sortRollupSuffix: WITH ROLLUP;
-clickHouseWithFill: {identifierTextAt(2, "FILL")}? WITH Identifier
+clickHouseWithFill: WITH FILL
     clickHouseFillFrom? clickHouseFillTo? clickHouseFillStep? clickHouseFillStaleness?;
 clickHouseFillFrom: FROM valueExpression;
 clickHouseFillTo: TO valueExpression;
-clickHouseFillStep: {identifierTextAhead("STEP")}? Identifier valueExpression;
-clickHouseFillStaleness: {identifierTextAhead("STALENESS")}? Identifier valueExpression;
-clickHouseInterpolateClause: {clickHouseInterpolateAhead()}? Identifier
+clickHouseFillStep: STEP valueExpression;
+clickHouseFillStaleness: STALENESS valueExpression;
+clickHouseInterpolateClause: {clickHouseInterpolateAhead()}? INTERPOLATE
     (LeftParen (clickHouseInterpolateItem (Comma clickHouseInterpolateItem)*)? RightParen)?;
 clickHouseInterpolateItem: columnReference (AS valueExpression)?;
 sortKey: columnIndex | valueExpression;
@@ -1867,20 +1869,20 @@ schemaNameClause: AUTHORIZATION schemaAuthorizationIdentifier
 schemaAuthorizationIdentifier: authorizationIdentifier;
 authorizationIdentifier: identifier;
 schemaCharacterSetSpecification: DEFAULT CHARACTER SET characterSetSpecification;
-schemaPathClause: {identifierTextAhead("PATH")}? Identifier identifier (Comma identifier)*;
+schemaPathClause: PATH identifier (Comma identifier)*;
 mysqlDatabaseOption: DEFAULT? mysqlDatabaseOptionKind EqualsOperator? (identifier | characterStringLiteral);
-mysqlDatabaseOptionKind: CHARACTER SET | COLLATE | {identifierTextAhead("ENCRYPTION")}? Identifier;
+mysqlDatabaseOptionKind: CHARACTER SET | COLLATE | ENCRYPTION;
 schemaElement: createTableStatement|createViewStatement;
 
 // Check the terminator before sqlQuery's trailing-word recovery can accept an extra token.
 sqlAccessControlStatement: (accessGrantStatement[false] | accessRevokeStatement[false] | alterDefaultPrivilegesStatement)
     {_input.LA(1) == Token.EOF || _input.LA(1) == Semicolon}?;
 // ON selects the object-privilege branch. Without ON, the subject is a list of roles.
-accessGrantStatement[boolean defaults]: {identifierTextAhead("GRANT")}? Identifier
+accessGrantStatement[boolean defaults]: GRANT
     (accessObjectPrivileges[$defaults] TO accessGranteeList accessGrantOption?
     | accessRoleList TO accessGranteeList accessRoleGrantOption?)
     ({!$defaults}? accessGrantor)?;
-accessRevokeStatement[boolean defaults]: {identifierTextAhead("REVOKE")}? Identifier
+accessRevokeStatement[boolean defaults]: REVOKE
     (accessRevokeGrantOption? accessObjectPrivileges[$defaults] FROM accessGranteeList
     | accessRevokeRoleOption? accessRoleList FROM accessGranteeList)
     ({!$defaults}? accessGrantor)? accessRevokeBehavior?;
@@ -1891,33 +1893,33 @@ accessPrivilegeList: accessPrivilege (Comma accessPrivilege)*;
 accessPrivilege: accessPrivilegeKind accessPrivilegeColumns?;
 accessPrivilegeKind:
       ALL accessPrivilegesKeyword?
-    | ALTER ({identifierTextAhead("SYSTEM")}? Identifier)?
+    | ALTER (SYSTEM)?
     | SELECT | INSERT | UPDATE | DELETE | TRUNCATE | REFERENCES | TRIGGER | CREATE | TEMPORARY | TEMP | EXECUTE | SET | DROP
-    | {identifierTextAhead("MAINTAIN", "USAGE", "CONNECT")}? Identifier;
-accessPrivilegesKeyword: {identifierTextAhead("PRIVILEGES")}? Identifier;
+    | (MAINTAIN | USAGE | CONNECT);
+accessPrivilegesKeyword: PRIVILEGES;
 accessPrivilegeColumns: LeftParen accessName (Comma accessName)* RightParen;
 
 accessPrivilegeTarget: accessAllInSchemaTarget | accessRoutineTarget | accessLargeObjectTarget | accessNamedTarget;
 accessAllInSchemaTarget: ALL accessAllInSchemaKind IN SCHEMA accessObjectName (Comma accessObjectName)*;
-accessAllInSchemaKind: {identifierTextAhead("TABLES", "SEQUENCES", "FUNCTIONS", "PROCEDURES", "ROUTINES")}? Identifier;
+accessAllInSchemaKind: (TABLES | SEQUENCES | FUNCTIONS | PROCEDURES | ROUTINES);
 accessRoutineTarget: accessRoutineKind accessRoutineReference (Comma accessRoutineReference)*;
-accessRoutineKind: FUNCTION | PROCEDURE | {identifierTextAhead("ROUTINE")}? Identifier;
+accessRoutineKind: FUNCTION | PROCEDURE | ROUTINE;
 accessLargeObjectTarget: LARGE OBJECT UnsignedInteger (Comma UnsignedInteger)*;
 accessNamedTarget: accessNamedTargetKind? accessObjectName (Comma accessObjectName)*;
 accessNamedTargetKind:
       TABLE | SEQUENCE | DATABASE | LANGUAGE | SCHEMA | TYPE
-    | FOREIGN ({identifierTextAhead("DATA")}? Identifier {identifierTextAhead("WRAPPER")}? Identifier
-        | {identifierTextAhead("SERVER")}? Identifier)
-    | {identifierTextAhead("DOMAIN", "PARAMETER", "TABLESPACE")}? Identifier;
+    | FOREIGN (DATA WRAPPER
+        | SERVER)
+    | (DOMAIN | PARAMETER | TABLESPACE);
 accessObjectName: accessName ((Period | DoublePeriod Period? | Colon) (accessName | FROM | SELECT))*;
 accessName: identifier | FUNCTION | PROCEDURE | SET | TEMP;
 
 accessRoutineReference: accessName (Period (accessName | FROM | SELECT))* accessRoutineSignature?;
 accessRoutineSignature: LeftParen (accessRoutineArgument (Comma accessRoutineArgument)*)? RightParen;
 accessRoutineArgument: accessRoutineArgumentMode? (accessRoutineArgumentType | accessRoutineArgumentName accessRoutineArgumentType);
-accessRoutineArgumentMode: IN | {identifierTextAhead("OUT", "INOUT", "VARIADIC")}? Identifier;
-accessRoutineArgumentName: {_input.LA(1) != IN && !identifierTextAhead("OUT", "INOUT", "VARIADIC")}? identifier;
-accessRoutineArgumentType: {_input.LA(1) != IN && !identifierTextAhead("OUT", "INOUT", "VARIADIC")}? routineReferenceDataType;
+accessRoutineArgumentMode: IN | (OUT | INOUT | VARIADIC);
+accessRoutineArgumentName: {_input.LA(1) != IN && !tokenAt(1, OUT, INOUT, VARIADIC)}? identifier;
+accessRoutineArgumentType: {_input.LA(1) != IN && !tokenAt(1, OUT, INOUT, VARIADIC)}? routineReferenceDataType;
 routineReferenceDataType: (
         (TIME | TIMESTAMP) typedLiteralPrecision? (timeZoneQualifier TIME ZONE)?
         | INTERVAL intervalQualifier
@@ -1926,18 +1928,18 @@ routineReferenceDataType: (
             accessRoutineTypeParameters?
     ) accessRoutineArrayDimension* (CHARACTER SET qualifiedTypedLiteralName)?;
 accessRoutineTypeParameters: LeftParen accessRoutineTypeParameter (Comma accessRoutineTypeParameter)* RightParen;
-accessRoutineTypeParameter: UnsignedInteger (CHAR | {identifierTextAhead("BYTE")}? Identifier)? | StringLiteralContent | identifier;
+accessRoutineTypeParameter: UnsignedInteger (CHAR | BYTE)? | StringLiteralContent | identifier;
 accessRoutineArrayDimension: LeftBracket UnsignedInteger? RightBracket;
 
 accessRoleList: accessName (Comma accessName)*;
 accessGranteeList: accessGrantee (Comma accessGrantee)*;
 accessGrantee: GROUP? accessName;
-accessGrantOption: WITH {identifierTextAhead("GRANT")}? Identifier OPTION;
+accessGrantOption: WITH GRANT OPTION;
 accessRoleGrantOption: WITH accessRoleOptionKind (OPTION | TRUE | FALSE);
-accessRevokeGrantOption: {identifierTextAhead("GRANT")}? Identifier OPTION FOR;
+accessRevokeGrantOption: GRANT OPTION FOR;
 accessRevokeRoleOption: accessRoleOptionKind OPTION FOR;
-accessRoleOptionKind: SET | {identifierTextAhead("ADMIN", "INHERIT")}? Identifier;
-accessGrantor: {identifierTextAhead("GRANTED")}? Identifier BY accessName;
+accessRoleOptionKind: SET | (ADMIN | INHERIT);
+accessGrantor: GRANTED BY accessName;
 accessRevokeBehavior: CASCADE | RESTRICT;
 
 // Like JSqlParser, the default action also accepts a role list without ON.
@@ -1945,8 +1947,8 @@ alterDefaultPrivilegesStatement: ALTER DEFAULT accessPrivilegesKeyword accessDef
     (accessGrantStatement[true] | accessRevokeStatement[true]);
 accessDefaultRoleClause: FOR (ROLE | USER) accessRoleList;
 accessDefaultSchemaClause: IN SCHEMA accessRoleList;
-accessDefaultTarget: {identifierTextAhead("TABLES", "SEQUENCES", "FUNCTIONS", "ROUTINES", "TYPES", "SCHEMAS")}? Identifier
-    | LARGE {identifierTextAhead("OBJECTS")}? Identifier;
+accessDefaultTarget: (TABLES | SEQUENCES | FUNCTIONS | ROUTINES | TYPES | SCHEMAS)
+    | LARGE OBJECTS;
 
 createGroupStatement: CREATE GROUP identifier createRoleOptions?
     {_input.LA(1) == Token.EOF || _input.LA(1) == Semicolon}?;
@@ -1954,22 +1956,21 @@ createUserStatement: CREATE USER (IF NOT EXISTS)? createUserSpec (Comma createUs
 createUserSpec: mysqlAccountNamePart mysqlAccountHost? (mysqlUserAuthentication | createRoleOptions)*;
 mysqlAccountNamePart: identifier | StringLiteralContent;
 mysqlAccountHost: At mysqlAccountNamePart | BatchVariableName;
-mysqlUserAuthentication: {identifierTextAhead("IDENTIFIED")}? Identifier
+mysqlUserAuthentication: IDENTIFIED
     (BY mysqlPasswordClause? | WITH identifier? (BY mysqlPasswordClause? | AS StringLiteralContent?)?)?;
 mysqlPasswordClause: StringLiteralContent
-    | {identifierTextAhead("RANDOM")}? Identifier {identifierTextAhead("PASSWORD")}? Identifier;
+    | RANDOM PASSWORD;
 createRoleOptions: WITH? (roleAttribute | createRoleMembershipOption | createRoleSysidOption | roleCommentOption)+;
-createRoleMembershipOption: (IN (ROLE | GROUP) | ROLE | USER | {identifierTextAhead("ADMIN")}? Identifier) accessRoleList;
-createRoleSysidOption: {identifierTextAhead("SYSID")}? Identifier UnsignedInteger;
-roleCommentOption: {identifierTextAhead("COMMENT")}? Identifier EqualsOperator StringLiteralContent;
+createRoleMembershipOption: (IN (ROLE | GROUP) | ROLE | USER | ADMIN) accessRoleList;
+createRoleSysidOption: SYSID UnsignedInteger;
+roleCommentOption: COMMENT EqualsOperator StringLiteralContent;
 
 roleAttribute: roleFlagOption | roleConnectionLimitOption | rolePasswordOption | roleValidUntilOption;
-roleFlagOption: {identifierTextAhead("SUPERUSER", "NOSUPERUSER", "CREATEDB", "NOCREATEDB", "CREATEROLE", "NOCREATEROLE",
-    "INHERIT", "NOINHERIT", "LOGIN", "NOLOGIN", "REPLICATION", "NOREPLICATION", "BYPASSRLS", "NOBYPASSRLS")}? Identifier;
-roleConnectionLimitOption: {identifierTextAhead("CONNECTION")}? Identifier LIMIT sign? UnsignedInteger;
-rolePasswordOption: ({identifierTextAhead("ENCRYPTED")}? Identifier)?
-    {identifierTextAhead("PASSWORD")}? Identifier (StringLiteralContent | NULL);
-roleValidUntilOption: {identifierTextAhead("VALID")}? Identifier UNTIL StringLiteralContent;
+roleFlagOption: (SUPERUSER | NOSUPERUSER | CREATEDB | NOCREATEDB | CREATEROLE | NOCREATEROLE | INHERIT | NOINHERIT | LOGIN | NOLOGIN | REPLICATION | NOREPLICATION | BYPASSRLS | NOBYPASSRLS);
+roleConnectionLimitOption: CONNECTION LIMIT sign? UnsignedInteger;
+rolePasswordOption: (ENCRYPTED)?
+    PASSWORD (StringLiteralContent | NULL);
+roleValidUntilOption: VALID UNTIL StringLiteralContent;
 
 alterRoleStatement: ALTER (
       (ROLE | USER) (alterRoleTarget (alterRoleOptions | roleRenameAction | alterRoleConfiguration)
@@ -1977,7 +1978,7 @@ alterRoleStatement: ALTER (
     | GROUP identifier (roleRenameAction | roleGroupMembershipAction)
 ) {_input.LA(1) == Token.EOF || _input.LA(1) == Semicolon}?;
 alterRoleTarget: roleSessionTarget | identifier;
-roleSessionTarget: CURRENT_USER | SESSION_USER | {identifierTextAhead("CURRENT_ROLE")}? Identifier;
+roleSessionTarget: CURRENT_USER | SESSION_USER | CURRENT_ROLE;
 alterRoleOptions: WITH? roleAttribute+;
 roleRenameAction: RENAME TO identifier;
 roleGroupMembershipAction: (ADD | DROP) USER accessRoleList;
@@ -1990,16 +1991,16 @@ roleResetAction: RESET (ALL | setScopedSettingTarget);
 
 createTypeStatement: CREATE TYPE typeDdlName (AS typeDefinition)?;
 typeDefinition: enumTypeDefinition | compositeTypeDefinition | rangeTypeDefinition;
-enumTypeDefinition: {identifierTextAhead("ENUM")}? Identifier LeftParen
+enumTypeDefinition: ENUM LeftParen
     (StringLiteralContent (Comma StringLiteralContent)*)? RightParen;
 compositeTypeDefinition: LeftParen (typeAttributeDefinition (Comma typeAttributeDefinition)*)? RightParen;
 typeAttributeDefinition: identifier typeDdlDataType typeDdlCollation?;
 // Options may appear in any order, but there must be a SUBTYPE.
 rangeTypeDefinition: RANGE LeftParen (rangeTypeNamedOption Comma)* rangeTypeSubtypeOption
     (Comma (rangeTypeNamedOption | rangeTypeSubtypeOption))* RightParen;
-rangeTypeSubtypeOption: {identifierTextAhead("SUBTYPE")}? Identifier EqualsOperator typeDdlDataType;
-rangeTypeNamedOption: {identifierTextAhead("SUBTYPE_OPCLASS", "COLLATION", "CANONICAL", "SUBTYPE_DIFF", "MULTIRANGE_TYPE_NAME")}?
-    Identifier EqualsOperator typeDdlName;
+rangeTypeSubtypeOption: SUBTYPE EqualsOperator typeDdlDataType;
+rangeTypeNamedOption: rangeTypeNamedOptionName EqualsOperator typeDdlName;
+rangeTypeNamedOptionName: SUBTYPE_OPCLASS | COLLATION | CANONICAL | SUBTYPE_DIFF | MULTIRANGE_TYPE_NAME;
 
 alterTypeStatement: ALTER TYPE typeDdlName alterTypeAction;
 alterTypeAction: typeAddValueAction | typeRenameValueAction | typeRenameAttributeAction | typeAttributeChangeList
@@ -2012,19 +2013,19 @@ typeAttributeChangeList: typeAttributeChange (Comma typeAttributeChange)*;
 typeAttributeChange: (typeAddAttributeAction | typeDropAttributeAction | typeAlterAttributeAction) dropBehaviour?;
 typeAddAttributeAction: ADD typeAttributeKeyword typeAttributeDefinition;
 typeDropAttributeAction: DROP typeAttributeKeyword ifExistsSpec? identifier;
-typeAlterAttributeAction: ALTER typeAttributeKeyword identifier (SET {identifierTextAhead("DATA")}? Identifier)?
+typeAlterAttributeAction: ALTER typeAttributeKeyword identifier (SET DATA)?
     TYPE typeDdlDataType typeDdlCollation?;
-typeAttributeKeyword: {identifierTextAhead("ATTRIBUTE")}? Identifier;
+typeAttributeKeyword: ATTRIBUTE;
 
-createDomainStatement: {identifierTextAt(2, "DOMAIN")}? CREATE domainKeyword typeDdlName AS? typeDdlDataType typeDdlCollation?
+createDomainStatement: CREATE domainKeyword typeDdlName AS? typeDdlDataType typeDdlCollation?
     domainDefaultClause? domainConstraintDefinition*;
-domainKeyword: {identifierTextAhead("DOMAIN")}? Identifier;
+domainKeyword: DOMAIN;
 domainDefaultClause: DEFAULT valueExpression;
 domainConstraintDefinition: domainConstraintName? (columnConstraintNullable | columnConstraintNotNull | domainCheckConstraint);
 domainConstraintName: CONSTRAINT identifier;
 domainCheckConstraint: CHECK LeftParen valueExpression RightParen;
 
-alterDomainStatement: {identifierTextAt(2, "DOMAIN")}? ALTER domainKeyword typeDdlName alterDomainAction;
+alterDomainStatement: ALTER domainKeyword typeDdlName alterDomainAction;
 alterDomainAction: domainSetDefaultAction | domainDropDefaultAction | domainSetNotNullAction | domainDropNotNullAction
     | domainAddConstraintAction | domainDropConstraintAction | domainRenameConstraintAction | domainValidateConstraintAction
     | typeDdlRenameAction | typeDdlSetSchemaAction | typeDdlOwnerAction;
@@ -2033,10 +2034,10 @@ domainDropDefaultAction: DROP DEFAULT;
 domainSetNotNullAction: SET columnConstraintNotNull;
 domainDropNotNullAction: DROP columnConstraintNotNull;
 domainAddConstraintAction: ADD domainConstraintName? (columnConstraintNotNull | domainCheckConstraint domainNotValidClause?);
-domainNotValidClause: NOT {identifierTextAhead("VALID")}? Identifier;
+domainNotValidClause: NOT VALID;
 domainDropConstraintAction: DROP CONSTRAINT ifExistsSpec? identifier dropBehaviour?;
 domainRenameConstraintAction: RENAME CONSTRAINT identifier TO identifier;
-domainValidateConstraintAction: {identifierTextAhead("VALIDATE")}? Identifier CONSTRAINT identifier;
+domainValidateConstraintAction: VALIDATE CONSTRAINT identifier;
 
 typeDdlName: identifier (Period identifier)*;
 typeDdlDataType: dataType typeModifier* typeDdlArrayDimension*;
@@ -2044,17 +2045,17 @@ typeDdlArrayDimension: LeftBracket UnsignedInteger? RightBracket;
 typeDdlCollation: COLLATE typeDdlName;
 typeDdlRenameAction: RENAME TO identifier;
 typeDdlSetSchemaAction: SET SCHEMA identifier;
-typeDdlOwnerAction: {identifierTextAhead("OWNER")}? Identifier TO identifier;
+typeDdlOwnerAction: OWNER TO identifier;
 
 // Do not let sqlQuery's trailing-word recovery absorb unsupported extension clauses.
-extensionDdlStatement: {identifierTextAt(2, "EXTENSION")}? (createExtensionStatement | alterExtensionStatement)
+extensionDdlStatement: (createExtensionStatement | alterExtensionStatement)
     {_input.LA(1) == Token.EOF || _input.LA(1) == Semicolon}?;
 createExtensionStatement: CREATE extensionKeyword (IF NOT EXISTS)? identifier extensionOptions?;
-extensionKeyword: {identifierTextAhead("EXTENSION")}? Identifier;
+extensionKeyword: EXTENSION;
 extensionOptions: WITH extensionOption* | extensionOption+;
 extensionOption: extensionSchemaClause | extensionVersionOption | CASCADE;
 extensionSchemaClause: SCHEMA identifier;
-extensionVersionOption: {identifierTextAhead("VERSION")}? Identifier extensionVersion;
+extensionVersionOption: VERSION extensionVersion;
 extensionVersion: StringLiteralContent | identifier;
 
 alterExtensionStatement: ALTER extensionKeyword identifier
@@ -2071,17 +2072,17 @@ extensionMember:
     | extensionOperatorClassOrFamilyMember
     | extensionNamedMember;
 extensionRoutineMember: accessRoutineKind typeDdlName accessRoutineSignature?;
-extensionAggregateMember: {identifierTextAhead("AGGREGATE")}? Identifier typeDdlName extensionAggregateSignature;
+extensionAggregateMember: AGGREGATE typeDdlName extensionAggregateSignature;
 extensionAggregateSignature: LeftParen
     (Asterisk | extensionAggregateArguments? extensionAggregateOrderBy?) RightParen;
 extensionAggregateArguments: accessRoutineArgument (Comma accessRoutineArgument)*;
 extensionAggregateOrderBy: ORDER BY extensionAggregateArguments;
 extensionCastMember: CAST LeftParen routineReferenceDataType AS routineReferenceDataType RightParen;
-extensionTransformMember: {identifierTextAhead("TRANSFORM")}? Identifier FOR routineReferenceDataType LANGUAGE identifier;
+extensionTransformMember: TRANSFORM FOR routineReferenceDataType LANGUAGE identifier;
 
 extensionOperatorMember: extensionOperatorKeyword extensionOperatorName extensionOperatorSignature;
-extensionOperatorKeyword: {identifierTextAhead("OPERATOR")}? Identifier;
-extensionOperatorName: ({!identifierTextAhead("CLASS", "FAMILY")}? identifier Period)? extensionOperatorSymbol;
+extensionOperatorKeyword: OPERATOR;
+extensionOperatorName: ({!tokenAt(1, CLASS, FAMILY)}? identifier Period)? extensionOperatorSymbol;
 extensionOperatorSymbol:
       sign | Asterisk | Solidus | Percent | EqualsOperator | LessThanOperator | GreaterThanOperator
     | LessThanOrEqualsOperator | GreaterThanOrEqualsOperator | DoubleAmpersand | PostgreSQLContainmentOperator
@@ -2093,34 +2094,34 @@ extensionOperatorSymbol:
     | {_input.LT(1).getStopIndex() + 1 == _input.LT(2).getStartIndex()}?
         (LessThanOperator At | ExclamationMark Tilda | QuestionMark (VerticalBar | Ampersand));
 extensionOperatorSignature: LeftParen extensionOperatorType Comma extensionOperatorType RightParen;
-extensionOperatorType: {identifierTextAhead("NONE")}? Identifier
-    | {!identifierTextAhead("NONE")}? routineReferenceDataType;
-extensionOperatorClassOrFamilyMember: extensionOperatorKeyword {identifierTextAhead("CLASS", "FAMILY")}? Identifier
+extensionOperatorType: NONE
+    | {!(_input.LA(1) == NONE)}? routineReferenceDataType;
+extensionOperatorClassOrFamilyMember: extensionOperatorKeyword (CLASS | FAMILY)
     typeDdlName extensionOperatorAccessMethod;
 extensionOperatorAccessMethod: USING identifier;
 
 extensionNamedMember: extensionNamedMemberKind typeDdlName;
 extensionNamedMemberKind:
       TABLE | VIEW | MATERIALIZED VIEW | FOREIGN TABLE
-    | FOREIGN {identifierTextAhead("DATA")}? Identifier {identifierTextAhead("WRAPPER")}? Identifier
-    | SCHEMA | SEQUENCE | TYPE | {identifierTextAhead("COLLATION", "CONVERSION", "DOMAIN", "SERVER")}? Identifier
-    | {identifierTextAhead("ACCESS")}? Identifier {identifierTextAhead("METHOD")}? Identifier
-    | {identifierTextAhead("EVENT")}? Identifier TRIGGER
-    | ({identifierTextAhead("PROCEDURAL")}? Identifier)? LANGUAGE
-    | {identifierTextAhead("TEXT")}? Identifier {identifierTextAhead("SEARCH")}? Identifier
-        {identifierTextAhead("CONFIGURATION", "DICTIONARY", "PARSER", "TEMPLATE")}? Identifier;
+    | FOREIGN DATA WRAPPER
+    | SCHEMA | SEQUENCE | TYPE | (COLLATION | CONVERSION | DOMAIN | SERVER)
+    | ACCESS METHOD
+    | EVENT TRIGGER
+    | (PROCEDURAL)? LANGUAGE
+    | TEXT SEARCH
+        (CONFIGURATION | DICTIONARY | PARSER | TEMPLATE);
 
 // Do not let sqlQuery's trailing-word recovery absorb unsupported replication clauses.
 replicationDdlStatement:
     (createPublicationStatement | alterPublicationStatement | createSubscriptionStatement | alterSubscriptionStatement)
     {_input.LA(1) == Token.EOF || _input.LA(1) == Semicolon}?;
-createPublicationStatement: {identifierTextAt(2, "PUBLICATION")}? CREATE publicationKeyword identifier
+createPublicationStatement: CREATE publicationKeyword identifier
     publicationForClause? publicationWithOptions?;
-alterPublicationStatement: {identifierTextAt(2, "PUBLICATION")}? ALTER publicationKeyword identifier alterPublicationAction;
-publicationKeyword: {identifierTextAhead("PUBLICATION")}? Identifier;
+alterPublicationStatement: ALTER publicationKeyword identifier alterPublicationAction;
+publicationKeyword: PUBLICATION;
 publicationForClause: FOR (publicationAllTables | publicationTargetList[false]);
 publicationAllTables: ALL publicationTablesKeyword;
-publicationTablesKeyword: {identifierTextAhead("TABLES")}? Identifier;
+publicationTablesKeyword: TABLES;
 
 alterPublicationAction: replicationOwnerAction | replicationRenameAction | publicationSetOptionsAction
     | publicationAddOrSetTargetsAction | publicationDropTargetsAction;
@@ -2132,9 +2133,9 @@ publicationTargetList[boolean drop]: publicationTarget[$drop] (Comma publication
 publicationTarget[boolean drop]: publicationTableTarget[$drop] | publicationSchemaTarget;
 // TABLE and TABLES after a comma start a new target group, even after a schema list.
 publicationTableTarget[boolean drop]: TABLE publicationTable[$drop]
-    ({_input.LA(2) != TABLE && !identifierTextAt(2, "TABLES")}? Comma publicationTable[$drop])*;
+    ({_input.LA(2) != TABLE && !(_input.LA(2) == TABLES)}? Comma publicationTable[$drop])*;
 publicationSchemaTarget: publicationTablesKeyword IN SCHEMA identifier
-    ({_input.LA(2) != TABLE && !identifierTextAt(2, "TABLES")}? Comma identifier)*;
+    ({_input.LA(2) != TABLE && !(_input.LA(2) == TABLES)}? Comma identifier)*;
 publicationTable[boolean drop]:
     (ONLY publicationTableName | {_input.LA(1) != ONLY}? publicationTableName Asterisk?)
     ({!$drop}? publicationColumnList)? ({!$drop}? publicationRowFilter)?;
@@ -2147,22 +2148,22 @@ publicationOptions: LeftParen publicationOption (Comma publicationOption)* Right
 publicationOption: publicationOptionName (EqualsOperator replicationOptionValue)?;
 publicationOptionName: {replicationOptionNameAhead("PUBLISH", "PUBLISH_VIA_PARTITION_ROOT", "PUBLISH_GENERATED_COLUMNS")}? identifier;
 
-createSubscriptionStatement: {identifierTextAt(2, "SUBSCRIPTION")}? CREATE subscriptionKeyword identifier
+createSubscriptionStatement: CREATE subscriptionKeyword identifier
     subscriptionConnectionClause subscriptionPublicationClause subscriptionWithOptions?;
-alterSubscriptionStatement: {identifierTextAt(2, "SUBSCRIPTION")}? ALTER subscriptionKeyword identifier alterSubscriptionAction;
-subscriptionKeyword: {identifierTextAhead("SUBSCRIPTION")}? Identifier;
-subscriptionConnectionClause: {identifierTextAhead("CONNECTION")}? Identifier StringLiteralContent;
+alterSubscriptionStatement: ALTER subscriptionKeyword identifier alterSubscriptionAction;
+subscriptionKeyword: SUBSCRIPTION;
+subscriptionConnectionClause: CONNECTION StringLiteralContent;
 subscriptionPublicationClause: publicationKeyword subscriptionPublicationList;
 subscriptionPublicationList: identifier (Comma identifier)*;
 
 alterSubscriptionAction: subscriptionConnectionClause | replicationOwnerAction | replicationRenameAction
     | subscriptionStatusAction | subscriptionSetOptionsAction | subscriptionPublicationAction
     | subscriptionRefreshAction | subscriptionSkipAction;
-subscriptionStatusAction: {identifierTextAhead("ENABLE", "DISABLE")}? Identifier;
+subscriptionStatusAction: (ENABLE | DISABLE);
 subscriptionSetOptionsAction: SET subscriptionOptions;
 subscriptionPublicationAction: (SET | ADD | DROP) subscriptionPublicationClause subscriptionWithOptions?;
-subscriptionRefreshAction: {identifierTextAhead("REFRESH")}? Identifier publicationKeyword subscriptionWithOptions?;
-subscriptionSkipAction: {identifierTextAhead("SKIP")}? Identifier LeftParen subscriptionSkipOption RightParen;
+subscriptionRefreshAction: REFRESH publicationKeyword subscriptionWithOptions?;
+subscriptionSkipAction: SKIP_WORD LeftParen subscriptionSkipOption RightParen;
 subscriptionSkipOption: {replicationOptionNameAhead("LSN")}? identifier EqualsOperator replicationOptionValue;
 
 subscriptionWithOptions: WITH subscriptionOptions;
@@ -2172,7 +2173,7 @@ subscriptionOptionName: {replicationOptionNameAhead("CONNECT", "CREATE_SLOT", "E
     "COPY_DATA", "STREAMING", "SYNCHRONOUS_COMMIT", "TWO_PHASE", "DISABLE_ON_ERROR", "PASSWORD_REQUIRED",
     "RUN_AS_OWNER", "ORIGIN", "FAILOVER", "REFRESH", "LSN")}? identifier;
 
-replicationOwnerAction: {identifierTextAhead("OWNER")}? Identifier TO identifier;
+replicationOwnerAction: OWNER TO identifier;
 replicationRenameAction: RENAME TO identifier;
 // The comparator checks option names and SKIP's shape, but accepts primary expressions as values.
 replicationOptionValue: ON | ALL | ANY | SOME
@@ -2181,34 +2182,31 @@ replicationOptionValue: ON | ALL | ANY | SOME
 // Event keywords remain identifiers elsewhere. Check the terminator before sqlQuery's trailing-word recovery.
 mysqlEventStatement: (createEventStatement | alterEventStatement | dropEventStatement)
     {_input.LA(1) == Token.EOF || _input.LA(1) == Semicolon}?;
-createEventStatement: {identifierTextAt(2, "EVENT") || _input.LA(2) == DEFINER}?
-    CREATE mysqlEventDefiner? mysqlEventKeyword (IF NOT EXISTS)? mysqlEventName
+createEventStatement: CREATE mysqlEventDefiner? mysqlEventKeyword (IF NOT EXISTS)? mysqlEventName
     mysqlEventSchedule mysqlEventCompletionClause? mysqlEventStatusClause? mysqlEventCommentClause? mysqlEventActionClause;
-alterEventStatement: {identifierTextAt(2, "EVENT") || _input.LA(2) == DEFINER}?
-    ALTER mysqlEventDefiner? mysqlEventKeyword mysqlEventName
+alterEventStatement: ALTER mysqlEventDefiner? mysqlEventKeyword mysqlEventName
     mysqlEventSchedule? mysqlEventCompletionClause? mysqlEventRenameClause? mysqlEventStatusClause?
     mysqlEventCommentClause? mysqlEventActionClause?;
-dropEventStatement: {identifierTextAt(2, "EVENT")}? DROP mysqlEventKeyword ifExistsSpec? mysqlEventName;
-mysqlEventKeyword: {identifierTextAhead("EVENT")}? Identifier;
+dropEventStatement: DROP mysqlEventKeyword ifExistsSpec? mysqlEventName;
+mysqlEventKeyword: EVENT;
 mysqlEventDefiner: mysqlDefiner;
 mysqlEventName: identifier (Period identifier)?;
 
-mysqlEventSchedule: {identifierTextAt(2, "SCHEDULE")}? ON Identifier
+mysqlEventSchedule: ON SCHEDULE
     (mysqlEventAtSchedule | mysqlEventEverySchedule mysqlEventStartsClause? mysqlEventEndsClause?);
 mysqlEventAtSchedule: AT valueExpression;
-mysqlEventEverySchedule: {identifierTextAhead("EVERY")}? Identifier
+mysqlEventEverySchedule: EVERY
     (unsignedNumericLiteral | StringLiteralContent) mysqlEventIntervalUnit;
 mysqlEventIntervalUnit: datetimeField
-    | {identifierTextAhead("WEEK", "QUARTER", "YEAR_MONTH", "DAY_HOUR", "DAY_MINUTE", "DAY_SECOND",
-        "HOUR_MINUTE", "HOUR_SECOND", "MINUTE_SECOND")}? Identifier;
-mysqlEventStartsClause: {identifierTextAhead("STARTS")}? Identifier valueExpression;
-mysqlEventEndsClause: {identifierTextAhead("ENDS")}? Identifier valueExpression;
+    | (WEEK | QUARTER | YEAR_MONTH | DAY_HOUR | DAY_MINUTE | DAY_SECOND | HOUR_MINUTE | HOUR_SECOND | MINUTE_SECOND);
+mysqlEventStartsClause: STARTS valueExpression;
+mysqlEventEndsClause: ENDS valueExpression;
 
-mysqlEventCompletionClause: {identifierTextAt(2, "COMPLETION")}? ON Identifier NOT? PRESERVE;
+mysqlEventCompletionClause: ON COMPLETION NOT? PRESERVE;
 mysqlEventRenameClause: RENAME TO mysqlEventName;
-mysqlEventStatusClause: {identifierTextAhead("ENABLE")}? Identifier
-    | {identifierTextAhead("DISABLE")}? Identifier (ON {identifierTextAhead("SLAVE", "REPLICA")}? Identifier)?;
-mysqlEventCommentClause: {identifierTextAhead("COMMENT")}? Identifier StringLiteralContent;
+mysqlEventStatusClause: ENABLE
+    | DISABLE (ON (SLAVE | REPLICA))?;
+mysqlEventCommentClause: COMMENT StringLiteralContent;
 mysqlEventActionClause: DO (directSqlDataStatement | truncateStatement | callStatement | variableAssignmentStatement | proceduralBlock);
 
 createTableStatement: createTableHead (target=tableName? (
@@ -2225,14 +2223,14 @@ createTableAsQuery: mysqlTableOptions? createTablePartitioning?
 createTableAccessMethod: USING identifier;
 createTableStorageOptions: WITH LeftParen createIndexOption (Comma createIndexOption)* RightParen;
 createTableOnCommit: ON COMMIT (PRESERVE ROWS | DELETE ROWS | DROP);
-createTableTablespace: {identifierTextAhead("TABLESPACE")}? Identifier identifier;
-createTablePopulationClause: WITH NO? {identifierTextAhead("DATA")}? Identifier;
-createTableUnlogged: {identifierTextAhead("UNLOGGED")}? Identifier;
+createTableTablespace: TABLESPACE identifier;
+createTablePopulationClause: WITH NO? DATA;
+createTableUnlogged: UNLOGGED;
 createTableExtraHead: OF identifier createTableTypeNamePart*;
 createTableTypeNamePart: Period identifier;
 typedTableElementList: LeftParen typedTableElement (Comma typedTableElement)* RightParen;
 typedTableElement: tableConstraintDefinition[false] | createTableLikeClause | typedTableColumnOverride;
-typedTableColumnOverride: columnName (WITH {identifierTextAhead("OPTIONS")}? Identifier)? columnAttribute*;
+typedTableColumnOverride: columnName (WITH OPTIONS)? columnAttribute*;
 createTablePartitionOfClause: PARTITION OF tableName;
 partitionTableColumnList: LeftParen columnName (Comma columnName)* RightParen;
 tablePartitionBound: DEFAULT | FOR VALUES (partitionListBound | partitionRangeBound | partitionHashBound);
@@ -2240,27 +2238,27 @@ partitionListBound: IN LeftParen valueExpression (Comma valueExpression)* RightP
 partitionRangeBound: FROM partitionRangeTuple TO partitionRangeTuple;
 partitionRangeTuple: LeftParen partitionRangeItem (Comma partitionRangeItem)* RightParen;
 partitionRangeItem: partitionRangeMarker | valueExpression;
-partitionRangeMarker: {identifierTextAhead("MINVALUE", "MAXVALUE")}? Identifier;
+partitionRangeMarker: (MINVALUE | MAXVALUE);
 partitionHashBound: WITH LeftParen partitionModulus Comma partitionRemainder RightParen;
-partitionModulus: {identifierTextAhead("MODULUS")}? Identifier valueExpression;
-partitionRemainder: {identifierTextAhead("REMAINDER")}? Identifier valueExpression;
+partitionModulus: MODULUS valueExpression;
+partitionRemainder: REMAINDER valueExpression;
 tableElementList[boolean trailingCommaAllowed]: LeftParen tableElement (Comma tableElement)*
     ({$trailingCommaAllowed && _input.LA(2) == RightParen}? tsqlTableTrailingComma)? RightParen;
 tsqlTableTrailingComma: Comma;
 tableElement: (tableConstraintDefinition[false]|columnDefinition|createTableLikeClause) anyUnexpected??;
 createTableLikeClause: LIKE (LeftParen tableName RightParen | tableName createTableLikeColumns?) createTableLikeOption*;
 createTableLikeColumns: LeftParen selectList RightParen;
-createTableLikeOption: {identifierTextAhead("INCLUDING", "EXCLUDING")}? Identifier
+createTableLikeOption: (INCLUDING | EXCLUDING)
     (ALL | CONSTRAINTS | GENERATED
-    | {identifierTextAhead("COMMENTS", "COMPRESSION", "DEFAULTS", "IDENTITY", "INDEXES", "STATISTICS", "STORAGE")}? Identifier);
+    | (COMMENTS | COMPRESSION | DEFAULTS | IDENTITY | INDEXES | STATISTICS | STORAGE));
 createTableTail: spannerTablePrimaryKey? mysqlTableOptions? createTablePartitioning?
     createTableRowMovement? spannerInterleaveClause? ddlStatementTail?;
-createTableRowMovement: {identifierTextAhead("ENABLE", "DISABLE")}? Identifier ROW
-    {identifierTextAhead("MOVEMENT")}? Identifier;
+createTableRowMovement: (ENABLE | DISABLE) ROW
+    MOVEMENT;
 spannerTablePrimaryKey: PRIMARY KEY LeftParen spannerPrimaryKeyColumn (Comma spannerPrimaryKeyColumn)* RightParen;
 spannerPrimaryKeyColumn: columnName orderingSpecification?;
-spannerInterleaveClause: Comma {identifierTextAhead("INTERLEAVE")}? Identifier IN
-    {identifierTextAhead("PARENT")}? Identifier tableName (ON DELETE (CASCADE | NO ACTION))?;
+spannerInterleaveClause: Comma INTERLEAVE IN
+    PARENT tableName (ON DELETE (CASCADE | NO ACTION))?;
 
 mysqlTableOptions: mysqlTableOption (Comma? mysqlTableOption)*;
 // Keep engine calls such as ClickHouse's MergeTree() together in the existing tail fallback.
@@ -2270,48 +2268,48 @@ mysqlTableOption:
     | mysqlTableCollationOption
     | mysqlStorageCommentOption
     | AUTO_INCREMENT EqualsOperator? UnsignedInteger;
-mysqlStorageEngineOption: {identifierTextAhead("ENGINE")}? Identifier EqualsOperator? mysqlTableOptionName;
-mysqlStorageCommentOption: {identifierTextAhead("COMMENT")}? Identifier EqualsOperator? StringLiteralContent;
+mysqlStorageEngineOption: ENGINE EqualsOperator? mysqlTableOptionName;
+mysqlStorageCommentOption: COMMENT EqualsOperator? StringLiteralContent;
 mysqlTableCharacterSetOption: DEFAULT?
-    (CHARACTER SET | CHAR SET | {identifierTextAhead("CHARSET")}? Identifier) EqualsOperator? mysqlTableOptionName;
+    (CHARACTER SET | CHAR SET | CHARSET) EqualsOperator? mysqlTableOptionName;
 mysqlTableCollationOption: DEFAULT? COLLATE EqualsOperator? mysqlTableOptionName;
 mysqlTableOptionName: identifier | StringLiteralContent;
 
 createTablePartitioning: PARTITION BY createTablePartitionMethod mysqlPartitionCount?
     mysqlSubpartitioning? mysqlPartitionDefinitions?;
 createTablePartitionMethod:
-      (RANGE | {identifierTextAhead("LIST")}? Identifier) (mysqlPartitionColumns | mysqlPartitionExpressions)
+      (RANGE | LIST) (mysqlPartitionColumns | mysqlPartitionExpressions)
     | mysqlHashOrKeyPartitionMethod;
-mysqlPartitionColumns: {identifierTextAhead("COLUMNS")}? Identifier partitionTableColumnList;
+mysqlPartitionColumns: COLUMNS partitionTableColumnList;
 mysqlPartitionExpressions: LeftParen valueExpression (Comma valueExpression)* RightParen;
-mysqlHashOrKeyPartitionMethod: ({identifierTextAhead("LINEAR")}? Identifier)?
-    ({identifierTextAhead("HASH")}? Identifier mysqlPartitionExpressions
+mysqlHashOrKeyPartitionMethod: (LINEAR)?
+    (HASH mysqlPartitionExpressions
     | KEY mysqlPartitionKeyAlgorithm? LeftParen (columnName (Comma columnName)*)? RightParen);
-mysqlPartitionKeyAlgorithm: {identifierTextAhead("ALGORITHM")}? Identifier EqualsOperator? UnsignedInteger;
-mysqlPartitionCount: {identifierTextAhead("PARTITIONS")}? Identifier UnsignedInteger;
-mysqlSubpartitioning: {identifierTextAhead("SUBPARTITION")}? Identifier BY mysqlHashOrKeyPartitionMethod mysqlSubpartitionCount?;
-mysqlSubpartitionCount: {identifierTextAhead("SUBPARTITIONS")}? Identifier UnsignedInteger;
+mysqlPartitionKeyAlgorithm: ALGORITHM EqualsOperator? UnsignedInteger;
+mysqlPartitionCount: PARTITIONS UnsignedInteger;
+mysqlSubpartitioning: SUBPARTITION BY mysqlHashOrKeyPartitionMethod mysqlSubpartitionCount?;
+mysqlSubpartitionCount: SUBPARTITIONS UnsignedInteger;
 
 mysqlPartitionDefinitions: LeftParen mysqlPartitionDefinition (Comma mysqlPartitionDefinition)* RightParen;
 mysqlPartitionDefinition: PARTITION identifier mysqlPartitionBound? mysqlPartitionOption* mysqlSubpartitionDefinitions?;
 mysqlPartitionBound: VALUES (
-      {identifierTextAhead("LESS") && identifierTextAt(2, "THAN")}? Identifier Identifier
+      LESS THAN
           (mysqlPartitionMaxValue | mysqlPartitionValues)
     | IN mysqlPartitionValues
 );
 mysqlPartitionValues: LeftParen mysqlPartitionValue (Comma mysqlPartitionValue)* RightParen;
 mysqlPartitionValue: mysqlPartitionMaxValue | valueExpression;
-mysqlPartitionMaxValue: {identifierTextAhead("MAXVALUE")}? Identifier;
+mysqlPartitionMaxValue: MAXVALUE;
 mysqlSubpartitionDefinitions: LeftParen mysqlSubpartitionDefinition (Comma mysqlSubpartitionDefinition)* RightParen;
-mysqlSubpartitionDefinition: {identifierTextAhead("SUBPARTITION")}? Identifier identifier mysqlPartitionOption*;
+mysqlSubpartitionDefinition: SUBPARTITION identifier mysqlPartitionOption*;
 mysqlPartitionOption:
-      ({identifierTextAhead("STORAGE")}? Identifier)? mysqlStorageEngineOption
+      (STORAGE)? mysqlStorageEngineOption
     | mysqlStorageCommentOption
     | mysqlPartitionDirectoryOption
-    | {identifierTextAhead("MIN_ROWS", "MAX_ROWS")}? Identifier EqualsOperator? UnsignedInteger
-    | {identifierTextAhead("TABLESPACE")}? Identifier EqualsOperator? identifier;
-mysqlPartitionDirectoryOption: ({identifierTextAhead("DATA")}? Identifier | INDEX)
-    {identifierTextAhead("DIRECTORY")}? Identifier EqualsOperator? StringLiteralContent;
+    | (MIN_ROWS | MAX_ROWS) EqualsOperator? UnsignedInteger
+    | TABLESPACE EqualsOperator? identifier;
+mysqlPartitionDirectoryOption: (DATA | INDEX)
+    DIRECTORY EqualsOperator? StringLiteralContent;
 
 //                 createTableTailForValues? createTableTailOther*
 //                 createTableTailPartition? createTableTailOther*
@@ -2342,27 +2340,27 @@ createViewStatement: CREATE (OR REPLACE)? viewForceOption? viewSecureModifier? v
         | viewDataClause
     )?;
 alterViewStatement: (ALTER|REPLACE) VIEW tableName (LeftParen viewColumnList RightParen)? AS directSubqueryExpression;
-viewForceOption: NO? {identifierTextAhead("FORCE")}? Identifier;
-viewSecureModifier: {identifierTextAhead("SECURE")}? Identifier;
-viewTemporaryModifier: TEMP | TEMPORARY | {identifierTextAhead("VOLATILE")}? Identifier;
+viewForceOption: NO? FORCE;
+viewSecureModifier: SECURE;
+viewTemporaryModifier: TEMP | TEMPORARY | VOLATILE;
 viewIfNotExists: IF NOT EXISTS;
-viewBackupOption: {identifierTextAhead("BACKUP")}? Identifier viewYesNo;
-viewAutoRefreshOption: {identifierTextAhead("AUTO")}? Identifier {identifierTextAhead("REFRESH")}? Identifier viewYesNo;
-viewYesNo: NO | {identifierTextAhead("YES")}? Identifier;
+viewBackupOption: BACKUP viewYesNo;
+viewAutoRefreshOption: AUTO REFRESH viewYesNo;
+viewYesNo: NO | YES;
 viewColumnList: (columnName Comma)* viewColumnWithComment (Comma (viewColumnWithComment | columnName))* | columnNameList;
-viewColumnWithComment: columnName {identifierTextAhead("COMMENT")}? Identifier StringLiteralContent;
-viewComment: {identifierTextAhead("COMMENT")}? Identifier EqualsOperator? StringLiteralContent;
+viewColumnWithComment: columnName COMMENT StringLiteralContent;
+viewComment: COMMENT EqualsOperator? StringLiteralContent;
 viewAccessMethod: USING identifier;
 viewStorageParameters: WITH LeftParen createIndexOption (Comma createIndexOption)* RightParen;
 viewOptions: WITH LeftParen viewOption (Comma viewOption)* RightParen;
 viewOption: identifier (EqualsOperator valueExpressionPrimary)?;
-viewTablespace: {identifierTextAhead("TABLESPACE")}? Identifier identifier;
+viewTablespace: TABLESPACE identifier;
 levelsClause: (CASCADED|LOCAL);
 viewReadOnlyClause: WITH READ ONLY;
-viewDataClause: WITH NO? {identifierTextAhead("DATA")}? Identifier;
-createPolicyStatement: CREATE {identifierTextAhead("POLICY")}? Identifier identifier ON tableName
+viewDataClause: WITH NO? DATA;
+createPolicyStatement: CREATE POLICY identifier ON tableName
     policyMode? policyCommand? policyRoles? policyUsingClause? policyWithCheckClause?;
-policyMode: AS {identifierTextAhead("PERMISSIVE", "RESTRICTIVE")}? Identifier;
+policyMode: AS (PERMISSIVE | RESTRICTIVE);
 policyCommand: FOR (ALL | SELECT | INSERT | UPDATE | DELETE);
 policyRoles: TO authorizationIdentifier (Comma authorizationIdentifier)*;
 policyUsingClause: USING LeftParen valueExpression RightParen;
@@ -2373,11 +2371,11 @@ createIndexStatement: CREATE (OR REPLACE)? (mysqlStandaloneIndexKind | UNIQUE? (
     INDEX CONCURRENTLY? (IF NOT EXISTS)? qualifiedName?
     (createIndexMethod ON ONLY? tableName | ON ONLY? tableName createIndexMethod?) createIndexDefinition?
     indexAlgorithmOrLockOption* ddlStatementTail?;
-createIndexClustering: {identifierTextAhead("CLUSTERED", "NONCLUSTERED")}? Identifier;
-createIndexNullFilter: {identifierTextAhead("NULL_FILTERED")}? Identifier;
-mysqlStandaloneIndexKind: {identifierTextAhead("FULLTEXT", "SPATIAL")}? Identifier;
+createIndexClustering: (CLUSTERED | NONCLUSTERED);
+createIndexNullFilter: NULL_FILTERED;
+mysqlStandaloneIndexKind: (FULLTEXT | SPATIAL);
 indexAlgorithmOrLockOption: indexAlgorithmOption | indexLockOption;
-indexAlgorithmOption: {identifierTextAhead("ALGORITHM")}? Identifier EqualsOperator? (DEFAULT | identifier);
+indexAlgorithmOption: ALGORITHM EqualsOperator? (DEFAULT | identifier);
 indexLockOption: LOCK EqualsOperator? (DEFAULT | identifier);
 createIndexMethod: USING identifier;
 createIndexDefinition: LeftParen createIndexKey (Comma createIndexKey)* RightParen
@@ -2388,11 +2386,11 @@ createIndexKey: (LeftParen valueExpression RightParen | functionCallExpression |
 createIndexKeyCollation: COLLATE qualifiedName;
 createIndexKeyOperatorClass: {_input.LA(1) != ASC && _input.LA(1) != DESC && _input.LA(1) != NULLS}?
     qualifiedName (LeftParen createIndexOption (Comma createIndexOption)* RightParen)?;
-createIndexIncludeClause: {identifierTextAhead("INCLUDE")}? Identifier LeftParen columnName (Comma columnName)* RightParen;
+createIndexIncludeClause: INCLUDE LeftParen columnName (Comma columnName)* RightParen;
 createIndexNullsClause: NULLS NOT? DISTINCT;
 createIndexStorageClause: WITH LeftParen createIndexOption (Comma createIndexOption)* RightParen;
-createIndexOption: identifier EqualsOperator? (DEFAULT | ON | {identifierTextAhead("OFF")}? Identifier | valueExpression);
-createIndexTablespaceClause: {identifierTextAhead("TABLESPACE")}? Identifier identifier;
+createIndexOption: identifier EqualsOperator? (DEFAULT | ON | OFF | valueExpression);
+createIndexTablespaceClause: TABLESPACE identifier;
 createIndexPredicate: WHERE searchCondition?;
 // Keep CREATE ROLE in the named-object rule so existing object recognition still sees its kind and name.
 createNamedObjectStatement:
@@ -2409,30 +2407,30 @@ createNamedObjectStatement:
 createObjectKind: FUNCTION|PROCEDURE|PROC|TABLE FUNCTION|SEQUENCE|SYNONYM|ROLE;
 legacyCreateRoleClause:
       AUTHORIZATION identifier
-    | NOT {identifierTextAhead("IDENTIFIED")}? Identifier
-    | {identifierTextAhead("IDENTIFIED")}? Identifier (
+    | NOT IDENTIFIED
+    | IDENTIFIED (
           BY (identifier | StringLiteralContent)
           | USING qualifiedName
-          | {identifierTextAhead("EXTERNALLY", "GLOBALLY")}? Identifier);
+          | (EXTERNALLY | GLOBALLY));
 alterNamedObjectStatement: ALTER kind=alterObjectKind ifExistsSpec? qualifiedName routineSignature? setTableSchemaAction?
     ({$kind.ctx.SEQUENCE() != null}? sequenceOptions | routineDefinition | ddlStatementTail)?;
 alterObjectKind: VIEW|MATERIALIZED VIEW|INDEX|FUNCTION|PROCEDURE|PROC|SEQUENCE|SYNONYM;
-publicSynonymModifier: {identifierTextAhead("PUBLIC") && _input.LA(2) == SYNONYM}? Identifier;
+publicSynonymModifier: {_input.LA(2) == SYNONYM}? PUBLIC;
 synonymTarget: FOR qualifiedName synonymDatabaseLink?;
 synonymDatabaseLink: (BatchVariableName | At identifier) (Period identifier)*;
 sequenceCreateOptions: AS identifier sequenceOptions? | sequenceOptions;
 sequenceOptions: sequenceOption+ sequenceOwnership? | sequenceOwnership;
 sequenceOption:
-      {identifierTextAhead("INCREMENT")}? Identifier BY? sequenceOptionValue
-    | {identifierTextAhead("START")}? Identifier WITH? sequenceOptionValue
-    | {identifierTextAhead("RESTART")}? Identifier (WITH sequenceOptionValue)?
-    | {identifierTextAhead("MINVALUE", "MAXVALUE", "CACHE")}? Identifier sequenceOptionValue
-    | NO {identifierTextAhead("MINVALUE", "MAXVALUE", "CYCLE")}? Identifier
+      INCREMENT BY? sequenceOptionValue
+    | START WITH? sequenceOptionValue
+    | RESTART (WITH sequenceOptionValue)?
+    | (MINVALUE | MAXVALUE | CACHE) sequenceOptionValue
+    | NO (MINVALUE | MAXVALUE | CYCLE)
     | ORDER | KEEP | SESSION | GLOBAL
-    | {identifierTextAhead("NOMINVALUE", "NOMAXVALUE", "CYCLE", "NOCYCLE", "NOCACHE", "NOORDER", "NOKEEP")}? Identifier;
+    | (NOMINVALUE | NOMAXVALUE | CYCLE | NOCYCLE | NOCACHE | NOORDER | NOKEEP);
 sequenceOptionValue: sign? UnsignedInteger;
-sequenceOwnership: {identifierTextAhead("OWNED")}? Identifier BY (sequenceOwnedByNone | qualifiedName);
-sequenceOwnedByNone: {identifierTextAhead("NONE")}? Identifier;
+sequenceOwnership: OWNED BY (sequenceOwnedByNone | qualifiedName);
+sequenceOwnedByNone: NONE;
 dropIndexStatement: DROP INDEX CONCURRENTLY? ifExistsSpec? qualifiedName (ON tableName)?
     indexAlgorithmOrLockOption* ddlStatementTail?;
 dropNamedObjectStatement: DROP dropObjectKind ifExistsSpec? qualifiedName routineSignature? (Comma qualifiedName routineSignature?)* ddlStatementTail?;
@@ -2440,9 +2438,9 @@ dropObjectKind: FUNCTION|PROC|SEQUENCE|SYNONYM|ROLE|MATERIALIZED VIEW|identifier
 renameNamedObjectStatement: RENAME renameObjectKind? ifExistsSpec? qualifiedName renameObjectWait? TO qualifiedName
     (Comma qualifiedName TO qualifiedName)* ddlStatementTail?;
 renameObjectKind: TABLE|VIEW|INDEX|SCHEMA|DATABASE|CATALOG|FUNCTION|PROCEDURE|SEQUENCE|SYNONYM
-    | {_input.LA(2) != TO && !(identifierTextAt(2, "WAIT") && _input.LA(3) == UnsignedInteger)
-        && !(identifierTextAt(2, "NOWAIT") && _input.LA(3) == TO)}? identifier;
-renameObjectWait: {identifierTextAhead("NOWAIT")}? Identifier | {identifierTextAhead("WAIT")}? Identifier UnsignedInteger;
+    | {_input.LA(2) != TO && !(_input.LA(2) == WAIT && _input.LA(3) == UnsignedInteger)
+        && !(_input.LA(2) == NOWAIT && _input.LA(3) == TO)}? identifier;
+renameObjectWait: NOWAIT | WAIT UnsignedInteger;
 routineSignature: LeftParen (routineArgument (Comma routineArgument?)* )? RightParen?;
 ddlStatementTail: (~Semicolon)+;
 
@@ -2460,7 +2458,7 @@ dropSchemaStatement: DROP SCHEMA ifExistsSpec? schemaName dropBehaviour?;
 dropBehaviour: (CASCADE|RESTRICT);
 // Do not treat a structured ALTER as a table modifier when its clauses are malformed.
 alterTableStatement: {_input.LA(2) != TYPE && _input.LA(2) != ROLE && _input.LA(2) != USER && _input.LA(2) != GROUP
-    && !identifierTextAt(2, "DOMAIN", "EXTENSION", "PUBLICATION", "SUBSCRIPTION", "EVENT")}?
+    && !tokenAt(2, DOMAIN, EXTENSION, PUBLICATION, SUBSCRIPTION, EVENT)}?
     ALTER anyWord* TABLE (IF EXISTS)? ONLY? (tableName (alterTableAction (Comma alterTableAction)*)?)?;
 alterTableAction: alterTableIndexVisibilityAction|alterTableConstraintEnforcementAction
     |addSqlServerDefaultConstraint
@@ -2477,22 +2475,22 @@ alterTableAction: alterTableIndexVisibilityAction|alterTableConstraintEnforcemen
 alterTableCharacterSetAction:
       CONVERT TO alterTableCharacterSetKeyword characterSetName alterTableCollation?
     | DEFAULT? alterTableCharacterSetKeyword EqualsOperator? (DEFAULT | characterSetName) alterTableCollation?;
-alterTableCharacterSetKeyword: (CHARACTER|CHAR) SET | {identifierTextAhead("CHARSET")}? Identifier;
+alterTableCharacterSetKeyword: (CHARACTER|CHAR) SET | CHARSET;
 alterTableCollationAction: DEFAULT? alterTableCollation;
 alterTableCollation: COLLATE EqualsOperator? identifier;
 alterTableStorageOption:
       {_input.LA(_input.LA(2) == EqualsOperator ? 4 : 3) != LeftParen}? mysqlStorageEngineOption
     | mysqlStorageCommentOption
-    | {identifierTextAhead("ROW_FORMAT")}? Identifier EqualsOperator? (DEFAULT | identifier)
-    | ({identifierTextAhead("KEY_BLOCK_SIZE")}? Identifier | AUTO_INCREMENT) EqualsOperator? alterTableIntegerOptionValue
-    | {identifierTextAhead("ENCRYPTION")}? Identifier EqualsOperator? characterStringLiteral;
+    | ROW_FORMAT EqualsOperator? (DEFAULT | identifier)
+    | (KEY_BLOCK_SIZE | AUTO_INCREMENT) EqualsOperator? alterTableIntegerOptionValue
+    | ENCRYPTION EqualsOperator? characterStringLiteral;
 alterTableIntegerOptionValue: UnsignedInteger;
-alterTableKeysAction: alterEnableDisable {identifierTextAhead("KEYS")}? Identifier;
-alterTableForceAction: {identifierTextAhead("FORCE") && alterActionBoundaryAt(2)}? Identifier;
+alterTableKeysAction: alterEnableDisable KEYS;
+alterTableForceAction: {alterActionBoundaryAt(2)}? FORCE;
 alterTableIndexVisibilityAction: ALTER INDEX identifier alterVisibilityMode;
-alterVisibilityMode: {identifierTextAhead("VISIBLE", "INVISIBLE")}? Identifier;
+alterVisibilityMode: (VISIBLE | INVISIBLE);
 alterTableConstraintEnforcementAction: ALTER (CONSTRAINT|CHECK) constraintName alterConstraintEnforcementMode;
-alterConstraintEnforcementMode: NOT? {identifierTextAhead("ENFORCED")}? Identifier;
+alterConstraintEnforcementMode: NOT? ENFORCED;
 // In DROP KEY CASCADE, KEY can be an implicit column name and CASCADE is its drop behavior.
 dropTableIndexAction: {_input.LA(3) != CASCADE && _input.LA(3) != RESTRICT}? DROP (INDEX|KEY) identifier;
 dropTableKeyAction: DROP (
@@ -2501,41 +2499,41 @@ dropTableKeyAction: DROP (
     | FOREIGN KEY (constraintName | alterTableKeyColumnList) dropBehaviour?
 );
 alterTableKeyColumnList: LeftParen columnName (Comma columnName)* RightParen;
-alterTableTablespaceAction: {identifierTextAhead("DISCARD", "IMPORT")}? Identifier
-    (PARTITION (alterAllPartitions | alterPartitionNameList))? {identifierTextAhead("TABLESPACE")}? Identifier;
+alterTableTablespaceAction: (DISCARD | IMPORT)
+    (PARTITION (alterAllPartitions | alterPartitionNameList))? TABLESPACE;
 alterAddPartitionAction: ADD PARTITION mysqlPartitionDefinitions;
 alterDropPartitionAction: DROP PARTITION alterTrailingPartitionNames;
 alterPartitionMaintenanceAction: alterPartitionMaintenanceOperation PARTITION (alterAllPartitions | alterTrailingPartitionNames);
-alterPartitionMaintenanceOperation: TRUNCATE | CHECK | OPTIMIZE | {identifierTextAhead("ANALYZE", "REBUILD", "REPAIR")}? Identifier;
+alterPartitionMaintenanceOperation: TRUNCATE | CHECK | OPTIMIZE | (ANALYZE | REBUILD | REPAIR);
 alterCoalescePartitionAction: COALESCE PARTITION alterPartitionCount;
 alterPartitionCount: UnsignedInteger;
-alterReorganizePartitionAction: {identifierTextAhead("REORGANIZE")}? Identifier PARTITION alterPartitionNameList
+alterReorganizePartitionAction: REORGANIZE PARTITION alterPartitionNameList
     INTO mysqlPartitionDefinitions;
-alterExchangePartitionAction: {identifierTextAhead("EXCHANGE")}? Identifier PARTITION alterPartitionName
+alterExchangePartitionAction: EXCHANGE PARTITION alterPartitionName
     WITH TABLE tableName alterExchangePartitionValidation?;
-alterExchangePartitionValidation: (WITH|WITHOUT) {identifierTextAhead("VALIDATION")}? Identifier;
+alterExchangePartitionValidation: (WITH|WITHOUT) VALIDATION;
 alterPartitionByAction: createTablePartitioning;
-alterRemovePartitioningAction: {identifierTextAhead("REMOVE")}? Identifier {identifierTextAhead("PARTITIONING")}? Identifier;
+alterRemovePartitioningAction: REMOVE PARTITIONING;
 alterAllPartitions: ALL;
 alterPartitionName: actualIdentifier;
 alterPartitionNameList: alterPartitionName (Comma alterPartitionName)*;
 // Prefer partition names at a comma, except for complete actions such as the single-word FORCE.
 alterTrailingPartitionNames: alterPartitionName
-    ({alterActionBoundaryAt(3) && !identifierTextAt(2, "FORCE")}? Comma alterPartitionName)*;
-validateTableConstraintAction: {identifierTextAhead("VALIDATE")}? Identifier CONSTRAINT constraintName;
-cockroachAlterPrimaryKey: ALTER PRIMARY KEY USING {identifierTextAhead("COLUMNS")}? Identifier
+    ({alterActionBoundaryAt(3) && !(_input.LA(2) == FORCE)}? Comma alterPartitionName)*;
+validateTableConstraintAction: VALIDATE CONSTRAINT constraintName;
+cockroachAlterPrimaryKey: ALTER PRIMARY KEY USING COLUMNS
     LeftParen cockroachPrimaryKeyColumn (Comma cockroachPrimaryKeyColumn)* RightParen
     cockroachPrimaryKeyHash? createIndexStorageClause?;
 cockroachPrimaryKeyColumn: columnName orderingSpecification?;
-cockroachPrimaryKeyHash: USING {identifierTextAhead("HASH")}? Identifier cockroachPrimaryKeyBuckets?;
-cockroachPrimaryKeyBuckets: WITH {identifierTextAhead("BUCKET_COUNT")}? Identifier EqualsOperator valueExpression;
-alterAttachPartitionAction: {identifierTextAhead("ATTACH")}? Identifier PARTITION tableName tablePartitionBound;
-alterDetachPartitionAction: {identifierTextAhead("DETACH")}? Identifier PARTITION tableName alterDetachPartitionMode?;
-alterDetachPartitionMode: CONCURRENTLY | {identifierTextAhead("FINALIZE")}? Identifier;
-alterRowLevelSecurityAction: alterRowLevelSecurityMode ROW LEVEL {identifierTextAhead("SECURITY")}? Identifier;
+cockroachPrimaryKeyHash: USING HASH cockroachPrimaryKeyBuckets?;
+cockroachPrimaryKeyBuckets: WITH BUCKET_COUNT EqualsOperator valueExpression;
+alterAttachPartitionAction: ATTACH PARTITION tableName tablePartitionBound;
+alterDetachPartitionAction: DETACH PARTITION tableName alterDetachPartitionMode?;
+alterDetachPartitionMode: CONCURRENTLY | FINALIZE;
+alterRowLevelSecurityAction: alterRowLevelSecurityMode ROW LEVEL SECURITY;
 alterRowLevelSecurityMode:
-      {identifierTextAhead("ENABLE", "DISABLE", "FORCE")}? Identifier
-    | NO {identifierTextAhead("FORCE")}? Identifier;
+      (ENABLE | DISABLE | FORCE)
+    | NO FORCE;
 setTableSchemaAction: SET SCHEMA schemaName;
 addColumnDefinition: ADD COLUMN? alterColumnExistence? columnDefinition;
 renameColumnDefinition: RENAME (COLUMN)? columnName TO identifier;
@@ -2544,9 +2542,9 @@ renameTableIndexAction: RENAME (INDEX|KEY) identifier TO identifier;
 renameTableAction: RENAME (TO|AS)? qualifiedName;
 alterColumnDefinition: ALTER COLUMN? alterColumnExistence? columnName alterColumnAction;
 alterColumnExistence: IF NOT? EXISTS;
-changeColumnDefinition: {identifierTextAhead("CHANGE")}? Identifier COLUMN? alterColumnExistence?
+changeColumnDefinition: CHANGE COLUMN? alterColumnExistence?
     columnName alterTypedColumnSpec;
-modifyColumnDefinition: {identifierTextAhead("MODIFY")}? Identifier COLUMN? alterColumnExistence?
+modifyColumnDefinition: MODIFY COLUMN? alterColumnExistence?
     (modifyColumnSpec | LeftParen modifyColumnSpec (Comma modifyColumnSpec)* RightParen);
 modifyColumnSpec: alterTypedColumnSpec | columnName columnAttribute+;
 alterTypedColumnSpec: columnName dataType typeModifier* columnAttribute* alterColumnPosition?;
@@ -2559,11 +2557,11 @@ alterColumnIdentityAction: addColumnIdentity | setColumnIdentityGeneration | set
 addColumnIdentity: ADD columnIdentityDefinition;
 setColumnIdentityGeneration: SET GENERATED columnIdentityGeneration;
 setColumnIdentityOption: SET sequenceOption;
-restartColumnIdentity: {identifierTextAhead("RESTART")}? Identifier (WITH sequenceOptionValue)?;
+restartColumnIdentity: RESTART (WITH sequenceOptionValue)?;
 dropColumnIdentity: DROP columnIdentityKeyword ifExistsSpec?;
 setColumnDefaultClause: SET defaultClause;
 dropColumnDefaultClause: DROP DEFAULT;
-setColumnTypeClause: (SET {identifierTextAhead("DATA")}? Identifier)? TYPE castTarget alterColumnUsingClause?;
+setColumnTypeClause: (SET DATA)? TYPE castTarget alterColumnUsingClause?;
 alterColumnUsingClause: USING valueExpression;
 setColumnNotNullClause: SET columnConstraintNotNull;
 dropColumnNotNullClause: DROP columnConstraintNotNull;
@@ -2590,25 +2588,25 @@ selectIntoClause: {!selectFileIntoAhead()}? INTO selectTargetList;
 selectTargetList: selectTargetItem (Comma selectTargetItem)* Comma*;
 selectTargetItem: parameterSpecification|tableName|anyUnexpected??;
 selectFileIntoClause: INTO (selectOutfileTarget | selectDumpfileTarget);
-selectOutfileTarget: {identifierTextAhead("OUTFILE")}? Identifier StringLiteralContent
+selectOutfileTarget: OUTFILE StringLiteralContent
     selectFileCharacterSet? selectFileFields? selectFileLines?;
-selectDumpfileTarget: {identifierTextAhead("DUMPFILE")}? Identifier StringLiteralContent;
+selectDumpfileTarget: DUMPFILE StringLiteralContent;
 selectFileCharacterSet: CHARACTER SET (BINARY | identifier);
-selectFileFields: {identifierTextAhead("FIELDS", "COLUMNS")}? Identifier (
+selectFileFields: (FIELDS | COLUMNS) (
       selectFieldsTerminated selectFieldsEnclosed? selectFieldsEscaped?
     | selectFieldsEnclosed selectFieldsEscaped?
     | selectFieldsEscaped
 )?;
-selectFieldsTerminated: {identifierTextAhead("TERMINATED")}? Identifier BY StringLiteralContent;
-selectFieldsEnclosed: ({identifierTextAhead("OPTIONALLY")}? Identifier)?
-    {identifierTextAhead("ENCLOSED")}? Identifier BY StringLiteralContent;
-selectFieldsEscaped: {identifierTextAhead("ESCAPED")}? Identifier BY StringLiteralContent;
-selectFileLines: {identifierTextAhead("LINES")}? Identifier selectLinesStarting? selectLinesTerminated?;
-selectLinesStarting: {identifierTextAhead("STARTING")}? Identifier BY StringLiteralContent;
-selectLinesTerminated: {identifierTextAhead("TERMINATED")}? Identifier BY StringLiteralContent;
+selectFieldsTerminated: TERMINATED BY StringLiteralContent;
+selectFieldsEnclosed: (OPTIONALLY)?
+    ENCLOSED BY StringLiteralContent;
+selectFieldsEscaped: ESCAPED BY StringLiteralContent;
+selectFileLines: LINES selectLinesStarting? selectLinesTerminated?;
+selectLinesStarting: STARTING BY StringLiteralContent;
+selectLinesTerminated: TERMINATED BY StringLiteralContent;
 selectTempIntoClause: INTO TEMP tableName selectTempNoLogClause?;
-selectTempNoLogClause: WITH NO {identifierTextAhead("LOG")}? Identifier;
-procedureAnalyseClause: {procedureAnalyseAhead()}? PROCEDURE Identifier
+selectTempNoLogClause: WITH NO LOG;
+procedureAnalyseClause: PROCEDURE ANALYSE
     LeftParen (UnsignedInteger (Comma UnsignedInteger)?)? RightParen;
 deleteStatement: DELETE deletePriority? deleteQuick? IGNORE?
     (
@@ -2618,13 +2616,13 @@ deleteStatement: DELETE deletePriority? deleteQuick? IGNORE?
         | deleteTarget forPortionClause?
     )
     whereClause? preferringClause? orderByClause? limitClause? queryOptionClause? dmlReturningClause?;
-deletePriority: {identifierTextAhead("LOW_PRIORITY")}? Identifier;
-deleteQuick: {identifierTextAhead("QUICK")}? Identifier;
+deletePriority: LOW_PRIORITY;
+deleteQuick: QUICK;
 deleteNamedTargets: deleteNamedTarget (Comma deleteNamedTarget)*;
 deleteNamedTarget: qualifiedName (Period Asterisk)?;
 deleteTarget: tableName ({validCorrelationNameFollows() && !preferringClauseAhead()}? AS? correlationName)?;
 deleteUsingClause: USING tableReference (Comma fromClauseTerm)*;
-forPortionClause: FOR {identifierTextAhead("PORTION")}? Identifier OF identifier FROM valueExpression TO valueExpression;
+forPortionClause: FOR PORTION OF identifier FROM valueExpression TO valueExpression;
 insertStatement:
       INSERT oracleMultiInsert
     | INSERT insertBulk
@@ -2642,15 +2640,15 @@ insertBulkColumn: columnName dataType (COLLATE qualifiedName)?;
 insertBulkOptions: WITH LeftParen insertBulkOption (Comma insertBulkOption)* RightParen;
 insertBulkOption:
       ORDER LeftParen insertBulkOrderColumn (Comma insertBulkOrderColumn)* RightParen
-    | {identifierTextAhead("ROWS_PER_BATCH")}? Identifier EqualsOperator UnsignedInteger
-    | {identifierTextAhead("CHECK_CONSTRAINTS", "FIRE_TRIGGERS", "KEEP_NULLS", "TABLOCK", "ALLOW_ENCRYPTED_VALUE_MODIFICATIONS")}? Identifier;
+    | ROWS_PER_BATCH EqualsOperator UnsignedInteger
+    | (CHECK_CONSTRAINTS | FIRE_TRIGGERS | KEEP_NULLS | TABLOCK | ALLOW_ENCRYPTED_VALUE_MODIFICATIONS);
 insertBulkOrderColumn: columnName orderingSpecification?;
-insertPriority: {identifierTextAhead("LOW_PRIORITY", "DELAYED", "HIGH_PRIORITY")}? Identifier;
-insertDestination: INTO TABLE? | {identifierTextAhead("OVERWRITE")}? Identifier TABLE;
+insertPriority: (LOW_PRIORITY | DELAYED | HIGH_PRIORITY);
+insertDestination: INTO TABLE? | OVERWRITE TABLE;
 insertPartition: PARTITION LeftParen insertPartitionItem (Comma insertPartitionItem)* RightParen;
 insertPartitionItem: columnName (EqualsOperator valueExpression)?;
 insertTargetAlias: AS correlationName
-    | {validCorrelationNameFollows() && !identifierTextAhead("OVERRIDING") && _input.LA(1) != VALUE}? correlationName;
+    | {validCorrelationNameFollows() && !(_input.LA(1) == OVERRIDING) && _input.LA(1) != VALUE}? correlationName;
 insertRowAlias: {validCorrelationNameFollows()}? AS? correlationName (LeftParen columnNameList RightParen)?;
 insertColumnsAndSource:
       insertOverrideClause? (q=directSubqueryExpression ({$q.start.getType() == VALUES}? insertRowAlias)?
@@ -2661,13 +2659,13 @@ insertColumnsAndSource:
         | DEFAULT VALUES | insertSingularValues insertRowAlias? | insertSetSource insertRowAlias?)?)?;
 insertSingularValues: VALUE rowValueConstructor (Comma rowValueConstructor)*;
 insertSetSource: SET setClauseList;
-insertOverrideClause: {identifierTextAhead("OVERRIDING")}? Identifier
-    ({identifierTextAhead("SYSTEM")}? Identifier | USER) VALUE;
+insertOverrideClause: OVERRIDING
+    (SYSTEM | USER) VALUE;
 insertConflictClause:
-      ON {identifierTextAhead("CONFLICT")}? Identifier insertConflictTarget? DO
-        ( {identifierTextAhead("NOTHING")}? Identifier | UPDATE SET setClauseList whereClause? )
-    | ON {identifierTextAhead("DUPLICATE")}? Identifier KEY UPDATE
-        ( {identifierTextAhead("NOTHING")}? Identifier | setClauseList whereClause? );
+    ON CONFLICT insertConflictTarget? DO
+        ( NOTHING | UPDATE SET setClauseList whereClause? )
+    | ON DUPLICATE KEY UPDATE
+        ( NOTHING | setClauseList whereClause? );
 insertConflictTarget:
       LeftParen insertConflictIndexElement (Comma insertConflictIndexElement)* RightParen whereClause?
     | ON CONSTRAINT constraintName;
@@ -2682,7 +2680,7 @@ updateStatement: UPDATE updatePriority? updateIgnore? anyWordsWithProperty?? tab
     (SET setClauseList? dmlOutputClause? fromClause?
         whereClause? preferringClause? orderByClause? limitClause? queryOptionClause?
         ({!dmlResultClauseAhead() && !queryTailKeywordAhead() && !preferringClauseAhead()}? anyWordsWithProperty)?? dmlReturningClause?)?;
-updatePriority: {identifierTextAhead("LOW_PRIORITY") && updateModifierTargetAhead()}? Identifier;
+updatePriority: {updateModifierTargetAhead()}? LOW_PRIORITY;
 updateIgnore: {updateModifierTargetAhead()}? IGNORE;
 updateTargetTerm: tableReference;
 updateFromBeforeSet: fromClause;
@@ -2701,14 +2699,14 @@ mergeOn: ON valueExpression?;
 mergeWhenClause:
     WHEN MATCHED mergeBranchPredicate? THEN (mergeUpdate | mergeDelete | mergeDoNothing)?
     | WHEN NOT MATCHED mergeMatchSide? mergeBranchPredicate? THEN (mergeInsert | mergeUpdate | mergeDelete | mergeDoNothing)?;
-mergeMatchSide: BY {identifierTextAhead("SOURCE", "TARGET")}? Identifier;
+mergeMatchSide: BY (SOURCE | TARGET);
 mergeBranchPredicate: AND valueExpression?;
 mergeUpdate: UPDATE SET setClauseList mergeActionWhere? mergeDeleteWhere?;
 mergeDelete: DELETE;
 mergeDeleteWhere: DELETE mergeActionWhere;
 mergeInsert: INSERT (LeftParen insertColumnList RightParen)? (tableValueConstructor | DEFAULT VALUES)? mergeActionWhere?;
 mergeActionWhere: WHERE valueExpression?;
-mergeDoNothing: DO {identifierTextAhead("NOTHING")}? Identifier;
+mergeDoNothing: DO NOTHING;
 
 dmlReturningClause: (RETURNING|RETURN) returningAliases? dmlResultItem (Comma dmlResultItem)* returningInto?;
 returningAliases: WITH LeftParen returningAlias (Comma returningAlias)* RightParen;
@@ -2733,7 +2731,7 @@ constraintNameList: (ALL|constraintName (Comma constraintName)*);
 commitStatement: COMMIT (WORK)?;
 rollbackStatement: ROLLBACK WORK? (rollbackToSavepoint | rollbackForce)?;
 rollbackToSavepoint: TO SAVEPOINT? identifier;
-rollbackForce: {identifierTextAhead("FORCE")}? Identifier StringLiteralContent;
+rollbackForce: FORCE StringLiteralContent;
 savepointStatement: SAVEPOINT identifier;
 releaseSavepointStatement: RELEASE SAVEPOINT identifier;
 lockTableStatement: LOCK TABLE tableName (Comma tableName)* IN tableLockMode MODE tableLockWait?;
@@ -2741,19 +2739,19 @@ tableLockMode:
       ROW (tableLockShare | tableLockExclusive)
     | tableLockShare (ROW tableLockExclusive | UPDATE tableLockExclusive?)?
     | tableLockExclusive
-    | {identifierTextAhead("ACCESS")}? Identifier (tableLockShare | tableLockExclusive);
-tableLockShare: {identifierTextAhead("SHARE")}? Identifier;
-tableLockExclusive: {identifierTextAhead("EXCLUSIVE")}? Identifier;
-tableLockWait: {identifierTextAhead("NOWAIT")}? Identifier | {identifierTextAhead("WAIT")}? Identifier UnsignedInteger;
+    | ACCESS (tableLockShare | tableLockExclusive);
+tableLockShare: SHARE;
+tableLockExclusive: EXCLUSIVE;
+tableLockWait: NOWAIT | WAIT UnsignedInteger;
 
 // session
 sqlSessionStatement: (setCatalogStatement|setSchemaStatement|setNamesStatement|setSessionAuthorizationIdentifierStatement|
     setLocalTimeZoneStatement|setScopedTimeZoneStatement|setScopedSettingStatement|setIdentityInsertStatement|
     setTsqlToggleStatement|resetStatement|useStatement|alterSessionStatement|alterSystemStatement|branchSessionStatement|
     setBareSettingStatement|setBareListSettingStatement);
-branchSessionStatement: (SESSION | {identifierTextAhead("BRANCH")}? Identifier)
+branchSessionStatement: (SESSION | BRANCH)
     branchSessionAction branchSessionName? branchSessionOptions?;
-branchSessionAction: DROP | {identifierTextAhead("START", "APPLY", "SHOW", "DESCRIBE")}? Identifier;
+branchSessionAction: DROP | (START | APPLY | SHOW | DESCRIBE);
 branchSessionName: branchSessionNamePart (Period branchSessionNamePart)?;
 branchSessionNamePart: setIdentifier | StringLiteralContent | UnsignedInteger;
 branchSessionOptions: WITH branchSessionOption (Comma branchSessionOption)*;
@@ -2761,49 +2759,49 @@ branchSessionOption: (setIdentifier | KEEP) EqualsOperator
     (setIdentifier | StringLiteralContent | UnsignedInteger | TRUE | FALSE | ON | NO);
 alterSessionStatement: ALTER SESSION (
       SET alterParameterAssignment
-    | {identifierTextAhead("ADVISE")}? Identifier (COMMIT | ROLLBACK | {identifierTextAhead("NOTHING")}? Identifier)
-    | CLOSE DATABASE {identifierTextAhead("LINK")}? Identifier qualifiedName
+    | ADVISE (COMMIT | ROLLBACK | NOTHING)
+    | CLOSE DATABASE LINK qualifiedName
     | alterEnableDisable (
           COMMIT IN PROCEDURE
-        | {identifierTextAhead("GUARD")}? Identifier
+        | GUARD
         | alterParallelMode
     )
-    | {identifierTextAhead("FORCE")}? Identifier alterParallelMode
-        ({identifierTextAhead("PARALLEL")}? Identifier UnsignedInteger)?
+    | FORCE alterParallelMode
+        (PARALLEL UnsignedInteger)?
     | alterResumableMode
 );
-alterEnableDisable: {identifierTextAhead("ENABLE", "DISABLE")}? Identifier;
-alterParallelMode: {identifierTextAhead("PARALLEL")}? Identifier
-    (QUERY | {identifierTextAhead("DML", "DDL")}? Identifier);
+alterEnableDisable: (ENABLE | DISABLE);
+alterParallelMode: PARALLEL
+    (QUERY | (DML | DDL));
 alterResumableMode:
-      {identifierTextAhead("ENABLE")}? Identifier {identifierTextAhead("RESUMABLE")}? Identifier
-          ({identifierTextAhead("TIMEOUT")}? Identifier UnsignedInteger)? (NAME characterStringLiteral)?
-    | {identifierTextAhead("DISABLE")}? Identifier {identifierTextAhead("RESUMABLE")}? Identifier;
-alterSystemStatement: ALTER {identifierTextAhead("SYSTEM")}? Identifier (
+      ENABLE RESUMABLE
+          (TIMEOUT UnsignedInteger)? (NAME characterStringLiteral)?
+    | DISABLE RESUMABLE;
+alterSystemStatement: ALTER SYSTEM (
       SET alterParameterAssignment alterSystemParameterOption*
     | RESET (ALL | setScopedSettingTarget) alterSystemParameterOption*
     | alterEnableDisable (
-          {identifierTextAhead("RESTRICTED")}? Identifier SESSION
-        | {identifierTextAhead("DISTRIBUTED")}? Identifier {identifierTextAhead("RECOVERY")}? Identifier
+          RESTRICTED SESSION
+        | DISTRIBUTED RECOVERY
     )
-    | {identifierTextAhead("CHECKPOINT")}? Identifier (GLOBAL | LOCAL)?
-    | {identifierTextAhead("ARCHIVE")}? Identifier {identifierTextAhead("LOG")}? Identifier
-        (ALL | {identifierTextAhead("CURRENT", "NEXT")}? Identifier | (SEQUENCE | GROUP) UnsignedInteger)?
-    | {identifierTextAhead("DUMP")}? Identifier {identifierTextAhead("ACTIVE")}? Identifier SESSION
-        {identifierTextAhead("HISTORY")}? Identifier
-    | {identifierTextAhead("FLUSH")}? Identifier {identifierTextAhead("BUFFER_CACHE", "SHARED_POOL", "FLASH_CACHE")}? Identifier
-    | {identifierTextAhead("DISCONNECT", "KILL")}? Identifier SESSION characterStringLiteral
-        (IMMEDIATE | {identifierTextAhead("POST_TRANSACTION")}? Identifier)?
-    | {identifierTextAhead("SWITCH")}? Identifier {identifierTextAhead("LOGFILE")}? Identifier
-    | {identifierTextAhead("QUIESCE")}? Identifier {identifierTextAhead("RESTRICTED")}? Identifier
-    | {identifierTextAhead("SUSPEND", "RESUME", "UNQUIESCE", "SHUTDOWN", "REGISTER")}? Identifier
+    | CHECKPOINT (GLOBAL | LOCAL)?
+    | ARCHIVE LOG
+        (ALL | (CURRENT | NEXT) | (SEQUENCE | GROUP) UnsignedInteger)?
+    | DUMP ACTIVE SESSION
+        HISTORY
+    | FLUSH (BUFFER_CACHE | SHARED_POOL | FLASH_CACHE)
+    | (DISCONNECT | KILL) SESSION characterStringLiteral
+        (IMMEDIATE | POST_TRANSACTION)?
+    | SWITCH LOGFILE
+    | QUIESCE RESTRICTED
+    | (SUSPEND | RESUME | UNQUIESCE | SHUTDOWN | REGISTER)
 );
 alterParameterAssignment: setScopedSettingTarget (TO | EqualsOperator)
     (DEFAULT | setScopedSettingValue (Comma setScopedSettingValue)*);
 alterSystemParameterOption:
-      {identifierTextAhead("SCOPE")}? Identifier EqualsOperator
-          (BOTH | {identifierTextAhead("MEMORY", "SPFILE")}? Identifier)
-    | {identifierTextAhead("SID", "COMMENT")}? Identifier EqualsOperator characterStringLiteral
+      SCOPE EqualsOperator
+          (BOTH | (MEMORY | SPFILE))
+    | (SID | COMMENT) EqualsOperator characterStringLiteral
     | DEFERRED;
 setCatalogStatement: SET CATALOG (identifier|valueSpecification);
 valueSpecification: (literal|generalValueSpecification|USER|CURRENT_USER|SESSION_USER|SYSTEM_USER);
@@ -2831,8 +2829,7 @@ setScopedSettingTarget: setIdentifier (Period setIdentifier)*;
 setScopedSettingValue: ON | valueExpression;
 setScopedTimeZoneStatement: SET setSessionScope TIME ZONE (setTimeZoneValue | DEFAULT);
 
-setIdentityInsertStatement: {identifierTextAt(2, "IDENTITY_INSERT")}?
-    SET Identifier setIdentityInsertTarget setTsqlToggleMode;
+setIdentityInsertStatement: SET IDENTITY_INSERT setIdentityInsertTarget setTsqlToggleMode;
 setIdentityInsertTarget:
     (database=setIdentifier (Period schema=setIdentifier? Period | DoublePeriod) | schema=setIdentifier Period)?
     table=setIdentifier;
@@ -2840,14 +2837,9 @@ setIdentifier: bareIdentifier | DelimitedIdentifier | Quotted;
 
 setTsqlToggleStatement: {isTsqlProceduralSyntax()}? SET setTsqlToggleOption (Comma setTsqlToggleOption)* setTsqlToggleMode;
 // SQL Server's option names as recognized by JSqlParser 5.4 SetStatement.OnOffOption.
-setTsqlToggleOption: {identifierTextAhead(
-    "QUOTED_IDENTIFIER", "CONCAT_NULL_YIELDS_NULL", "CURSOR_CLOSE_ON_COMMIT", "ARITHABORT", "ARITHIGNORE", "FMTONLY",
-    "NOCOUNT", "NOEXEC", "NUMERIC_ROUNDABORT", "PARSEONLY", "ANSI_DEFAULTS", "ANSI_NULL_DFLT_OFF", "ANSI_NULL_DFLT_ON",
-    "ANSI_NULLS", "ANSI_PADDING", "ANSI_WARNINGS", "FORCEPLAN", "SHOWPLAN_ALL", "SHOWPLAN_TEXT", "SHOWPLAN_XML",
-    "IMPLICIT_TRANSACTIONS", "REMOTE_PROC_TRANSACTIONS", "XACT_ABORT"
-)}? Identifier;
+setTsqlToggleOption: (QUOTED_IDENTIFIER | CONCAT_NULL_YIELDS_NULL | CURSOR_CLOSE_ON_COMMIT | ARITHABORT | ARITHIGNORE | FMTONLY | NOCOUNT | NOEXEC | NUMERIC_ROUNDABORT | PARSEONLY | ANSI_DEFAULTS | ANSI_NULL_DFLT_OFF | ANSI_NULL_DFLT_ON | ANSI_NULLS | ANSI_PADDING | ANSI_WARNINGS | FORCEPLAN | SHOWPLAN_ALL | SHOWPLAN_TEXT | SHOWPLAN_XML | IMPLICIT_TRANSACTIONS | REMOTE_PROC_TRANSACTIONS | XACT_ABORT);
 // The mode ends the command; the root's trailing-word recovery must not accept a second mode.
-setTsqlToggleMode: (ON | {identifierTextAhead("OFF")}? Identifier)
+setTsqlToggleMode: (ON | OFF)
     {_input.LA(1) == Semicolon || _input.LA(1) == Token.EOF}?;
 
 resetStatement: RESET (TIME ZONE | ALL | qualifiedName);
@@ -2858,48 +2850,47 @@ sqlUtilityStatement: truncateStatement | commentOnStatement | refreshMaterialize
     | describeStatement | purgeStatement | showStatement | summarizeStatement | exasolImportStatement | exasolExportStatement;
 truncateStatement: TRUNCATE TABLE? truncateTarget (Comma truncateTarget)* truncateIdentityMode? (CASCADE | RESTRICT)?;
 truncateTarget: ONLY? tableName Asterisk?;
-truncateIdentityMode: {identifierTextAhead("RESTART", "CONTINUE")}? Identifier {identifierTextAhead("IDENTITY")}? Identifier;
-commentOnStatement: {identifierTextAhead("COMMENT")}? Identifier ON commentOnTarget IS (StringLiteralContent | NULL);
+truncateIdentityMode: (RESTART | CONTINUE) IDENTITY;
+commentOnStatement: COMMENT ON commentOnTarget IS (StringLiteralContent | NULL);
 commentOnTarget: (TABLE | VIEW) tableName | COLUMN qualifiedName;
-refreshMaterializedViewStatement: {identifierTextAhead("REFRESH")}? Identifier MATERIALIZED VIEW
+refreshMaterializedViewStatement: REFRESH MATERIALIZED VIEW
     (CONCURRENTLY tableName (WITH refreshDataKeyword)? | tableName (WITH NO? refreshDataKeyword)?);
-refreshDataKeyword: {identifierTextAhead("DATA")}? Identifier;
-analyzeStatement: {identifierTextAhead("ANALYZE")}? Identifier analyzeModifier? TABLE? tableName (Comma tableName)* analyzeHistogramClause?;
-analyzeModifier: LOCAL | {identifierTextAhead("NO_WRITE_TO_BINLOG")}? Identifier;
-analyzeHistogramClause: (UPDATE | DROP) {identifierTextAhead("HISTOGRAM")}? Identifier ON
+refreshDataKeyword: DATA;
+analyzeStatement: ANALYZE analyzeModifier? TABLE? tableName (Comma tableName)* analyzeHistogramClause?;
+analyzeModifier: LOCAL | NO_WRITE_TO_BINLOG;
+analyzeHistogramClause: (UPDATE | DROP) HISTOGRAM ON
     qualifiedName (Comma qualifiedName)* analyzeHistogramBuckets?;
-analyzeHistogramBuckets: WITH UnsignedInteger {identifierTextAhead("BUCKETS")}? Identifier;
-describeStatement: (DESC | {identifierTextAhead("DESCRIBE")}? Identifier) tableName;
-purgeStatement: {identifierTextAhead("PURGE")}? Identifier purgeTarget;
+analyzeHistogramBuckets: WITH UnsignedInteger BUCKETS;
+describeStatement: (DESC | DESCRIBE) tableName;
+purgeStatement: PURGE purgeTarget;
 purgeTarget:
       TABLE tableName
     | INDEX qualifiedName
-    | {identifierTextAhead("RECYCLEBIN", "DBA_RECYCLEBIN")}? Identifier
-    | {identifierTextAhead("TABLESPACE")}? Identifier qualifiedName (USER authorizationIdentifier)?;
-showStatement: {identifierTextAhead("SHOW")}? Identifier (showTables | showColumns | showIndex | showSetting);
-showTables: showExtended? FULL? {identifierTextAhead("TABLES")}? Identifier showDatabase? showTableFilter?;
-showExtended: {identifierTextAhead("EXTENDED")}? Identifier;
+    | (RECYCLEBIN | DBA_RECYCLEBIN)
+    | TABLESPACE qualifiedName (USER authorizationIdentifier)?;
+showStatement: SHOW (showTables | showColumns | showIndex | showSetting);
+showTables: showExtended? FULL? TABLES showDatabase? showTableFilter?;
+showExtended: EXTENDED;
 showDatabase: (FROM | IN) identifier;
 showTableFilter: LIKE pattern | WHERE valueExpression;
-showColumns: {identifierTextAhead("COLUMNS")}? Identifier FROM identifier;
+showColumns: COLUMNS FROM identifier;
 showIndex: INDEX FROM identifier;
-showSetting: {_input.LA(1) != INDEX && !identifierTextAhead("COLUMNS", "TABLES", "EXTENDED")}? (ALL | qualifiedName);
-summarizeStatement: {identifierTextAhead("SUMMARIZE")}? Identifier (directSubqueryExpression | tableName);
+showSetting: {_input.LA(1) != INDEX && !tokenAt(1, COLUMNS, TABLES, EXTENDED)}? (ALL | qualifiedName);
+summarizeStatement: SUMMARIZE (directSubqueryExpression | tableName);
 
 // Exasol data transfer: these spellings remain ordinary identifiers outside the transfer rules.
 exasolImportStatement: exasolImportKeyword
     (INTO (exasolTransferTableName exasolTransferColumnList? | exasolImportInlineTarget))?
     exasolImportSource;
-exasolImportFromItem: {_input.LA(1) == LeftParen && identifierTextAt(2, "IMPORT")}?
-    LeftParen exasolImportKeyword (INTO exasolImportInlineTarget)? exasolImportSource RightParen;
-exasolImportKeyword: {identifierTextAhead("IMPORT")}? Identifier;
+exasolImportFromItem: LeftParen exasolImportKeyword (INTO exasolImportInlineTarget)? exasolImportSource RightParen;
+exasolImportKeyword: IMPORT;
 exasolImportInlineTarget: LeftParen exasolImportColumn (Comma exasolImportColumn)* RightParen;
 exasolImportColumn: columnName dataType typeModifier* columnAttribute* | exasolImportLikeClause;
 exasolImportLikeClause: LIKE exasolTransferTableName
     (LeftParen exasolImportLikeColumn (Comma exasolImportLikeColumn)* RightParen)? createTableLikeOption*;
 exasolImportLikeColumn: exasolTransferColumnReference (AS? columnName)?
     | Asterisk | qualifiedSelectStar | derivedColumn;
-exasolExportStatement: {identifierTextAhead("EXPORT")}? Identifier
+exasolExportStatement: EXPORT
     (exasolTransferTableName exasolTransferColumnList? | subquery) exasolExportDestination;
 exasolTransferTableName: exasolTransferQualifiedName;
 exasolTransferColumnReference: exasolTransferQualifiedName;
@@ -2913,24 +2904,24 @@ exasolDbmsImportSource: exasolTransferDbmsType exasolTransferConnection
 exasolDbmsExportDestination: exasolTransferDbmsType exasolTransferConnection
     (exasolTransferRemoteTable exasolDbmsDestinationOption* | exasolTransferSqlStatement);
 exasolTransferDbmsType:
-      {identifierTextAhead("EXA", "ORA")}? Identifier
-    | {identifierTextAhead("JDBC")}? Identifier ({identifierTextAhead("DRIVER")}? Identifier EqualsOperator StringLiteralContent)?;
+      (EXA | ORA)
+    | JDBC (DRIVER EqualsOperator StringLiteralContent)?;
 exasolTransferRemoteTable: TABLE exasolTransferTableName exasolTransferColumnList?;
-exasolTransferSqlStatement: {identifierTextAhead("STATEMENT")}? Identifier StringLiteralContent;
-exasolDbmsDestinationOption: REPLACE | TRUNCATE | {identifierTextAhead("CREATED")}? Identifier BY StringLiteralContent;
+exasolTransferSqlStatement: STATEMENT StringLiteralContent;
+exasolDbmsDestinationOption: REPLACE | TRUNCATE | CREATED BY StringLiteralContent;
 
 exasolTransferConnection: AT exasolTransferConnectionAddress exasolTransferCredentials? exasolCertificateVerification?;
-exasolTransferCloudConnection: {identifierTextAt(2, "CLOUD")}? AT Identifier exasolTransferCloudStorage
+exasolTransferCloudConnection: AT CLOUD exasolTransferCloudStorage
     exasolTransferConnectionAddress exasolTransferCredentials?;
 exasolTransferCloudStorage:
-      {identifierTextAhead("NONE")}? Identifier
-    | {identifierTextAhead("AZURE")}? Identifier {identifierTextAhead("BLOBSTORAGE")}? Identifier;
+      NONE
+    | AZURE BLOBSTORAGE;
 exasolTransferConnectionAddress: identifier | StringLiteralContent;
-exasolTransferCredentials: USER StringLiteralContent {identifierTextAhead("IDENTIFIED")}? Identifier BY StringLiteralContent;
+exasolTransferCredentials: USER StringLiteralContent IDENTIFIED BY StringLiteralContent;
 exasolCertificateVerification:
-      (IGNORE | {identifierTextAhead("VERIFY")}? Identifier) {identifierTextAhead("CERTIFICATE")}? Identifier exasolTransferPublicKey?
+      (IGNORE | VERIFY) CERTIFICATE exasolTransferPublicKey?
     | exasolTransferPublicKey;
-exasolTransferPublicKey: {identifierTextAhead("PUBLIC")}? Identifier KEY StringLiteralContent;
+exasolTransferPublicKey: PUBLIC KEY StringLiteralContent;
 
 exasolFileImportSource: exasolTransferFileLocation
     (LeftParen (exasolCsvImportColumn (Comma exasolCsvImportColumn)* | exasolFbvImportColumn (Comma? exasolFbvImportColumn)*) RightParen)?
@@ -2941,66 +2932,65 @@ exasolFileExportDestination: exasolTransferFileLocation
 exasolTransferFileLocation:
       exasolLocalTransfer exasolTransferFileType exasolTransferFile+
     | exasolTransferFileType exasolConnectionFileGroup+;
-exasolTransferFileType: exasolCsvFileType | {identifierTextAhead("FBV")}? Identifier;
-exasolCsvFileType: {identifierTextAhead("CSV")}? Identifier;
-exasolLocalTransfer: LOCAL ({identifierTextAhead("SECURE")}? Identifier)?;
+exasolTransferFileType: exasolCsvFileType | FBV;
+exasolCsvFileType: CSV;
+exasolLocalTransfer: LOCAL (SECURE)?;
 exasolConnectionFileGroup: (exasolTransferCloudConnection | exasolTransferConnection) exasolTransferFile+;
-exasolTransferFile: {identifierTextAhead("FILE")}? Identifier StringLiteralContent;
+exasolTransferFile: FILE StringLiteralContent;
 exasolCsvImportColumn: exasolCsvColumnRange | UnsignedInteger exasolTransferFormat?;
 exasolCsvExportColumn: exasolCsvColumnRange | UnsignedInteger exasolTransferFormat? exasolTransferDelimit?;
 exasolCsvColumnRange:
       UnsignedInteger DoublePeriod UnsignedInteger
     | {exasolCompactCsvRangeAhead()}? DecimalLiteral (DecimalTrailingLiteral | Period UnsignedInteger);
-exasolFbvImportColumn: exasolFbvColumn | {identifierTextAhead("START")}? Identifier EqualsOperator UnsignedInteger;
+exasolFbvImportColumn: exasolFbvColumn | START EqualsOperator UnsignedInteger;
 exasolFbvColumn:
       SIZE EqualsOperator UnsignedInteger
     | exasolTransferFormat
-    | {identifierTextAhead("PADDING")}? Identifier EqualsOperator StringLiteralContent
-    | {identifierTextAhead("ALIGN")}? Identifier EqualsOperator (LEFT | RIGHT);
+    | PADDING EqualsOperator StringLiteralContent
+    | ALIGN EqualsOperator (LEFT | RIGHT);
 exasolTransferFormat: FORMAT EqualsOperator StringLiteralContent;
-exasolTransferDelimit: {identifierTextAhead("DELIMIT")}? Identifier EqualsOperator
-    {identifierTextAhead("ALWAYS", "NEVER", "AUTO")}? Identifier;
+exasolTransferDelimit: DELIMIT EqualsOperator
+    (ALWAYS | NEVER | AUTO);
 exasolFileImportOption:
-      (TRIM | {identifierTextAhead("LTRIM", "RTRIM")}? Identifier)
-    | {identifierTextAhead("SKIP")}? Identifier EqualsOperator UnsignedInteger
+      (TRIM | (LTRIM | RTRIM))
+    | SKIP_WORD EqualsOperator UnsignedInteger
     | ROW SIZE EqualsOperator UnsignedInteger
     | exasolFileCommonOption;
 exasolFileExportOption:
       REPLACE | TRUNCATE | WITH COLUMN NAMES | BOOLEAN EqualsOperator StringLiteralContent
     | exasolTransferDelimit | exasolFileCommonOption;
 exasolFileCommonOption:
-      (NULL | {identifierTextAhead("ENCODING")}? Identifier) EqualsOperator StringLiteralContent
+      (NULL | ENCODING) EqualsOperator StringLiteralContent
     | ROW SEPARATOR EqualsOperator StringLiteralContent
-    | COLUMN (SEPARATOR | {identifierTextAhead("DELIMITER")}? Identifier) EqualsOperator StringLiteralContent;
+    | COLUMN (SEPARATOR | DELIMITER) EqualsOperator StringLiteralContent;
 
-exasolTransferScript: {identifierTextAhead("SCRIPT")}? Identifier exasolTransferTableName exasolTransferConnection?
+exasolTransferScript: SCRIPT exasolTransferTableName exasolTransferConnection?
     (WITH exasolTransferScriptProperty+)?;
 exasolTransferScriptProperty: identifier EqualsOperator StringLiteralContent;
 exasolTransferErrors:
-      {identifierTextAhead("ERRORS")}? Identifier INTO exasolTransferErrorDestination
+      ERRORS INTO exasolTransferErrorDestination
       (LeftParen valueExpression RightParen)? (REPLACE | TRUNCATE)? exasolTransferRejectLimit?
     | exasolTransferRejectLimit;
 exasolTransferErrorDestination:
       (exasolLocalTransfer exasolCsvFileType | exasolCsvFileType (exasolTransferCloudConnection | exasolTransferConnection))
       exasolTransferFile
     | exasolTransferTableName;
-exasolTransferRejectLimit: {identifierTextAhead("REJECT")}? Identifier LIMIT
-    (UnsignedInteger | {identifierTextAhead("UNLIMITED")}? Identifier) ({identifierTextAhead("ERRORS")}? Identifier)?;
+exasolTransferRejectLimit: REJECT LIMIT
+    (UnsignedInteger | UNLIMITED) (ERRORS)?;
 
 callStatement:
-      CALL ((qualifiedName | callOmittedSchemaName) callStatementParams? | {_input.LA(1) == LeftParen}? callStatementParams)?
+      CALL ((qualifiedName | callOmittedSchemaName) (callStatementParams | {_input.LA(1) != LeftParen}? executeArgumentList)?
+            | callStatementParams)?
     | (EXEC | EXECUTE) (FUNCTION | PROCEDURE)? (qualifiedName | callOmittedSchemaName)?
-        ({_input.LA(1) == LeftParen}? callStatementParams | executeArgumentList)?;
+        (callStatementParams | executeArgumentList)?;
 // The omitted schema is part of the name; a colon instead starts a bind argument.
 callOmittedSchemaName: identifier (Period identifier)* DoublePeriod identifier (Period identifier)*;
-callStatementParams:
-      LeftParen (rowValueConstructorElement (Comma rowValueConstructorElement)*)? RightParen?
-    | {_input.LA(1) != LeftParen}? executeArgumentList;
+callStatementParams: LeftParen (rowValueConstructorElement (Comma rowValueConstructorElement)*)? RightParen?;
 executeArgumentList: executeArgument (Comma executeArgument)*;
 // Check the full operand after any named assignment and keep an invalid or repeated suffix out of tail recovery.
 executeArgument: (BatchVariableName EqualsOperator)? operand=rowValueConstructorElement
     ({isExecuteOutputOperand($operand.start)}? executeOutputMode)? {!executeOutputModeAhead()}?;
-executeOutputMode: OUTPUT | {identifierTextAhead("OUT")}? Identifier;
+executeOutputMode: OUTPUT | OUT;
 
 // unknown keyword, data type or function name
 anyWord: actualIdentifier;
@@ -3015,8 +3005,7 @@ functionCallExpression: core=functionCallCore
         nthValueFromClause nullTreatment? overClause | overClause)?;
 nthValueFromClause: FROM (FIRST|LAST);
 functionCallCore:
-    ({_input.LA(1) == COUNT && _input.LA(2) == LeftParen}?
-        functionCallTargetName LeftParen Asterisk inCallFilterClause
+    (COUNT LeftParen Asterisk inCallFilterClause
     | approximateCallPrefix? functionCallTargetName LeftParen
         (Asterisk|functionSetQuantifier? functionCallOperand ((Comma|{!nullTreatmentAhead()}? anyWord) functionCallOperand)*
             (nullTreatment aggregateOrderByClause?|aggregateOrderByClause nullTreatment?)?
@@ -3094,8 +3083,8 @@ WHERE f.payload in ['naturalJoinTerm','searchCondition','selectSublist','tableRe
 */
 anyUnexpected: ((~(LeftParen|RightParen|Period|Semicolon|Comma|PipeArrow|
   THEN|WHEN|END|ELSE|ELSEIF|ELSIF|GROUP|HAVING|QUALIFY|WINDOW|UNION|EXCEPT|MINUS|WITH|INTERSECT|ORDER|ON|USING|WHERE|INTO|FROM|LIMIT|OFFSET|FETCH
-   |RETURNING|RETURN|OUTPUT|OPTION|PREFERRING|FOR|OPTIMIZE|EMIT|PROCEDURE|LATERAL|GLOBAL|Identifier
-))|({!clickHouseSelectBoundaryAhead()}? Identifier)|({!queryTailKeywordAhead()}? (FOR|OPTIMIZE))
+   |RETURNING|RETURN|OUTPUT|OPTION|PREFERRING|FOR|OPTIMIZE|EMIT|PROCEDURE|LATERAL|GLOBAL|Identifier|FINAL|PREWHERE|SETTINGS
+))|({!clickHouseSelectBoundaryAhead()}? (Identifier|FINAL|PREWHERE|SETTINGS))|({!queryTailKeywordAhead()}? (FOR|OPTIMIZE))
    |({!emitClauseAhead()}? EMIT)|({!procedureAnalyseAhead()}? PROCEDURE)
    |({_input.LA(2) != VIEW}? LATERAL)
    |({!clickHouseGlobalJoinAhead()}? GLOBAL)
@@ -3104,6 +3093,7 @@ anyUnexpected: ((~(LeftParen|RightParen|Period|Semicolon|Comma|PipeArrow|
 tableHintKeywords: WITH | UPDATE | IN | KEY | JOIN | ORDER BY | GROUP BY;
 
 nonReserved: expressionKeyword | typeNameKeyword | callModeKeyword | COMMITTED | REPEATABLE | SERIALIZABLE | TYPE | UNCOMMITTED |
+    contextualWord |
     DISTRIBUTE | SORT | HOPPING | SIZE | ADVANCE | EMIT | CHANGES |
     CURRENT_USER | SESSION_USER | SYSTEM_USER | USER | VALUE | RIGHT | LEFT |
     DATE | DATABASE | YEAR | MONTH | DAY | HOUR | MINUTE | SECOND | ZONE |
@@ -3145,8 +3135,8 @@ routineCreateModifier: DEFINER EqualsOperator qualifiedName|TEMP|TEMPORARY|
      this.getInputStream().LA(1) != SQLStandardLexer.TRIGGER &&
      this.getInputStream().LA(1) != SQLStandardLexer.ROLE &&
      this.getInputStream().LA(1) != SQLStandardLexer.USER &&
-     !(identifierTextAhead("PUBLIC") && _input.LA(2) == SYNONYM) &&
-      !identifierTextAhead("EXTENSION", "PUBLICATION", "SUBSCRIPTION")}? anyWord;
+     !((_input.LA(1) == PUBLIC) && _input.LA(2) == SYNONYM) &&
+      !tokenAt(1, EXTENSION, PUBLICATION, SUBSCRIPTION)}? anyWord;
 routineDefinition: routineSignature routinePreamble? routineTrailing?
     | routinePreamble routineTrailing?
     | routineTrailing;
@@ -3161,10 +3151,9 @@ routineBodyTokens: (~(Semicolon|LANGUAGE|BEGIN|DECLARE|DoubleDollar|Dollar))+;
 
 createTriggerStatement:
       CREATE CONSTRAINT TRIGGER qualifiedName AFTER triggerEventList
-        // Keep ON in the existing header node so trigger recognition still sees the target table.
-        {_input.LA(1) == ON}? triggerHeaderPart triggerConstraintFromClause? constraintAttributes?
+        constraintTriggerTarget triggerConstraintFromClause? constraintAttributes?
         triggerConstraintRowOrientation triggerWhenClause?
-        {_input.LA(1) == EXECUTE && (_input.LA(2) == FUNCTION || _input.LA(2) == PROCEDURE)}? triggerBody
+        constraintTriggerBody
     | (CREATE (OR (REPLACE|ALTER))?|RECREATE)
         (mysqlTriggerDefiner | {_input.LA(1) != DEFINER || _input.LA(2) != EqualsOperator}? routineCreateModifier)*
         TRIGGER (IF NOT EXISTS)? qualifiedName triggerHeaderPart* triggerBody?;
@@ -3173,14 +3162,14 @@ dropTriggerStatement: DROP TRIGGER ifExistsSpec? qualifiedName (ON tableName)? (
 triggerHeaderPart: (BEFORE|AFTER|INSTEAD OF) triggerEventList?
     | ON tableName
     | FOR (EACH ROW mysqlTriggerOrder? | ROW | EACH? triggerStatementOrientation
-        | {_input.LA(2) == Period || (_input.LA(1) != ROW && !identifierTextAhead("STATEMENT"))}? tableName)
+        | {_input.LA(2) == Period || (_input.LA(1) != ROW && !(_input.LA(1) == STATEMENT))}? tableName)
     | REFERENCING triggerTransition+ | triggerWhenClause | anyWord | routineSignature;
 triggerEventList: triggerEvent (OR triggerEvent)*;
 triggerEvent: INSERT|UPDATE (OF columnNameList)?|DELETE|TRUNCATE|TRIGGER|anyWord;
 triggerTransition: (NEW|OLD) (ROW|TABLE)? AS? identifier;
 triggerConstraintFromClause: FROM tableName;
 triggerConstraintRowOrientation: FOR EACH? ROW;
-triggerStatementOrientation: {identifierTextAhead("STATEMENT")}? Identifier;
+triggerStatementOrientation: STATEMENT;
 triggerWhenClause: WHEN LeftParen valueExpression RightParen;
 
 mysqlTriggerDefiner: mysqlDefiner;
@@ -3188,7 +3177,7 @@ mysqlDefiner: DEFINER EqualsOperator (CURRENT_USER LeftParen RightParen | trigge
 triggerDefinerAccountPart: qualifiedName | StringLiteralContent;
 // The lexer already combines @ and a bare host name into a single token.
 triggerDefinerHost: At triggerDefinerAccountPart | BatchVariableName;
-mysqlTriggerOrder: {identifierTextAhead("FOLLOWS", "PRECEDES")}? Identifier qualifiedName;
+mysqlTriggerOrder: (FOLLOWS | PRECEDES) qualifiedName;
 triggerBody: (AS|IS)? (dollarQuotedBody|characterStringLiteral|firebirdBlock|proceduralTryCatch|proceduralBlock
     |callStatement|triggerSetStatement|routineBodyTokens);
 triggerSetStatement: SET triggerRowAssignment (Comma triggerRowAssignment)*;
@@ -3218,14 +3207,14 @@ proceduralBlock: (DECLARE proceduralDeclarations)? BEGIN (NOT? ATOMIC)? procedur
 proceduralDeclarations: (proceduralDeclaration Semicolon)*;
 proceduralStatements: (proceduralStatement Semicolon?)*;
 proceduralStatement: proceduralTryCatch|proceduralBlock|proceduralIf|proceduralCase|proceduralLoop|proceduralRepeat|localRoutineDeclaration
-    |cursorDeclaration|cursorOperation|localRelationDeclaration|{this.getInputStream().LA(1) == SQLStandardLexer.DECLARE}? localVariableDeclaration
+    |cursorDeclaration|cursorOperation|localRelationDeclaration|declaredLocalVariable
     |createTableStatement|dropTableStatement|selectStatementSingleRow|directSqlDataStatement
     |callStatement|variableAssignmentStatement|oracleBlockStatement|proceduralStatementTokens;
 oracleBlockStatement: oracleBlockAssignment | oracleBlockNullStatement
     | {oracleBlockStatementsSupported}? oracleBlockImplicitCall;
 oracleBlockAssignment: (qualifiedName | namedParameter) Colon EqualsOperator valueExpression;
 oracleBlockNullStatement: NULL;
-oracleBlockImplicitCall: {_input.LA(1) != RETURN && !identifierTextAhead("RAISE", "GOTO", "EXIT", "CONTINUE")}?
+oracleBlockImplicitCall: {_input.LA(1) != RETURN && !tokenAt(1, RAISE, GOTO, EXIT, CONTINUE)}?
     qualifiedName (LeftParen (rowValueConstructorElement (Comma rowValueConstructorElement)*)? RightParen)?
     {_input.LA(1) == Semicolon}?;
 localRoutineDeclaration: (FUNCTION|PROCEDURE|PROC) qualifiedName routineDefinition;
@@ -3264,15 +3253,11 @@ cursorName: identifier;
 cursorFetchDirection: NEXT|PRIOR|FIRST|LAST|RELATIVE signedNumericLiteral?;
 localRelationDeclaration: DECLARE cursorName AS? TABLE tableElementList[false]?
     | DECLARE (GLOBAL|LOCAL)? (TEMPORARY|TEMP) TABLE (IF NOT EXISTS)? tableName? tableElementList[false]?;
-localVariableDeclaration: DECLARE? VARIABLE? (
-    localTypedVariable (Comma localTypedVariable)*
-    | identifier (Comma identifier)+ localVariableType? (DEFAULT valueExpression)?
-    | identifier (DEFAULT valueExpression)?
-);
+localVariableDeclaration: DECLARE? localVariableDeclarationContents;
 // Native conditions have no permissive anyUnexpected tail: otherwise BEGIN/SELECT can become part of the condition.
 nativeProceduralCondition: valueExpression;
 firebirdBlock: {isFirebirdProceduralSyntax()}?
-    ({this.getInputStream().LA(1) == SQLStandardLexer.DECLARE}? localVariableDeclaration Semicolon)* proceduralBlock;
+    (declaredLocalVariable Semicolon)* proceduralBlock;
 localTypedVariable: identifier (AS localVariableType? | localVariableType)
     ((Colon? EqualsOperator|DEFAULT) valueExpression)?;
 // UNTIL ends the body, rather than being consumed by a permissive unknown statement.
@@ -3299,7 +3284,7 @@ proceduralDeclaration: oracleRestrictedVariableDeclaration|localVariableDeclarat
 oracleRestrictedVariableDeclaration: identifier
     (oracleConstantKeyword localVariableType columnConstraintNotNull? | localVariableType columnConstraintNotNull)
     (Colon EqualsOperator | DEFAULT) valueExpression;
-oracleConstantKeyword: {identifierTextAhead("CONSTANT")}? Identifier;
+oracleConstantKeyword: CONSTANT;
 explainStatement: EXPLAIN (explainOption* explainableSqlQueryBody | explainOption* explainTarget);
 explainOption: QUERY PLAN                        // SQLite
     | PLAN FOR?                                 // Oracle, DB2, HANA, ClickHouse
@@ -3313,14 +3298,13 @@ explainOption: QUERY PLAN                        // SQLite
 explainOptionItem: explainNamedOption | anyWord (EqualsOperator? explainOptionValue)?;
 explainOptionList: LeftParen (explainOptionItem (Comma explainOptionItem?)* | Comma)? RightParen;
 explainNamedOption:
-      {identifierTextAhead("VERBOSE") && identifierTextAt(2, "JSON")}? Identifier explainFormatName
-    | {identifierTextAhead("ANALYZE", "VERBOSE", "COSTS", "BUFFERS", "TIMING", "SUMMARY", "SETTINGS", "WAL",
-          "GENERIC_PLAN", "MEMORY")}? Identifier explainBooleanValue?
+      VERBOSE explainJsonFormatName
+    | (ANALYZE | VERBOSE | COSTS | BUFFERS | TIMING | SUMMARY | SETTINGS | WAL | GENERIC_PLAN | MEMORY) explainBooleanValue?
     | FORMAT EqualsOperator? explainFormatName?
-    | {identifierTextAhead("SERIALIZE")}? Identifier (BINARY | {identifierTextAhead("NONE", "TEXT")}? Identifier)?;
-explainFormatName: {identifierTextAhead("TEXT", "XML", "JSON", "YAML")}? Identifier;
+    | SERIALIZE (BINARY | (NONE | TEXT))?;
+explainFormatName: (TEXT | XML | explainJsonFormatName | YAML);
 explainBooleanValue:
-      TRUE | FALSE | ON | {identifierTextAhead("OFF")}? Identifier
+      TRUE | FALSE | ON | OFF
     | UnsignedInteger;
 explainOptionValue: anyWord|literal|TRUE|FALSE|ON;
 explainTarget: qualifiedName (identifier|StringLiteralContent|Asterisk)? // EXPLAIN table [column or wildcard]
@@ -3378,3 +3362,65 @@ googleSqlPairedRangeType: RANGE LessThanOperator (DATE|DATETIME|TIMESTAMP) Shift
 googleSqlType: googleSqlStructType | googleSqlArrayType | rangeLiteralType
     | qualifiedTypedLiteralName googleSqlTypeParameters?;
 googleSqlTypeParameters: LeftParen UnsignedInteger (Comma UnsignedInteger)? RightParen;
+
+// Positions that accept ordinary names but not other non-reserved keyword tokens.
+plainIdentifier: Identifier | contextualWord;
+contextualWord: ACCESS | ACTIVE | ADMIN | ADVISE | AGGREGATE | ALGORITHM | ALIGN | ALLOW
+    | ALLOW_ENCRYPTED_VALUE_MODIFICATIONS | ALWAYS | ANALYSE | ANALYZE | ANSI_DEFAULTS | ANSI_NULLS
+    | ANSI_NULL_DFLT_OFF | ANSI_NULL_DFLT_ON | ANSI_PADDING | ANSI_WARNINGS | APPEND_ONLY | APPLY | ARCHIVE
+    | ARITHABORT | ARITHIGNORE | ASOF | ATTACH | ATTRIBUTE | AUTO | AZURE | BACKUP | BASE64 | BERNOULLI | BLOB
+    | BLOBSTORAGE | BRANCH | BREADTH | BROADCAST | BROWSE | BUCKETS | BUCKET_COUNT | BUFFERS | BUFFER_CACHE
+    | BYPASSRLS | BYTE | CACHE | CANONICAL | CERTIFICATE | CHANGE | CHARSET | CHECKPOINT | CHECK_CONSTRAINTS
+    | CLASS | CLOB | CLOUD | CLUSTERED | COLLATION | COLUMNS | COMMENT | COMMENTS | COMPLETION | COMPRESSION
+    | CONCAT_NULL_YIELDS_NULL | CONDITIONAL | CONFIGURATION | CONFLICT | CONNECT | CONNECTION | CONSTANT
+    | CONTINUE | CONVERSION | COSTS | CREATED | CREATEDB | CREATEROLE | CS | CSV | CURRENT_ROLE
+    | CURSOR_CLOSE_ON_COMMIT | CYCLE | DATA | DAYS | DAY_HOUR | DAY_MINUTE | DAY_SECOND | DBA_RECYCLEBIN | DDL
+    | DEFAULTS | DELAYED | DELIMIT | DELIMITER | DEPTH | DESCRIBE | DETACH | DICTIONARY | DIRECTORY | DISABLE
+    | DISALLOW | DISCARD | DISCONNECT | DISTINCTROW | DISTRIBUTED | DML | DOMAIN | DRIVER | DUMP | DUMPFILE
+    | DUPLICATE | ELEMENTS | ENABLE | ENCLOSED | ENCODING | ENCRYPTED | ENCRYPTION | ENDS | ENFORCED | ENGINE
+    | ENUM | ERRORS | ESCAPED | EVENT | EVERY | EXA | EXCHANGE | EXCLUDING | EXCLUSIVE | EXIT | EXPLICIT
+    | EXPORT | EXTEND | EXTENDED | EXTENSION | EXTERNALLY | FAMILY | FBV | FIELDS | FILE | FILL | FINAL
+    | FINALIZE | FIRE_TRIGGERS | FLASH_CACHE | FLUSH | FMTONLY | FOLLOWS | FORCE | FORCEPLAN | FULLTEXT
+    | FUNCTIONS | G_WORD | GENERIC_PLAN | GLOBALLY | GOTO | GRACE | GRANT | GRANTED | GUARD | HASH | HIGH
+    | HIGH_PRIORITY | HISTOGRAM | HISTORY | HOURS | HOUR_MINUTE | HOUR_SECOND | IDENTIFIED | IDENTITY
+    | IDENTITY_INSERT | IMPLICIT_TRANSACTIONS | IMPORT | INCLUDE | INCLUDE_NULL_VALUES | INCLUDING | INCREMENT
+    | INDEXES | INFORMATION | INHERIT | INOUT | INTERLEAVE | INTERPOLATE | INVERSE | INVISIBLE | JDBC | JSON
+    | JSON_TABLE | K_WORD | KEEP_NULLS | KEYS | KEY_BLOCK_SIZE | KILL | LAX | LESS | LINEAR | LINES | LINK | LIST
+    | LOCKED | LOG | LOGFILE | LOGIN | LOW | LOW_PRIORITY | LTRIM | M_WORD | MAINTAIN | MATCHING | MAXVALUE
+    | MAX_ROWS | MEMORY | METHOD | MILLISECOND | MILLISECONDS | MINUTES | MINUTE_SECOND | MINVALUE | MIN_ROWS
+    | MODIFY | MODULUS | MOVEMENT | MULTIRANGE_TYPE_NAME | NCLOB | NESTED | NEVER | NOBYPASSRLS | NOCACHE
+    | NOCOUNT | NOCREATEDB | NOCREATEROLE | NOCYCLE | NOEXEC | NOINHERIT | NOKEEP | NOLOCK | NOLOGIN
+    | NOMAXVALUE | NOMINVALUE | NONCLUSTERED | NONE | NOORDER | NOREPLICATION | NOSUPERUSER | NOTHING
+    | NOVALIDATE | NOWAIT | NO_WRITE_TO_BINLOG | NULL_FILTERED | NUMERIC_ROUNDABORT | OBJECTS | OFF | OMIT
+    | OPERATOR | OPTIONALLY | OPTIONS | ORA | ORDINALITY | OUT | OUTFILE | OVERRIDING | OVERWRITE | OWNED
+    | OWNER | PADDING | PARALLEL | PARAMETER | PARENT | PARSEONLY | PARSER | PARTITIONING | PARTITIONS
+    | PASSWORD | PATH | PERIOD | PERMISSIVE | PIVOT | PLUS | POLICY | PORTION | POST_TRANSACTION | PRECEDES
+    | PREWHERE | PRIVILEGES | PROCEDURAL | PROCEDURES | PUBLIC | PUBLICATION | PURGE | QUARTER | QUICK
+    | QUIESCE | QUOTED_IDENTIFIER | QUOTES | RAISE | RANDOM | RAW | REBUILD | RECOVERY | RECYCLEBIN | REFRESH
+    | REGISTER | REJECT | REMAINDER | REMOTE | REMOTE_PROC_TRANSACTIONS | REMOVE | REORGANIZE | REPAIR
+    | REPLICA | REPLICATION | RESTART | RESTRICTED | RESTRICTIVE | RESUMABLE | RESUME | REVOKE | ROOT | ROUTINE
+    | ROUTINES | ROWS_PER_BATCH | ROW_FORMAT | RR | RS | RTRIM | SAMPLE | SCALAR | SCALARS | SCHEDULE | SCHEMAS
+    | SCOPE | SCRIPT | SEARCH | SECONDS | SECURE | SECURITY | SEED | SEMI | SEQUENCES | SERIAL | SERIALIZE
+    | SERVER | SETTINGS | SHARE | SHARED_POOL | SHOW | SHOWPLAN_ALL | SHOWPLAN_TEXT | SHOWPLAN_XML | SHUFFLE
+    | SHUTDOWN | SIBLINGS | SID | SIMPLE | SKIP_WORD | SLAVE | SOURCE | SPATIAL | SPFILE | SQL_CACHE
+    | SQL_CALC_FOUND_ROWS | SQL_NO_CACHE | STALENESS | START | STARTING | STARTS | STATEMENT | STATISTICS
+    | STEP | STORAGE | STREAM | STRICT | STRING | SUBPARTITION | SUBPARTITIONS | SUBSCRIPTION | SUBTYPE
+    | SUBTYPE_DIFF | SUBTYPE_OPCLASS | SUMMARIZE | SUMMARY | SUPERUSER | SUSPEND | SWITCH | SYSID | SYSTEM
+    | SYSTEM_TIME | SYSTEM_VERSION | TABLES | TABLESAMPLE | TABLESPACE | TABLOCK | TARGET | TEMPLATE
+    | TERMINATED | TEXT | THAN | TIMEOUT | TIMING | TRANSFORM | TUMBLING | TYPES | UNCONDITIONAL | UNLIMITED
+    | UNLOGGED | UNPIVOT | UNQUIESCE | UR | USAGE | UTF16 | UTF32 | UTF8 | VALID | VALIDATE | VALIDATION
+    | VARCHAR2 | VARIADIC | VERBOSE | VERIFY | VERSION | VISIBLE | VOLATILE | WAIT | WAL | WEEK
+    | WITHOUT_ARRAY_WRAPPER | WRAPPER | XACT_ABORT | XML | XMLDATA | XMLSCHEMA | XMLTABLE | XSINIL | YAML
+    | YEAR_MONTH | YES;
+
+joinOnSpecification: joinCondition additionalJoinCondition*;
+constraintTriggerTarget: ON tableName;
+constraintTriggerBody: EXECUTE (FUNCTION | PROCEDURE) (qualifiedName | callOmittedSchemaName)?
+    (callStatementParams | executeArgumentList)?;
+declaredLocalVariable: DECLARE localVariableDeclarationContents;
+localVariableDeclarationContents: VARIABLE? (
+    localTypedVariable (Comma localTypedVariable)*
+    | identifier (Comma identifier)+ localVariableType? (DEFAULT valueExpression)?
+    | identifier (DEFAULT valueExpression)?
+);
+explainJsonFormatName: JSON;

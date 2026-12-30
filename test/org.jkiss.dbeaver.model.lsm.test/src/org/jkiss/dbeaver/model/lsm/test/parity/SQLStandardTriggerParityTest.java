@@ -38,13 +38,13 @@ class SQLStandardTriggerParityTest {
         Assertions.assertNotNull(trigger.CONSTRAINT());
         Assertions.assertNotNull(trigger.AFTER());
         Assertions.assertEquals("UPDATE", trigger.triggerEventList().getText());
-        Assertions.assertEquals(List.of("ONlogistics.parcels"), trigger.triggerHeaderPart().stream().map(ParseTree::getText).toList());
-        Assertions.assertEquals("logistics.parcels", trigger.triggerHeaderPart(0).tableName().getText());
+        Assertions.assertEquals("ONlogistics.parcels", trigger.constraintTriggerTarget().getText());
+        Assertions.assertEquals("logistics.parcels", trigger.constraintTriggerTarget().tableName().getText());
         Assertions.assertEquals("logistics.slots", trigger.triggerConstraintFromClause().tableName().getText());
         Assertions.assertEquals("DEFERRABLEINITIALLYDEFERRED", trigger.constraintAttributes().getText());
         Assertions.assertEquals("FOREACHROW", trigger.triggerConstraintRowOrientation().getText());
         Assertions.assertEquals("OLD.slot_no<>NEW.slot_no", trigger.triggerWhenClause().valueExpression().getText());
-        Assertions.assertEquals("EXECUTEFUNCTIONlogistics.validate_slot('parcel',21)", trigger.triggerBody().callStatement().getText());
+        Assertions.assertEquals("EXECUTEFUNCTIONlogistics.validate_slot('parcel',21)", trigger.constraintTriggerBody().getText());
     }
 
     @Test
@@ -54,10 +54,11 @@ class SQLStandardTriggerParityTest {
                 NOT DEFERRABLE INITIALLY IMMEDIATE FOR ROW EXECUTE PROCEDURE verify_parcel()
             """);
 
+        Assertions.assertEquals("parcels", trigger.constraintTriggerTarget().tableName().getText());
         Assertions.assertNull(trigger.triggerConstraintFromClause());
         Assertions.assertEquals("NOTDEFERRABLEINITIALLYIMMEDIATE", trigger.constraintAttributes().getText());
         Assertions.assertEquals("FORROW", trigger.triggerConstraintRowOrientation().getText());
-        Assertions.assertEquals("EXECUTEPROCEDUREverify_parcel()", trigger.triggerBody().callStatement().getText());
+        Assertions.assertEquals("EXECUTEPROCEDUREverify_parcel()", trigger.constraintTriggerBody().getText());
     }
 
     @Test

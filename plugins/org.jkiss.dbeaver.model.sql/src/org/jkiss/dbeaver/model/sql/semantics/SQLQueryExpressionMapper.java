@@ -285,16 +285,20 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
                              || childNode.getNodeKindId() == SQLStandardParser.RULE_applyJoinTerm;
                         source = switch (childNode.getNodeKindId()) {
                             case SQLStandardParser.RULE_naturalJoinTerm -> {
-                                Optional<STMTreeNode> joinSpecificationNode = Optional.ofNullable(childNode.findFirstChildOfName(STMKnownRuleNames.joinSpecification));
-                                Optional<STMTreeNode> joinConditionNode = joinSpecificationNode.map(cn -> cn.findFirstChildOfName(STMKnownRuleNames.joinCondition));
+                                Optional<STMTreeNode> joinSpecificationNode =
+                                    Optional.ofNullable(childNode.findFirstChildOfName(STMKnownRuleNames.joinSpecification));
+                                Optional<STMTreeNode> onSpecificationNode = joinSpecificationNode
+                                    .map(specification -> specification.findFirstChildOfName(STMKnownRuleNames.joinOnSpecification))
+                                    .or(() -> Optional.ofNullable(childNode.findFirstChildOfName(STMKnownRuleNames.joinOnSpecification)));
+                                Optional<STMTreeNode> joinConditionNode =
+                                    onSpecificationNode.map(specification -> specification.findFirstChildOfName(STMKnownRuleNames.joinCondition));
                                 try (SQLQueryModelRecognizer.LexicalScopeHolder condScope = r.openScope()) {
-                                    if (joinSpecificationNode.isPresent()) {
+                                    if (joinSpecificationNode.isPresent() || onSpecificationNode.isPresent()) {
                                         if (joinConditionNode.isPresent()) {
-                                            joinSpecificationNode.map(cn -> cn.findFirstNonErrorChild())
-                                                .map(cn -> cn.findFirstNonErrorChild()) // condition scope starts after the ON keyword when present
-                                                .filter(cn -> cn instanceof STMTreeTermNode) // after the whitespace following the inclusive end position
-                                                .ifPresent(kw -> condScope.lexicalScope.setInterval(Interval.of(kw.getRealInterval().b + 2, Integer.MAX_VALUE)));
-                                             STMTreeNode specification = joinSpecificationNode.get();
+                                             joinConditionNode.map(cn -> cn.findFirstNonErrorChild()) // condition scope starts after ON
+                                                 .filter(cn -> cn instanceof STMTreeTermNode) // after the whitespace following the inclusive end position
+                                                 .ifPresent(kw -> condScope.lexicalScope.setInterval(Interval.of(kw.getRealInterval().b + 2, Integer.MAX_VALUE)));
+                                              STMTreeNode specification = onSpecificationNode.get();
                                              var conditions = new ArrayList<SQLQueryValueExpression>();
                                              joinConditionNode.map(cn -> cn.findFirstChildOfName(STMKnownRuleNames.searchCondition))
                                                  .ifPresent(cn -> conditions.add(r.collectValueExpression(cn, condScope.lexicalScope)));

@@ -1425,17 +1425,19 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
 
     @Test
     void bindsRepeatedJoinPredicatesAgainstBothInputs() {
-        String sql = "SELECT a.ID FROM (SELECT 1 AS ID, 2 AS REV) a JOIN (SELECT 1 AS ID, 2 AS REV) b "
-            + "ON a.ID = b.ID ON a.REV = b.REV";
-        var context = createContext(new VoidProgressMonitor());
-        var model = SQLQueryModelRecognizer.recognizeQuery(context, sql);
-        Assertions.assertNotNull(model);
-        for (String column : List.of("a.ID", "b.ID", "a.REV", "b.REV")) {
-            var reference = Assertions.assertInstanceOf(
-                SQLQueryValueReferenceExpression.class, model.findNodeContaining(sql.lastIndexOf(column) + 2));
-            Assertions.assertNotNull(reference.getColumnIfTrivialExpression(), column);
+        for (String window : List.of("", "WITHIN 1 HOUR ")) {
+            String sql = "SELECT a.ID FROM (SELECT 1 AS ID, 2 AS REV) a JOIN (SELECT 1 AS ID, 2 AS REV) b "
+                + window + "ON a.ID = b.ID ON a.REV = b.REV";
+            var context = createContext(new VoidProgressMonitor());
+            var model = SQLQueryModelRecognizer.recognizeQuery(context, sql);
+            Assertions.assertNotNull(model);
+            for (String column : List.of("a.ID", "b.ID", "a.REV", "b.REV")) {
+                var reference = Assertions.assertInstanceOf(
+                    SQLQueryValueReferenceExpression.class, model.findNodeContaining(sql.lastIndexOf(column) + 2));
+                Assertions.assertNotNull(reference.getColumnIfTrivialExpression(), column);
+            }
+            Assertions.assertTrue(context.getProblems().isEmpty(), context.getProblems().toString());
         }
-        Assertions.assertTrue(context.getProblems().isEmpty(), context.getProblems().toString());
     }
 
     @Test
@@ -2236,6 +2238,28 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
     }
 
     @Test
+    void collectsCountNameWithAnInCallFilter() {
+        var model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()),
+            "SELECT COUNT(* WHERE id > 0) FROM stock");
+        Assertions.assertNotNull(model);
+        Assertions.assertTrue(model.getAllSymbols().stream().anyMatch(symbol -> symbol.getRawName().equals("COUNT")));
+    }
+
+    @Test
+    void collectsNamesOfSpecializedCastTypes() {
+        var context = createContext(new VoidProgressMonitor());
+        var model = SQLQueryModelRecognizer.recognizeQuery(context, """
+            SELECT CAST(NULL AS XML(DOCUMENT dbo.catalog)),
+                   CAST(NULL AS VARCHAR2(10 CHAR)),
+                   CAST(NULL AS BLOB(2M))
+            """);
+        Assertions.assertNotNull(model);
+        for (String name : List.of("XML", "VARCHAR2", "BLOB")) {
+            Assertions.assertTrue(model.getAllSymbols().stream().anyMatch(symbol -> symbol.getRawName().equals(name)), name);
+        }
+    }
+
+    @Test
     void recognizesMySqlArrayCastSpellingAndElementType() throws DBException {
         var monitor = new VoidProgressMonitor();
         String sql = "SELECT CAST(1 AS UNSIGNED ARRAY)";
@@ -3022,6 +3046,17 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
     @Test
     public void proceduralCancellationDoesNotReturnPartialModel() {
         assertCancellationAtEveryCheckpoint("CREATE PROCEDURE p AS BEGIN DECLARE v int; SELECT v; END");
+    }
+
+    @Test
+    void modelsConstraintTriggerTargetAndExecution() {
+        var model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()),
+            "CREATE CONSTRAINT TRIGGER enforce_stock AFTER INSERT ON inventory.stock "
+                + "FOR EACH ROW EXECUTE FUNCTION inventory.check_stock()");
+        Assertions.assertNotNull(model);
+        var trigger = Assertions.assertInstanceOf(SQLQueryTriggerCreateModel.class, model.getQueryModel());
+        Assertions.assertNotNull(trigger.getTable());
+        Assertions.assertTrue(model.getAllSymbols().stream().anyMatch(symbol -> symbol.getRawName().equals("check_stock")));
     }
 
     @Test

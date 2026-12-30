@@ -53,7 +53,8 @@ public final class SQLQueryEmbeddedStatement extends SQLQueryStatementModel {
             case SQLStandardParser.RULE_selectStatementSingleRow -> recognizer.collectQueryExpression(node);
             case SQLStandardParser.RULE_dropTableStatement -> SQLQueryTableDropModel.recognize(recognizer, node, false);
             case SQLStandardParser.RULE_createTableStatement -> SQLQueryTableCreateModel.recognize(recognizer, node);
-            case SQLStandardParser.RULE_callStatement -> SQLQueryCallModel.recognize(recognizer, node);
+            case SQLStandardParser.RULE_callStatement, SQLStandardParser.RULE_constraintTriggerBody ->
+                SQLQueryCallModel.recognize(recognizer, node);
             default -> null;
         };
         return new SQLQueryEmbeddedStatement(node, sql);
