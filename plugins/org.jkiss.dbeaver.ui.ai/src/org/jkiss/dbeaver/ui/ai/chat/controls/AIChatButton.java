@@ -32,7 +32,7 @@ final class AIChatButton extends Canvas {
         super(parent, SWT.DOUBLE_BUFFERED);
         setActionName(name, actionName);
         setCursor(getDisplay().getSystemCursor(SWT.CURSOR_HAND));
-        Runnable activate = () -> {
+        final Runnable activate = () -> {
             if (isEnabled()) {
                 action.run();
             }

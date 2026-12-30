@@ -29,6 +29,7 @@ import org.eclipse.swt.dnd.FileTransfer;
 import org.eclipse.swt.dnd.ImageTransfer;
 import org.eclipse.swt.events.KeyAdapter;
 import org.eclipse.swt.events.KeyEvent;
+import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.ImageData;
 import org.eclipse.swt.graphics.Rectangle;
@@ -39,6 +40,7 @@ import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.ui.IWorkbenchPartSite;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.ai.AIChatConversation;
 import org.jkiss.dbeaver.model.ai.AIChatListener;
 import org.jkiss.dbeaver.model.ai.AIChatMessage;
@@ -192,8 +194,8 @@ public class PromptComposite extends Composite {
         promptText.addListener(SWT.Resize, event -> updatePromptEditorSize());
         promptText.addPaintListener(event -> {
             if (promptText.getCharCount() == 0 && promptText.isEnabled()) {
-                event.gc.setForeground(promptText.getForeground());
-                event.gc.setAlpha(150);
+                event.gc.setForeground(getForeground());
+                event.gc.setAlpha(215);
                 promptHint.draw(event.gc, promptText.getLeftMargin() + 1, promptText.getTopMargin());
             }
         });
@@ -228,8 +230,23 @@ public class PromptComposite extends Composite {
         setTabList(new Control[]{promptText, attachButton, selectors, sendButton, imageAttachments});
     }
 
+    // Eclipse can restyle the panel after the workbench theme notification.
+    @Override
+    public void setBackground(@Nullable Color color) {
+        super.setBackground(color);
+        applyEditorColors();
+    }
+
+    @Override
+    public void setForeground(@Nullable Color color) {
+        super.setForeground(color);
+        applyEditorColors();
+    }
+
     void applyEditorColors() {
-        // StyledText paints with system list colors unless explicitly given the themed panel colors.
+        if (selectors == null || selectors.isDisposed()) {
+            return;
+        }
         promptText.setBackground(getBackground());
         promptText.setForeground(getForeground());
         selectors.applyPromptColors();
@@ -248,7 +265,7 @@ public class PromptComposite extends Composite {
     }
 
     private void paintButton(@NotNull GC gc, @NotNull AIChatButton button) {
-        int center = BUTTON_SIZE / 2;
+        final int center = BUTTON_SIZE / 2;
         gc.setAntialias(SWT.ON);
         gc.setLineCap(SWT.CAP_ROUND);
         gc.setLineJoin(SWT.JOIN_ROUND);

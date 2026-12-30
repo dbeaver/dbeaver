@@ -40,7 +40,6 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Listener;
 import org.eclipse.ui.progress.IProgressConstants;
-import org.eclipse.ui.themes.IThemeManager;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -172,15 +171,6 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
         if (promptComposite != null) {
             promptComposite.applyEditorColors();
             promptComposite.updatePromptEditorSize();
-            BaseThemeSettings.instance.addPropertyListener(
-                IThemeManager.CHANGE_CURRENT_THEME,
-                s -> UIUtils.asyncExec(() -> {
-                    if (!promptComposite.isDisposed()) {
-                        promptComposite.applyEditorColors();
-                    }
-                }),
-                promptComposite
-            );
             BaseThemeSettings.instance.addPropertyListener(
                 UIFonts.DBeaver.MAIN_FONT,
                 s -> promptComposite.updatePromptEditorSize(),
