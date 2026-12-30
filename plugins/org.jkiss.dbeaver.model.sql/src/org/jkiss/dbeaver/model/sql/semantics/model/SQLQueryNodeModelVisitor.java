@@ -427,6 +427,11 @@ public interface SQLQueryNodeModelVisitor<T, R> {
     }
 
     @Nullable
+    default R visitAuxiliaryStatement(@NotNull SQLQueryAuxiliaryStatementModel model, @Nullable T arg) {
+        return null;
+    }
+
+    @Nullable
     default R visitDmlWith(@NotNull SQLQueryDmlWithModel model, @Nullable T arg) {
         return model.getStatement().apply(this, arg);
     }

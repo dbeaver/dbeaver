@@ -2508,11 +2508,87 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
             SQLStandardParser.RULE_mysqlIndexHint, "SHOWINDEX(ix)");
         for (String invalid : List.of(
             "SHOW FULL EXTENDED TABLES",
-            "SHOW COLUMNS FROM stock LIKE 'x'",
+            "SHOW COLUMNS FROM stock LIKE 'x' WHERE field = 'x'",
             "SHOW TABLES LIKE 'x' WHERE name = 'x'"
         )) {
             assertNotAcceptedWithoutRecovery(makeParser(invalid), invalid);
         }
+    }
+
+    @Test
+    void recognizesMetadataAndAuthorizationStatementsWithoutRecovery() {
+        assertCompleteStatementOwner("SHOW COLUMNS FROM app.orders", SQLStandardParser.RULE_showColumns);
+        assertCompleteStatementOwner("SHOW FULL COLUMNS FROM app.orders WHERE EXISTS (SELECT 1 FROM app.items)",
+            SQLStandardParser.RULE_showColumns);
+        assertCompleteStatementOwner("SHOW COLUMNS FROM app.orders LIKE 'id%'", SQLStandardParser.RULE_showColumns);
+        assertCompleteStatementOwner("SHOW CREATE TABLE app.orders", SQLStandardParser.RULE_showCreate);
+        assertCompleteStatementOwner("SHOW CREATE VIEW app.report", SQLStandardParser.RULE_showCreate);
+        assertCompleteStatementOwner("SHOW GRANTS", SQLStandardParser.RULE_showGrants);
+        assertCompleteStatementOwner("SHOW GRANTS FOR reader", SQLStandardParser.RULE_showGrants);
+        assertCompleteStatementOwner("SHOW grants.custom", SQLStandardParser.RULE_showSetting);
+        assertCompleteStatementOwner("SHOW databases.setting", SQLStandardParser.RULE_showSetting);
+        assertCompleteStatementOwner("SHOW SCHEMAS", SQLStandardParser.RULE_showNamespaces);
+        assertCompleteStatementOwner("SHOW DATABASES LIKE 'app%'", SQLStandardParser.RULE_showNamespaces);
+        assertCompleteStatementOwner("SHOW SCHEMAS WHERE name = 'app'", SQLStandardParser.RULE_showTableFilter);
+        assertCompleteStatementOwner("SELECT grants FROM app.orders", SQLStandardParser.RULE_selectStatement);
+        assertCompleteStatementOwner("SELECT tables, columns, privileges, databases, schemas FROM information_schema.tables",
+            SQLStandardParser.RULE_selectStatement);
+
+        assertCompleteStatementOwner("GRANT USAGE ON SCHEMA app TO PUBLIC", SQLStandardParser.RULE_accessNamedTarget);
+        assertCompleteStatementOwner("GRANT SELECT ON VIEW app.report TO reader", SQLStandardParser.RULE_accessNamedTarget);
+        assertCompleteStatementOwner("GRANT EXECUTE ON app.refresh_orders TO reader", SQLStandardParser.RULE_accessNamedTarget);
+        assertCompleteStatementOwner("GRANT ALL PRIVILEGES ON app.* TO reader", SQLStandardParser.RULE_accessWildcardTarget);
+        assertCompleteStatementOwner("GRANT ALL ON *.* TO reader", SQLStandardParser.RULE_accessWildcardTarget);
+        assertRuleTexts(parseCompleteSelect("GRANT ALL ON TABLE app.*, inventory.*, app.orders TO reader"),
+            SQLStandardParser.RULE_accessNamedTargetItem, "app.*", "inventory.*", "app.orders");
+        assertRuleTexts(parseCompleteSelect("REVOKE SELECT ON app.*, inventory.*, app.orders FROM reader"),
+            SQLStandardParser.RULE_accessNamedTargetItem, "app.*", "inventory.*", "app.orders");
+        assertCompleteStatementOwner("GRANT SELECT, UPDATE(id) ON TABLE app.orders, app.items TO reader, editor WITH GRANT OPTION",
+            SQLStandardParser.RULE_accessGrantOption);
+        assertCompleteStatementOwner("REVOKE GRANT OPTION FOR SELECT ON app.orders FROM reader CASCADE",
+            SQLStandardParser.RULE_accessRevokeGrantOption);
+        assertCompleteStatementOwner("GRANT reporting TO reader", SQLStandardParser.RULE_accessRoleList);
+        assertCompleteStatementOwner("REVOKE reporting FROM reader", SQLStandardParser.RULE_accessRoleList);
+        assertCompleteStatementOwner("SHOW TABLES FROM app LIKE 'orders%'", SQLStandardParser.RULE_showTables);
+        assertCompleteStatementOwner("SET SESSION AUTHORIZATION 'reader'", SQLStandardParser.RULE_setSessionAuthorizationIdentifierStatement);
+
+        for (String invalid : List.of("SHOW COLUMNS FROM", "SHOW TABLES WHERE", "SHOW CREATE TABLE", "SHOW GRANTS FOR",
+            "GRANT SELECT ON app.orders TO", "REVOKE SELECT ON FROM reader")) {
+            assertNotAcceptedWithoutRecovery(makeParser(invalid), invalid);
+        }
+    }
+
+    @Test
+    void recognizesNativeExecutionFixtureStatementsWithoutRecovery() {
+        assertCompleteStatementOwner("TABLE app.orders", SQLStandardParser.RULE_explicitTable);
+        assertCompleteStatementOwner("VALUES (1)", SQLStandardParser.RULE_tableValueConstructor);
+        assertCompleteStatementOwner("INSERT INTO app.orders (id) SELECT id FROM app.items", SQLStandardParser.RULE_insertStatement);
+        assertCompleteStatementOwner("UPDATE app.orders SET id = 1", SQLStandardParser.RULE_updateStatement);
+        assertCompleteStatementOwner("DELETE FROM app.orders", SQLStandardParser.RULE_deleteStatement);
+        assertCompleteStatementOwner("CALL app.refresh_orders()", SQLStandardParser.RULE_callStatement);
+        assertCompleteStatementOwner("CREATE TABLE app.copy AS SELECT * FROM app.items", SQLStandardParser.RULE_createTableStatement);
+        assertCompleteStatementOwner("CREATE INDEX app.idx ON app.orders(id)", SQLStandardParser.RULE_createIndexStatement);
+        assertCompleteStatementOwner("CREATE SYNONYM app.alias FOR app.orders", SQLStandardParser.RULE_synonymTarget);
+        assertCompleteStatementOwner("ALTER VIEW app.report AS SELECT * FROM app.orders", SQLStandardParser.RULE_alterViewStatement);
+        assertCompleteStatementOwner("TRUNCATE TABLE app.orders", SQLStandardParser.RULE_truncateStatement);
+    }
+
+    @Test
+    void sharesQualifiedNamesInTypeDdlAndExasolTransfers() {
+        var domain = parseCompleteSelect("CREATE DOMAIN inventory.qty AS integer");
+        var typeName = Trees.findAllRuleNodes(domain, SQLStandardParser.RULE_typeDdlName);
+        Assertions.assertEquals(1, typeName.size());
+        assertRuleTexts(typeName.iterator().next(), SQLStandardParser.RULE_qualifiedName, "inventory.qty");
+        var export = parseCompleteSelect("EXPORT inventory.stock (stock.id) INTO LOCAL CSV FILE 'stock.csv'");
+        assertRuleTexts(export, SQLStandardParser.RULE_exasolTransferTableName, "inventory.stock");
+        assertRuleTexts(export, SQLStandardParser.RULE_exasolTransferColumnReference, "stock.id");
+        assertRuleTexts(export, SQLStandardParser.RULE_qualifiedName, "inventory.stock", "stock.id");
+    }
+
+    private static void assertCompleteStatementOwner(@NotNull String sql, int rule) {
+        var tree = parseCompleteSelect(sql);
+        Assertions.assertNull(tree.anyWord(), sql);
+        Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, rule).size(), sql);
     }
 
     @Test
@@ -5103,7 +5179,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
             privileges.stream().map(privilege -> privilege.getText()).toList());
         var target = grant.accessObjectPrivileges().accessPrivilegeTarget().accessNamedTarget();
         Assertions.assertEquals("TABLE", target.accessNamedTargetKind().getText());
-        Assertions.assertEquals("catalog..archive", target.accessObjectName(1).getText());
+        Assertions.assertEquals("catalog..archive", target.accessNamedTargetItem(1).accessObjectName().getText());
         Assertions.assertEquals("GROUPdepot_reader,PUBLIC", grant.accessGranteeList().getText());
         Assertions.assertEquals("WITHGRANTOPTION", grant.accessGrantOption().getText());
 

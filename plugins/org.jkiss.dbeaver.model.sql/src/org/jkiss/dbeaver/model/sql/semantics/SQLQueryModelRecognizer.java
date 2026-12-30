@@ -57,6 +57,7 @@ import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceMode
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsTableDataModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQuerySelectionResultModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.SQLQueryProgrammaticalStatementModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.statements.SQLQueryAuxiliaryStatementModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.statements.SQLQueryStatementModel;
 import org.jkiss.dbeaver.model.stm.*;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
@@ -210,8 +211,24 @@ public class SQLQueryModelRecognizer {
                         SQLStandardParser.RULE_dropNamedObjectStatement ->
                         SQLQueryProgrammaticalStatementModel.recognize(this, stmtBodyNode);
                     case SQLStandardParser.RULE_alterTableStatement -> SQLQueryTableAlterModel.recognize(this, stmtBodyNode);
+                    case SQLStandardParser.RULE_createIndexStatement -> {
+                        var index = (SQLStandardParser.CreateIndexStatementContext) stmtBodyNode;
+                        yield SQLQueryAuxiliaryStatementModel.recognizeDdlReference(this, index,
+                            SQLQueryAuxiliaryStatementModel.Kind.CREATE_INDEX, index.tableName(), RelationalObjectType.TYPE_TABLE);
+                    }
+                    case SQLStandardParser.RULE_createNamedObjectStatement -> {
+                        var create = (SQLStandardParser.CreateNamedObjectStatementContext) stmtBodyNode;
+                        if (create.createObjectKind() != null && create.createObjectKind().SYNONYM() != null) {
+                            yield SQLQueryAuxiliaryStatementModel.recognizeDdlReference(this, create,
+                                SQLQueryAuxiliaryStatementModel.Kind.CREATE_SYNONYM,
+                                create.synonymTarget() == null || create.synonymTarget().synonymDatabaseLink() != null
+                                    ? null : create.synonymTarget().qualifiedName(),
+                                RelationalObjectType.TYPE_UNKNOWN);
+                        }
+                        yield SQLQueryProgrammaticalStatementModel.recognize(this, stmtBodyNode);
+                    }
                     case SQLStandardParser.RULE_createTriggerStatement, SQLStandardParser.RULE_alterTriggerStatement,
-                        SQLStandardParser.RULE_createNamedObjectStatement, SQLStandardParser.RULE_alterNamedObjectStatement ->
+                        SQLStandardParser.RULE_alterNamedObjectStatement ->
                         SQLQueryProgrammaticalStatementModel.recognize(this, stmtBodyNode);
                     default -> null;
                 };
@@ -224,10 +241,19 @@ public class SQLQueryModelRecognizer {
             case SQLStandardParser.RULE_explicitTable, SQLStandardParser.RULE_tableValueConstructor ->
                 this.collectQueryExpression(queryNode);
             case SQLStandardParser.RULE_callStatement -> SQLQueryCallModel.recognize(this, queryNode);
-            case SQLStandardParser.RULE_sqlUtilityStatement ->
-                queryNode.findFirstNonErrorChild() instanceof SQLStandardParser.ExasolExportStatementContext export
-                    ? this.recognizeExasolExportSource(export)
-                    : null;
+            case SQLStandardParser.RULE_sqlAccessControlStatement ->
+                SQLQueryAuxiliaryStatementModel.recognizeAccess(this, (SQLStandardParser.SqlAccessControlStatementContext) queryNode);
+            case SQLStandardParser.RULE_sqlSessionStatement ->
+                queryNode.findFirstNonErrorChild() instanceof
+                    SQLStandardParser.SetSessionAuthorizationIdentifierStatementContext authorization
+                    ? SQLQueryAuxiliaryStatementModel.recognizeAuthorization(authorization) : null;
+            case SQLStandardParser.RULE_sqlUtilityStatement -> switch (queryNode.findFirstNonErrorChild()) {
+                case SQLStandardParser.ExasolExportStatementContext export -> this.recognizeExasolExportSource(export);
+                case SQLStandardParser.ShowStatementContext show -> SQLQueryAuxiliaryStatementModel.recognizeShow(this, show);
+                case SQLStandardParser.TruncateStatementContext truncate ->
+                    SQLQueryAuxiliaryStatementModel.recognizeTruncate(this, truncate);
+                case null, default -> null;
+            };
             default -> null;
         };
     }
@@ -764,20 +790,21 @@ public class SQLQueryModelRecognizer {
 
     @Nullable
     private SQLQueryComplexName collectQualifiedName(@NotNull STMTreeNode node, boolean forceUnquotted) {
-        STMTreeNode qualifiedNameNode = switch (node.getNodeKindId()) {
-            case SQLStandardParser.RULE_exasolTransferTableName, SQLStandardParser.RULE_exasolTransferColumnReference ->
-                node.findFirstChildOfName(SQLStandardParser.ruleNames[SQLStandardParser.RULE_exasolTransferQualifiedName]);
+        if (node instanceof SQLStandardParser.AccessObjectNameContext || node instanceof SQLStandardParser.AccessRoutineReferenceContext) {
+            return this.collectAccessObjectName(node);
+        }
+        STMTreeNode qualifiedNameNode = switch (node) {
+            case SQLStandardParser.ExasolTransferTableNameContext table -> table.qualifiedName();
+            case SQLStandardParser.ExasolTransferColumnReferenceContext column -> column.qualifiedName();
             default -> qualifiedNameDirectWrapperNames.contains(node.getNodeName())
-                ? node.findFirstChildOfName(STMKnownRuleNames.qualifiedName)
-                : node;
+                ? node.findFirstChildOfName(STMKnownRuleNames.qualifiedName) : node;
         };
         if (qualifiedNameNode == null) {
             return null;
         } else if (!qualifiedNameNode.getNodeName().equals(STMKnownRuleNames.qualifiedName)
             && !qualifiedNameNode.getNodeName().equals(STMKnownRuleNames.selectStarQualifiedExclusion)
             && !qualifiedNameNode.getNodeName().equals(STMKnownRuleNames.typedLiteralName)
-            && !qualifiedNameNode.getNodeName().equals(STMKnownRuleNames.qualifiedTypedLiteralName)
-            && qualifiedNameNode.getNodeKindId() != SQLStandardParser.RULE_exasolTransferQualifiedName) {
+            && !qualifiedNameNode.getNodeName().equals(STMKnownRuleNames.qualifiedTypedLiteralName)) {
             log.debug("qualifiedName expected while facing with " + node.getNodeName());
             return null;
         }
@@ -1074,6 +1101,52 @@ public class SQLQueryModelRecognizer {
         return this.collectKnownValueExpression(expression, scope);
     }
 
+    @Nullable
+    private SQLQueryComplexName collectAccessObjectName(@NotNull STMTreeNode node) {
+        // Vendor separators and routine signatures are preserved by the grammar. Only an ordinary
+        // dotted name is passed to generic metadata lookup.
+        List<SQLQuerySymbolEntry> parts = new ArrayList<>();
+        boolean expectsName = true;
+        STMTreeNode period = null;
+        for (STMTreeNode child : node.findNonErrorChildren()) {
+            if (child instanceof SQLStandardParser.AccessRoutineSignatureContext) {
+                break;
+            }
+            if (expectsName) {
+                SQLQuerySymbolEntry entry = switch (child) {
+                    case SQLStandardParser.AccessNameContext part -> part.identifier() != null
+                        ? this.collectIdentifier(part.identifier(), period)
+                        : part.findFirstNonErrorChild() instanceof STMTreeTermNode term ? this.collectUnstructuredName(term) : null;
+                    case STMTreeTermNode term when term.getSymbol().getType() == SQLStandardLexer.FROM
+                        || term.getSymbol().getType() == SQLStandardLexer.SELECT -> this.collectUnstructuredName(term);
+                    default -> null;
+                };
+                if (entry == null) {
+                    return null;
+                }
+                parts.add(entry);
+                period = null;
+            } else {
+                if (!(child instanceof STMTreeTermNode term) || term.getSymbol().getType() != SQLStandardLexer.Period) {
+                    return null;
+                }
+                period = term;
+            }
+            expectsName = !expectsName;
+        }
+        if (parts.isEmpty()) {
+            return null;
+        }
+        SQLQueryMemberAccessEntry tail = null;
+        if (expectsName) {
+            parts.add(null);
+            if (period != null) {
+                tail = this.registerScopeItem(new SQLQueryMemberAccessEntry(period));
+            }
+        }
+        return new SQLQueryComplexName(node, Collections.unmodifiableList(parts), expectsName ? 1 : 0, tail);
+    }
+
     public record RowTypeField(@Nullable SQLQuerySymbolEntry name, @NotNull TypeReference type) {
     }
 
@@ -1215,7 +1288,7 @@ public class SQLQueryModelRecognizer {
         List<String> parts = new ArrayList<>();
         STMTreeNode qualified = type.findFirstChildOfName(
             literalPrefix == null ? STMKnownRuleNames.qualifiedName : STMKnownRuleNames.typedLiteralName);
-        if (qualified == null && (literalPrefix != null || type.getNodeKindId() == SQLStandardParser.RULE_googleSqlType)) {
+        if (qualified == null && literalPrefix != null) {
             qualified = type.findFirstChildOfName(STMKnownRuleNames.qualifiedTypedLiteralName);
         }
         STMTreeNode head = owner.findFirstNonErrorChild();

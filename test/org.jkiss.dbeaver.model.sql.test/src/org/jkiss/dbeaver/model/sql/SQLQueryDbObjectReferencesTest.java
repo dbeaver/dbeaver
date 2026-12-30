@@ -32,6 +32,7 @@ import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolByDbObjectDefinition;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolClass;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolOrigin;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryExprType;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueCollationExpression;
@@ -40,6 +41,8 @@ import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueRefe
 import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.SQLQueryRoutineStatementModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsProjectionModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQuerySelectionResultColumnSpec;
+import org.jkiss.dbeaver.model.sql.semantics.model.statements.SQLQueryAuxiliaryStatementModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.statements.SQLQueryAuxiliaryStatementModel.*;
 import org.jkiss.dbeaver.model.struct.DBSAlias;
 import org.jkiss.dbeaver.model.struct.DBSCollationProvider;
 import org.jkiss.dbeaver.model.struct.DBSDataType;
@@ -53,6 +56,7 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSequence;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableColumn;
+import org.jkiss.dbeaver.model.struct.rdb.DBSView;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -142,11 +146,189 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
 
         for (String sql : List.of(
             "CREATE TABLE new_orders (id integer REFERENCES app.items (id))",
+            "CREATE TABLE app.copy AS SELECT * FROM app.items",
+            "CREATE VIEW app.report AS SELECT * FROM app.items",
+            "ALTER VIEW app.report AS SELECT * FROM app.items",
             "DROP TABLE app.items"
         )) {
             var references = metadata.recognize(sql).collectDbObjectReferences(Set.of(DBSTable.class));
             Assertions.assertEquals(List.of(items), metadata.resolve(references), sql);
         }
+    }
+
+    @Test
+    void modelsShowTargetsAndFilterSubqueries() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        var orders = metadata.table("ORDERS");
+        var items = metadata.table("ITEMS");
+        metadata.column(orders, "FIELD");
+        var model = metadata.recognize("SHOW FULL COLUMNS FROM app.orders WHERE field = 'id' AND EXISTS (SELECT 1 FROM app.items)");
+        var show = Assertions.assertInstanceOf(SQLQueryAuxiliaryStatementModel.class, model.getQueryModel());
+        Assertions.assertEquals(Kind.SHOW_COLUMNS, show.getKind());
+        Assertions.assertSame(orders, show.getObjectReferences().getFirst().getObject());
+        Assertions.assertNotNull(show.getFilter());
+        Assertions.assertEquals(0, model.collectDbObjectReferences(Set.of(DBSTableColumn.class)).length);
+        Assertions.assertEquals(Set.of(orders, items), Set.copyOf(metadata.resolve(model.collectDbObjectReferences(Set.of(DBSTable.class)))));
+        Assertions.assertEquals(Kind.SHOW_CREATE_TABLE, auxiliary(metadata, "SHOW CREATE TABLE app.orders").getKind());
+        var grants = auxiliary(metadata, "SHOW GRANTS FOR reader");
+        Assertions.assertEquals(Kind.SHOW_GRANTS, grants.getKind());
+        Assertions.assertEquals("reader", grants.getGrantsPrincipal().getTextContent());
+        Assertions.assertTrue(grants.getObjectReferences().isEmpty());
+        var databaseList = auxiliary(metadata, "SHOW DATABASES LIKE 'app%'");
+        Assertions.assertEquals(Kind.SHOW_DATABASES, databaseList.getKind());
+        Assertions.assertNotNull(databaseList.getFilter());
+        var schemaList = auxiliary(metadata, "SHOW SCHEMAS WHERE EXISTS (SELECT 1 FROM app.items)");
+        Assertions.assertEquals(Kind.SHOW_SCHEMAS, schemaList.getKind());
+        Assertions.assertNotNull(schemaList.getFilter());
+        var tables = auxiliary(metadata, "SHOW TABLES FROM app");
+        Assertions.assertSame(metadata.schema, tables.getObjectReferences().getFirst().getObject());
+
+        var view = metadata.view("REPORT");
+        var definition = auxiliary(metadata, "SHOW CREATE VIEW app.report");
+        Assertions.assertEquals(Kind.SHOW_CREATE_VIEW, definition.getKind());
+        Assertions.assertSame(view, definition.getObjectReferences().getFirst().getObject());
+        var columns = auxiliary(metadata, "SHOW COLUMNS FROM app.report");
+        Assertions.assertSame(view, columns.getObjectReferences().getFirst().getObject());
+    }
+
+    @Test
+    void retainsQualifiedMetadataTargetsAtTheTrailingDot() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        metadata.table("ORDERS");
+        for (String sql : List.of("SHOW COLUMNS FROM app.", "EXPORT app. INTO LOCAL CSV FILE 'out.csv'",
+            "GRANT SELECT ON app. TO reader")) {
+            var model = metadata.recognize(sql);
+            int caret = sql.indexOf("app.") + "app.".length();
+            Assertions.assertInstanceOf(SQLQuerySymbolOrigin.DbObjectFromDbObject.class, model.findLexicalContext(caret).symbolsOrigin(), sql);
+            Assertions.assertEquals(0, model.collectDbObjectReferences(Set.of(DBSTable.class)).length, sql);
+        }
+    }
+
+    @Test
+    void modelsPrivilegeTargetsSeparatelyFromRolesAndOptions() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        var orders = metadata.table("ORDERS");
+        metadata.table("ITEMS");
+        var grant = auxiliary(metadata, "GRANT SELECT, UPDATE(id) ON TABLE app.orders, app.items TO reader, editor WITH GRANT OPTION");
+        Assertions.assertEquals(Kind.GRANT, grant.getKind());
+        var privileges = Assertions.assertInstanceOf(ObjectPrivileges.class, grant.getAccess().subject());
+        Assertions.assertEquals(List.of(new Privilege(PrivilegeKind.SELECT, List.of()), new Privilege(PrivilegeKind.UPDATE, List.of("id"))),
+            privileges.privileges());
+        Assertions.assertEquals(List.of(new Grantee("reader", false), new Grantee("editor", false)), grant.getAccess().grantees());
+        Assertions.assertInstanceOf(GrantOption.class, grant.getAccess().option());
+        Assertions.assertEquals(2, grant.getObjectReferences().size());
+        Assertions.assertSame(orders, grant.getObjectReferences().getFirst().getObject());
+
+        var revoke = auxiliary(metadata, "REVOKE reporting FROM reader");
+        Assertions.assertEquals(Kind.REVOKE, revoke.getKind());
+        Assertions.assertEquals(new RoleMembership(List.of("reporting")), revoke.getAccess().subject());
+        Assertions.assertTrue(revoke.getObjectReferences().isEmpty());
+
+        var wildcard = auxiliary(metadata, "GRANT ALL PRIVILEGES ON TABLE app.*, app.orders TO reader");
+        var wildcardPrivileges = Assertions.assertInstanceOf(ObjectPrivileges.class, wildcard.getAccess().subject());
+        var namespace = Assertions.assertInstanceOf(NamespaceWildcard.class, wildcardPrivileges.targets().getFirst());
+        Assertions.assertEquals("app", namespace.writtenNamespace());
+        Assertions.assertSame(wildcard.getObjectReferences().getFirst(), namespace.reference());
+        Assertions.assertSame(RelationalObjectType.TYPE_CATALOG, wildcard.getObjectReferences().getFirst().getObjectType());
+        Assertions.assertSame(metadata.schema, wildcard.getObjectReferences().getFirst().getObject());
+        Assertions.assertSame(orders, wildcard.getObjectReferences().getLast().getObject());
+        var global = auxiliary(metadata, "GRANT ALL ON *.* TO reader");
+        var globalPrivileges = Assertions.assertInstanceOf(ObjectPrivileges.class, global.getAccess().subject());
+        Assertions.assertEquals(List.of(new GlobalWildcard()), globalPrivileges.targets());
+        Assertions.assertTrue(global.getObjectReferences().isEmpty());
+
+        var view = metadata.view("REPORT");
+        var viewGrant = auxiliary(metadata, "GRANT SELECT ON VIEW app.report TO reader");
+        Assertions.assertSame(view, viewGrant.getObjectReferences().getFirst().getObject());
+        var routine = auxiliary(metadata, "GRANT EXECUTE ON app.refresh_orders TO reader");
+        Assertions.assertSame(RelationalObjectType.TYPE_PROCEDURE, routine.getObjectReferences().getFirst().getObjectType());
+        var explicit = auxiliary(metadata, "GRANT EXECUTE ON TABLE app.orders TO reader");
+        Assertions.assertSame(orders, explicit.getObjectReferences().getFirst().getObject());
+    }
+
+    @Test
+    void retainsUnresolvedPrivilegeTargetInTheStatementModel() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        var orders = metadata.table("ORDERS");
+        var model = metadata.recognize("REVOKE SELECT ON app.orders, app.missing FROM reader");
+        var revoke = Assertions.assertInstanceOf(SQLQueryAuxiliaryStatementModel.class, model.getQueryModel());
+        Assertions.assertEquals(AccessAction.REVOKE, revoke.getAccess().action());
+        Assertions.assertEquals(List.of(new Grantee("reader", false)), revoke.getAccess().grantees());
+        var subject = Assertions.assertInstanceOf(ObjectPrivileges.class, revoke.getAccess().subject());
+        var resolved = Assertions.assertInstanceOf(NamedTarget.class, subject.targets().getFirst());
+        var unresolved = Assertions.assertInstanceOf(NamedTarget.class, subject.targets().getLast());
+        var targets = revoke.getObjectReferences();
+        Assertions.assertEquals(2, targets.size());
+        Assertions.assertSame(targets.getFirst(), resolved.reference());
+        Assertions.assertSame(orders, resolved.reference().getObject());
+        Assertions.assertEquals("app.missing", unresolved.writtenName());
+        Assertions.assertSame(targets.getLast(), unresolved.reference());
+        Assertions.assertNull(unresolved.reference().getObject());
+        Assertions.assertEquals(List.of(orders), metadata.resolve(model.collectDbObjectReferences(Set.of(DBSTable.class))));
+    }
+
+    @Test
+    void modelsAccessScopesAndOptionsWithoutParserNodes() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        var defaults = auxiliary(metadata, "ALTER DEFAULT PRIVILEGES FOR USER owner IN SCHEMA app REVOKE SELECT ON TABLES FROM reader");
+        Assertions.assertEquals(Kind.ALTER_DEFAULT_PRIVILEGES, defaults.getKind());
+        Assertions.assertEquals(AccessAction.REVOKE, defaults.getAccess().action());
+        Assertions.assertEquals(new DefaultPrivilegesScope(DefaultPrincipalKind.USER, List.of("owner"), List.of("app")),
+            defaults.getAccess().defaults());
+        Assertions.assertEquals(List.of(new DefaultTarget(ObjectCategory.TABLES)),
+            Assertions.assertInstanceOf(ObjectPrivileges.class, defaults.getAccess().subject()).targets());
+
+        var role = auxiliary(metadata, "GRANT reporting TO GROUP reader WITH INHERIT FALSE GRANTED BY owner");
+        Assertions.assertEquals(List.of(new Grantee("reader", true)), role.getAccess().grantees());
+        Assertions.assertEquals(new RoleOption(RoleOptionKind.INHERIT, RoleOptionValue.FALSE), role.getAccess().option());
+        Assertions.assertEquals("owner", role.getAccess().grantor());
+
+        var all = auxiliary(metadata, "REVOKE GRANT OPTION FOR SELECT ON ALL TABLES IN SCHEMA app FROM reader CASCADE");
+        Assertions.assertInstanceOf(GrantOption.class, all.getAccess().option());
+        Assertions.assertEquals(RevokeBehavior.CASCADE, all.getAccess().revokeBehavior());
+        var schemas = Assertions.assertInstanceOf(ObjectPrivileges.class, all.getAccess().subject());
+        var schema = Assertions.assertInstanceOf(AllInSchemaTarget.class, schemas.targets().getFirst());
+        Assertions.assertEquals(ObjectCategory.TABLES, schema.category());
+        Assertions.assertSame(metadata.schema, schema.reference().getObject());
+
+        var routine = auxiliary(metadata, "GRANT EXECUTE ON FUNCTION app.refresh_orders(IN arg integer) TO reader");
+        var routines = Assertions.assertInstanceOf(ObjectPrivileges.class, routine.getAccess().subject());
+        var function = Assertions.assertInstanceOf(NamedTarget.class, routines.targets().getFirst());
+        Assertions.assertEquals("app.refresh_orders", function.writtenName());
+        Assertions.assertEquals(AccessObjectKind.FUNCTION, function.explicitKind());
+        Assertions.assertEquals(List.of(new RoutineArgument(RoutineArgumentMode.IN, "arg", "integer")), function.signature().arguments());
+
+        var large = auxiliary(metadata, "GRANT SELECT ON LARGE OBJECT 10, 20 TO reader");
+        var objects = Assertions.assertInstanceOf(ObjectPrivileges.class, large.getAccess().subject());
+        Assertions.assertEquals(List.of(new LargeObjectTarget("10"), new LargeObjectTarget("20")), objects.targets());
+        Assertions.assertTrue(large.getObjectReferences().isEmpty());
+    }
+
+    @Test
+    void modelsSessionAuthorizationAndNonQueryDdlReferences() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        var orders = metadata.table("ORDERS");
+        var items = metadata.table("ITEMS");
+        for (String value : List.of("reader", "'reader'")) {
+            var authorization = auxiliary(metadata, "SET SESSION AUTHORIZATION " + value);
+            Assertions.assertEquals(Kind.SET_SESSION_AUTHORIZATION, authorization.getKind());
+            Assertions.assertEquals(value, authorization.getAuthorizationValue().getTextContent());
+            Assertions.assertTrue(authorization.getObjectReferences().isEmpty());
+        }
+        var index = auxiliary(metadata, "CREATE INDEX app.idx ON app.orders(id)");
+        Assertions.assertEquals(Kind.CREATE_INDEX, index.getKind());
+        Assertions.assertSame(orders, index.getObjectReferences().getFirst().getObject());
+        var synonym = auxiliary(metadata, "CREATE SYNONYM app.orders_alias FOR app.orders");
+        Assertions.assertEquals(Kind.CREATE_SYNONYM, synonym.getKind());
+        Assertions.assertSame(orders, synonym.getObjectReferences().getFirst().getObject());
+        var truncate = auxiliary(metadata, "TRUNCATE TABLE app.orders, app.items");
+        Assertions.assertEquals(Kind.TRUNCATE, truncate.getKind());
+        Assertions.assertEquals(List.of(orders, items), truncate.getObjectReferences().stream().map(ref -> ref.getObject()).toList());
+    }
+
+    @NotNull
+    private static SQLQueryAuxiliaryStatementModel auxiliary(@NotNull ObjectReferenceMetadata metadata, @NotNull String sql) {
+        return Assertions.assertInstanceOf(SQLQueryAuxiliaryStatementModel.class, metadata.recognize(sql).getQueryModel(), sql);
     }
 
     @Test
@@ -451,6 +633,16 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
             Mockito.when(table.getParentObject()).thenReturn(this.schema);
             Mockito.when(this.schema.getChild(this.monitor, name)).thenReturn(table);
             return table;
+        }
+
+        @NotNull
+        private DBSView view(@NotNull String name) throws DBException {
+            var view = Mockito.mock(DBSView.class);
+            Mockito.when(view.getName()).thenReturn(name);
+            Mockito.when(view.getDataSource()).thenReturn(this.source);
+            Mockito.when(view.getParentObject()).thenReturn(this.schema);
+            Mockito.when(this.schema.getChild(this.monitor, name)).thenReturn(view);
+            return view;
         }
 
         @NotNull

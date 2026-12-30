@@ -1072,6 +1072,7 @@ characterSetSpecification: qualifiedName;
 characterSetName: qualifiedName;
 schemaName: qualifiedName;
 
+// Keep a trailing dot in the name so resolution and completion can use the written prefix.
 qualifiedName: identifier (Period identifier)* Period??;
 identifier: (Introducer characterSetSpecification)? actualIdentifier;
 actualIdentifier: bareIdentifier|DelimitedIdentifier|Quotted|BatchVariableName;
@@ -1121,6 +1122,7 @@ typedLiteralDataType:
     );
 rangeLiteralType: RANGE LessThanOperator (DATE|DATETIME|TIMESTAMP) GreaterThanOperator;
 typedLiteralName: identifier;
+// Unlike an object name under edit, a typed literal prefix must end in an identifier.
 qualifiedTypedLiteralName: identifier (Period identifier)*;
 typedLiteralPrecision: LeftParen UnsignedInteger RightParen;
 typedLiteralTypeModifiers: LeftParen valueExpression (Comma valueExpression)* RightParen;
@@ -1900,21 +1902,23 @@ accessPrivilegesKeyword: PRIVILEGES;
 accessPrivilegeColumns: LeftParen accessName (Comma accessName)* RightParen;
 
 accessPrivilegeTarget: accessAllInSchemaTarget | accessRoutineTarget | accessLargeObjectTarget | accessNamedTarget;
+accessWildcardTarget: qualifiedName Period Asterisk | Asterisk Period Asterisk;
 accessAllInSchemaTarget: ALL accessAllInSchemaKind IN SCHEMA accessObjectName (Comma accessObjectName)*;
 accessAllInSchemaKind: (TABLES | SEQUENCES | FUNCTIONS | PROCEDURES | ROUTINES);
 accessRoutineTarget: accessRoutineKind accessRoutineReference (Comma accessRoutineReference)*;
 accessRoutineKind: FUNCTION | PROCEDURE | ROUTINE;
 accessLargeObjectTarget: LARGE OBJECT UnsignedInteger (Comma UnsignedInteger)*;
-accessNamedTarget: accessNamedTargetKind? accessObjectName (Comma accessObjectName)*;
+accessNamedTarget: accessNamedTargetKind? accessNamedTargetItem (Comma accessNamedTargetItem)*;
+accessNamedTargetItem: accessWildcardTarget | accessObjectName;
 accessNamedTargetKind:
-      TABLE | SEQUENCE | DATABASE | LANGUAGE | SCHEMA | TYPE
+      TABLE | VIEW | SEQUENCE | DATABASE | LANGUAGE | SCHEMA | TYPE
     | FOREIGN (DATA WRAPPER
         | SERVER)
     | (DOMAIN | PARAMETER | TABLESPACE);
-accessObjectName: accessName ((Period | DoublePeriod Period? | Colon) (accessName | FROM | SELECT))*;
+accessObjectName: accessName ((Period | DoublePeriod Period? | Colon) (accessName | FROM | SELECT))* Period??;
 accessName: identifier | FUNCTION | PROCEDURE | SET | TEMP;
 
-accessRoutineReference: accessName (Period (accessName | FROM | SELECT))* accessRoutineSignature?;
+accessRoutineReference: accessName (Period (accessName | FROM | SELECT))* Period?? accessRoutineSignature?;
 accessRoutineSignature: LeftParen (accessRoutineArgument (Comma accessRoutineArgument)*)? RightParen;
 accessRoutineArgument: accessRoutineArgumentMode? (accessRoutineArgumentType | accessRoutineArgumentName accessRoutineArgumentType);
 accessRoutineArgumentMode: IN | (OUT | INOUT | VARIADIC);
@@ -1924,9 +1928,9 @@ routineReferenceDataType: (
         (TIME | TIMESTAMP) typedLiteralPrecision? (timeZoneQualifier TIME ZONE)?
         | INTERVAL intervalQualifier
         | largeObjectTypeName largeObjectLength?
-        | (DOUBLE PRECISION | (NATIONAL? (CHARACTER | CHAR | NCHAR) | BIT | BINARY) VARYING? | qualifiedTypedLiteralName)
+        | (DOUBLE PRECISION | (NATIONAL? (CHARACTER | CHAR | NCHAR) | BIT | BINARY) VARYING? | qualifiedName)
             accessRoutineTypeParameters?
-    ) accessRoutineArrayDimension* (CHARACTER SET qualifiedTypedLiteralName)?;
+    ) accessRoutineArrayDimension* (CHARACTER SET qualifiedName)?;
 accessRoutineTypeParameters: LeftParen accessRoutineTypeParameter (Comma accessRoutineTypeParameter)* RightParen;
 accessRoutineTypeParameter: UnsignedInteger (CHAR | BYTE)? | StringLiteralContent | identifier;
 accessRoutineArrayDimension: LeftBracket UnsignedInteger? RightBracket;
@@ -2039,7 +2043,7 @@ domainDropConstraintAction: DROP CONSTRAINT ifExistsSpec? identifier dropBehavio
 domainRenameConstraintAction: RENAME CONSTRAINT identifier TO identifier;
 domainValidateConstraintAction: VALIDATE CONSTRAINT identifier;
 
-typeDdlName: identifier (Period identifier)*;
+typeDdlName: qualifiedName;
 typeDdlDataType: dataType typeModifier* typeDdlArrayDimension*;
 typeDdlArrayDimension: LeftBracket UnsignedInteger? RightBracket;
 typeDdlCollation: COLLATE typeDdlName;
@@ -2868,14 +2872,19 @@ purgeTarget:
     | INDEX qualifiedName
     | (RECYCLEBIN | DBA_RECYCLEBIN)
     | TABLESPACE qualifiedName (USER authorizationIdentifier)?;
-showStatement: SHOW (showTables | showColumns | showIndex | showSetting);
+showStatement: SHOW (showTables | showColumns | showIndex | showNamespaces | showCreate | showGrants | showSetting);
 showTables: showExtended? FULL? TABLES showDatabase? showTableFilter?;
 showExtended: EXTENDED;
-showDatabase: (FROM | IN) identifier;
+showDatabase: (FROM | IN) qualifiedName;
 showTableFilter: LIKE pattern | WHERE valueExpression;
-showColumns: COLUMNS FROM identifier;
-showIndex: INDEX FROM identifier;
-showSetting: {_input.LA(1) != INDEX && !tokenAt(1, COLUMNS, TABLES, EXTENDED)}? (ALL | qualifiedName);
+showColumns: FULL? COLUMNS (FROM | IN) tableName showTableFilter?;
+showIndex: INDEX (FROM | IN) tableName;
+showNamespaces: (DATABASES | SCHEMAS) showTableFilter?;
+showCreate: CREATE (TABLE | VIEW) tableName;
+showGrants: GRANTS (FOR authorizationIdentifier)?;
+showSetting: {_input.LA(1) != INDEX && _input.LA(1) != CREATE && !tokenAt(1, COLUMNS, TABLES, EXTENDED)
+    && (!tokenAt(1, DATABASES, SCHEMAS, GRANTS) || _input.LA(2) == Period)}?
+    (ALL | qualifiedName);
 summarizeStatement: SUMMARIZE (directSubqueryExpression | tableName);
 
 // Exasol data transfer: these spellings remain ordinary identifiers outside the transfer rules.
@@ -2892,9 +2901,8 @@ exasolImportLikeColumn: exasolTransferColumnReference (AS? columnName)?
     | Asterisk | qualifiedSelectStar | derivedColumn;
 exasolExportStatement: EXPORT
     (exasolTransferTableName exasolTransferColumnList? | subquery) exasolExportDestination;
-exasolTransferTableName: exasolTransferQualifiedName;
-exasolTransferColumnReference: exasolTransferQualifiedName;
-exasolTransferQualifiedName: identifier (Period identifier)*;
+exasolTransferTableName: qualifiedName;
+exasolTransferColumnReference: qualifiedName;
 exasolTransferColumnList: LeftParen exasolTransferColumnReference (Comma exasolTransferColumnReference)* RightParen;
 
 exasolImportSource: FROM (exasolDbmsImportSource | exasolFileImportSource | exasolTransferScript) exasolTransferErrors?;
@@ -3361,7 +3369,7 @@ googleSqlPairedArrayType: ARRAY LessThanOperator googleSqlType ShiftRight;
 googleSqlPairedRangeType: RANGE LessThanOperator (DATE|DATETIME|TIMESTAMP) ShiftRight;
 // Type parameters here are lengths and precisions, not arbitrary SQL expressions.
 googleSqlType: googleSqlStructType | googleSqlArrayType | rangeLiteralType
-    | qualifiedTypedLiteralName googleSqlTypeParameters?;
+    | qualifiedName googleSqlTypeParameters?;
 googleSqlTypeParameters: LeftParen UnsignedInteger (Comma UnsignedInteger)? RightParen;
 
 // Positions that accept ordinary names but not other non-reserved keyword tokens.
@@ -3375,14 +3383,14 @@ contextualWord: ACCESS | ACTIVE | ADMIN | ADVISE | AGGREGATE | ALGORITHM | ALIGN
     | CLASS | CLOB | CLOUD | CLUSTERED | COLLATION | COLUMNS | COMMENT | COMMENTS | COMPLETION | COMPRESSION
     | CONCAT_NULL_YIELDS_NULL | CONDITIONAL | CONFIGURATION | CONFLICT | CONNECT | CONNECTION | CONSTANT
     | CONTINUE | CONVERSION | COSTS | CREATED | CREATEDB | CREATEROLE | CS | CSV | CURRENT_ROLE
-    | CURSOR_CLOSE_ON_COMMIT | CYCLE | DATA | DAYS | DAY_HOUR | DAY_MINUTE | DAY_SECOND | DBA_RECYCLEBIN | DDL
+    | CURSOR_CLOSE_ON_COMMIT | CYCLE | DATA | DATABASES | DAYS | DAY_HOUR | DAY_MINUTE | DAY_SECOND | DBA_RECYCLEBIN | DDL
     | DEFAULTS | DELAYED | DELIMIT | DELIMITER | DEPTH | DESCRIBE | DETACH | DICTIONARY | DIRECTORY | DISABLE
     | DISALLOW | DISCARD | DISCONNECT | DISTINCTROW | DISTRIBUTED | DML | DOMAIN | DRIVER | DUMP | DUMPFILE
     | DUPLICATE | ELEMENTS | ENABLE | ENCLOSED | ENCODING | ENCRYPTED | ENCRYPTION | ENDS | ENFORCED | ENGINE
     | ENUM | ERRORS | ESCAPED | EVENT | EVERY | EXA | EXCHANGE | EXCLUDING | EXCLUSIVE | EXIT | EXPLICIT
     | EXPORT | EXTEND | EXTENDED | EXTENSION | EXTERNALLY | FAMILY | FBV | FIELDS | FILE | FILL | FINAL
     | FINALIZE | FIRE_TRIGGERS | FLASH_CACHE | FLUSH | FMTONLY | FOLLOWS | FORCE | FORCEPLAN | FULLTEXT
-    | FUNCTIONS | G_WORD | GENERIC_PLAN | GLOBALLY | GOTO | GRACE | GRANT | GRANTED | GUARD | HASH | HIGH
+    | FUNCTIONS | G_WORD | GENERIC_PLAN | GLOBALLY | GOTO | GRACE | GRANT | GRANTED | GRANTS | GUARD | HASH | HIGH
     | HIGH_PRIORITY | HISTOGRAM | HISTORY | HOURS | HOUR_MINUTE | HOUR_SECOND | IDENTIFIED | IDENTITY
     | IDENTITY_INSERT | IMPLICIT_TRANSACTIONS | IMPORT | INCLUDE | INCLUDE_NULL_VALUES | INCLUDING | INCREMENT
     | INDEXES | INFORMATION | INHERIT | INOUT | INTERLEAVE | INTERPOLATE | INVERSE | INVISIBLE | JDBC | JSON
