@@ -17,6 +17,8 @@
 
 package org.jkiss.dbeaver.ui.controls.resultset;
 
+import org.eclipse.jface.dialogs.IDialogSettings;
+import org.eclipse.swt.widgets.Composite;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPContextProvider;
@@ -54,6 +56,23 @@ public interface IResultSetContainer extends DBPContextProvider, IResultSetProvi
     void openNewContainer(DBRProgressMonitor monitor, @NotNull DBSDataContainer dataContainer, @NotNull DBDDataFilter newFilter);
 
     IResultSetDecorator createResultSetDecorator();
+
+    /**
+     * An embedded viewer can place its filter in the container's header.
+     * Return null to keep the filter inside the viewer.
+     */
+    @Nullable
+    default Composite getFilterPanelParent() {
+        return null;
+    }
+
+    /**
+     * Called once per viewer to obtain the shared or viewer-local settings for a section.
+     */
+    @NotNull
+    default IDialogSettings createViewerSettings(@NotNull String section) {
+        return ResultSetUtils.getViewerSettings(section);
+    }
 
     @Nullable
     default IResultSetContainer getParentContainer() {

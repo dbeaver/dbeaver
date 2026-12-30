@@ -17,6 +17,8 @@
 package org.jkiss.dbeaver.ui.editors.notebook;
 
 import org.eclipse.core.runtime.IStatus;
+import org.eclipse.jface.dialogs.DialogSettings;
+import org.eclipse.jface.dialogs.IDialogSettings;
 import org.eclipse.jface.resource.JFaceColors;
 import org.eclipse.jface.text.Document;
 import org.eclipse.osgi.util.NLS;
@@ -337,9 +339,9 @@ final class NotebookResult extends Composite implements IResultSetContainer, DBC
 
     private void loadResult(@NotNull String name) {
         // The replacement stays outside the layout until its rows are available.
-        tools = new Composite(header, SWT.NONE);
+        tools = UIUtils.createPlaceholder(header, 1);
         tools.setVisible(false);
-        var loaded = new ResultSetViewer(this, host.getSite(), this, tools);
+        var loaded = new ResultSetViewer(this, host.getSite(), this);
         viewer = loaded;
         loaded.getControl().addDisposeListener(event -> host.resultDisposed(cell, loaded));
         var grid = new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1);
@@ -582,6 +584,18 @@ final class NotebookResult extends Composite implements IResultSetContainer, DBC
     @Override
     public ResultSetViewer getResultSetController() {
         return viewer;
+    }
+
+    @Nullable
+    @Override
+    public Composite getFilterPanelParent() {
+        return tools;
+    }
+
+    @NotNull
+    @Override
+    public IDialogSettings createViewerSettings(@NotNull String section) {
+        return new DialogSettings(section);
     }
 
     @Override

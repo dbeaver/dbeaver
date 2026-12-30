@@ -22,7 +22,6 @@ import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.action.*;
-import org.eclipse.jface.dialogs.DialogSettings;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.IDialogSettings;
 import org.eclipse.jface.layout.GridLayoutFactory;
@@ -219,6 +218,7 @@ public class ResultSetViewer extends Viewer
     private final DynamicFindReplaceTarget findReplaceTarget;
 
     // Presentation
+    private final IDialogSettings presentationSections;
     private final ResultSetPresentationManager presentationManager;
     private final AtomicBoolean pendingEditRefresh = new AtomicBoolean();
     @Nullable
@@ -280,20 +280,11 @@ public class ResultSetViewer extends Viewer
     private boolean refreshAfterSavePending;
 
     public ResultSetViewer(@NotNull Composite parent, @NotNull IWorkbenchPartSite site, @NotNull IResultSetContainer container) {
-        this(parent, site, container, null);
-    }
-
-    /** An embedded result can share the host's header with its filter. */
-    public ResultSetViewer(
-        @NotNull Composite parent,
-        @NotNull IWorkbenchPartSite site,
-        @NotNull IResultSetContainer container,
-        @Nullable Composite filterParent
-    ) {
         this.site = site;
         this.recordMode = false;
         this.container = container;
         this.decorator = container.createResultSetDecorator();
+        Composite filterParent = container.getFilterPanelParent();
         this.embedded = filterParent != null;
         this.dataReceiver = new ResultSetDataReceiver(this);
         this.dataPropertyListener = event -> {
@@ -309,9 +300,8 @@ public class ResultSetViewer extends Viewer
             this.filterManager = new SimpleFilterManager();
         }
 
-        if (!embedded) {
-            loadPresentationSettings();
-        }
+        this.presentationSections = container.createViewerSettings(SETTINGS_SECTION_PRESENTATIONS);
+        loadPresentationSettings();
 
         boolean supportsPanels = supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS);
 
@@ -324,9 +314,6 @@ public class ResultSetViewer extends Viewer
         }
         int columns = supportsPanels ? 3 : 2;
         GridLayoutFactory.fillDefaults().numColumns(columns).spacing(0, 0).applyTo(mainPanel);
-        if (filterParent != null) {
-            GridLayoutFactory.fillDefaults().applyTo(filterParent);
-        }
 
         this.autoRefreshControl = new AutoRefreshControl(
             this.mainPanel, ResultSetViewer.class.getSimpleName(), monitor -> refreshData(null));
@@ -393,10 +380,7 @@ public class ResultSetViewer extends Viewer
 
             this.presentationPanel = UIUtils.createPlaceholder(this.viewerSash, 1);
             this.presentationPanel.setLayoutData(new GridData(GridData.FILL_BOTH));
-            // Keep split layouts local to each embedded result.
-            IDialogSettings settings = embedded ? new DialogSettings(SETTINGS_SECTION_PRESENTATIONS)
-                : ResultSetUtils.getViewerSettings(SETTINGS_SECTION_PRESENTATIONS);
-            this.presentationManager = new ResultSetPresentationManager(this, presentationPanel, settings);
+            this.presentationManager = new ResultSetPresentationManager(this, presentationPanel, presentationSections);
 
             if (supportsPanels) {
                 this.panelFolder = new CTabFolder(this.viewerSash, SWT.FLAT | SWT.TOP);
@@ -1402,8 +1386,7 @@ public class ResultSetViewer extends Viewer
     }
 
     private void loadPresentationSettings() {
-        IDialogSettings pSections = ResultSetUtils.getViewerSettings(SETTINGS_SECTION_PRESENTATIONS);
-        for (IDialogSettings pSection : ArrayUtils.safeArray(pSections.getSections())) {
+        for (IDialogSettings pSection : ArrayUtils.safeArray(presentationSections.getSections())) {
             String pId = pSection.getName();
             ResultSetPresentationDescriptor presentation = ResultSetPresentationRegistry.getInstance().getPresentation(pId);
             if (presentation == null) {
@@ -1437,8 +1420,7 @@ public class ResultSetViewer extends Viewer
     }
 
     private void savePresentationSettings() {
-        if (!embedded && supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS)) {
-            IDialogSettings presentationSections = ResultSetUtils.getViewerSettings(SETTINGS_SECTION_PRESENTATIONS);
+        if (supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS)) {
             for (Map.Entry<ResultSetPresentationDescriptor, PresentationSettings> entry : presentationSettings.entrySet()) {
                 ResultSetPresentationDescriptor descriptor = entry.getKey();
                 if (descriptor == null || !descriptor.supportsPanels()) {
