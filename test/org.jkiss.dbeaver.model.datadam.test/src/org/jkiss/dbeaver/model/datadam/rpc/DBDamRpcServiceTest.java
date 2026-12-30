@@ -774,8 +774,8 @@ class DBDamRpcServiceTest {
                 messages.observeState(invocation.getArgument(0)));
             Mockito.when(channel.subscribe(Mockito.anyString(), Mockito.any())).thenAnswer(invocation ->
                 messages.subscribe(invocation.getArgument(0), invocation.getArgument(1)));
-            Mockito.when(channel.subscribeDirect(Mockito.any())).thenAnswer(invocation ->
-                messages.subscribeDirect(invocation.getArgument(0)));
+            Mockito.when(channel.subscribeReplies(Mockito.anyString(), Mockito.any())).thenAnswer(invocation ->
+                messages.subscribeReplies(invocation.getArgument(0), invocation.getArgument(1)));
             Mockito.when(channel.send(Mockito.any())).thenAnswer(invocation -> messages.send(invocation.getArgument(0)));
             Mockito.doAnswer(invocation -> {
                 messages.disconnected();

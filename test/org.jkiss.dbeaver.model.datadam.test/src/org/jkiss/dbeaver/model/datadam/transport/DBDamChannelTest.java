@@ -138,7 +138,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         try (var channel = channel(clients, resource -> "token")) {
             channel.observeState(events);
             channel.start();
-            Peer legacy = legacyReady(clients, events);
+            final Peer legacy = legacyReady(clients, events);
+            Assertions.assertFalse(channel.supportsStreaming());
 
             UUID id = UUID.randomUUID();
             channel.streams().open(id).close();
@@ -148,6 +149,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             legacy.listener.onClose(legacy.socket, 1008, "Disconnected");
             Assertions.assertEquals("session", take(events.disconnected).damSessionId());
             Peer upgraded = resumed(clients, events, "session");
+            Assertions.assertTrue(channel.supportsStreaming());
             channel.streams().open(id).close();
             Assertions.assertEquals(encodeStreamControl(Command.ABORT, id), upgraded.nextSent().text());
         }

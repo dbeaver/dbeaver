@@ -352,6 +352,10 @@ public final class DBDamSessionService implements AutoCloseable {
         return rpc.getRpc();
     }
 
+    public boolean supportsStreaming() throws DBException {
+        return channel.supportsStreaming();
+    }
+
     @Override
     public void close() {
         if (closed.compareAndSet(false, true)) {

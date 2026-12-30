@@ -84,10 +84,11 @@ class DDShareClientTest {
         var session = Mockito.mock(DBDamSessionService.class);
         var rpc = Mockito.mock(MessagingRpcEndpoint.class);
         var remote = Mockito.mock(DDSharedProjectStreamService.class);
-        var revision = Mockito.mock(DDSharedProjectRevision.class);
+        Mockito.when(session.supportsStreaming()).thenReturn(true);
         Mockito.when(session.getRpc()).thenReturn(rpc);
         Mockito.when(rpc.proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class, Duration.ofMinutes(5)))
             .thenReturn(remote);
+        final var revision = Mockito.mock(DDSharedProjectRevision.class);
         var header = ArgumentCaptor.forClass(DDSharedProjectUpload.class);
         var ciphertext = new AtomicReference<byte[]>();
         UUID projectId = UUID.fromString(PROJECT_A);
@@ -128,6 +129,49 @@ class DDShareClientTest {
     }
 
     @Test
+    void legacyTransferUsesEncryptedBase64AndPreservesRevisionAndFingerprints() throws Exception {
+        SecretKey key = generateKey();
+        UUID keyId = UUID.randomUUID();
+        var bundle = new DDKeyBundle(UUID.randomUUID(), "unused", Base64.getEncoder().encodeToString(key.getEncoded()), 1, keyId);
+        var keys = Mockito.mock(DBDamKeyBundleService.class);
+        Mockito.when(keys.getBundle()).thenReturn(matching(bundle));
+        var session = Mockito.mock(DBDamSessionService.class);
+        var rpc = Mockito.mock(MessagingRpcEndpoint.class);
+        var remote = Mockito.mock(DDSharedProjectService.class);
+        Mockito.when(session.supportsStreaming()).thenReturn(false);
+        Mockito.when(session.getRpc()).thenReturn(rpc);
+        Mockito.when(rpc.proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectService.class)).thenReturn(remote);
+        var revision = new DDSharedProjectRevision(UUID.randomUUID(), UUID.randomUUID(), LocalDateTime.now(), "next");
+        UUID projectId = UUID.fromString(PROJECT_A);
+        var content = ArgumentCaptor.forClass(DDSharedProjectConfiguration.class);
+        Mockito.when(remote.pushProjectConfiguration(Mockito.eq(keyId), Mockito.eq(projectId),
+            Mockito.any(DDSharedProjectConfiguration.class), Mockito.eq("old"))).thenReturn(revision);
+
+        try (var sessions = Mockito.mockStatic(DBDamSessionService.class)) {
+            sessions.when(DBDamSessionService::getInstance).thenReturn(session);
+            var client = new DDShareClient(keys);
+            final byte[] bytes = "configuration".getBytes(StandardCharsets.UTF_8);
+            var prepared = new PreparedFiles(Map.of("project.json", new Pair<>("file", bytes)), "next");
+            Assertions.assertSame(revision, client.pushFiles(projectId, prepared, "old"));
+            Mockito.verify(remote).pushProjectConfiguration(Mockito.eq(keyId), Mockito.eq(projectId), content.capture(), Mockito.eq("old"));
+            Assertions.assertEquals("next", content.getValue().configurationFingerprint());
+            var file = content.getValue().files().getFirst();
+            Assertions.assertEquals("project.json", file.fileName());
+            Assertions.assertEquals("file", file.fingerprint());
+            Assertions.assertArrayEquals(bytes, DDCrypto.decrypt(key, Base64.getDecoder().decode(file.encryptedContents()),
+                DDShareClient.aad(PROJECT_A, "project.json")));
+
+            Mockito.when(remote.pullProjectConfiguration(projectId)).thenReturn(
+                new DDSharedProjectPullResponse(List.of(file), revision),
+                new DDSharedProjectPullResponse(List.of(new DDSharedProjectFile("project.json", "!", "file")), revision));
+            var result = client.pullFiles(projectId);
+            Assertions.assertSame(revision, result.currentRevision());
+            Assertions.assertArrayEquals(bytes, result.files().get("project.json"));
+            Assertions.assertThrows(DDShareException.class, () -> client.pullFiles(projectId));
+        }
+    }
+
+    @Test
     void pullFilesDecryptsTheStreamAndRejectsAnIncompleteFile() throws Exception {
         SecretKey key = generateKey();
         UUID projectId = UUID.fromString(PROJECT_A);
@@ -137,6 +181,7 @@ class DDShareClientTest {
         var session = Mockito.mock(DBDamSessionService.class);
         var rpc = Mockito.mock(MessagingRpcEndpoint.class);
         var remote = Mockito.mock(DDSharedProjectStreamService.class);
+        Mockito.when(session.supportsStreaming()).thenReturn(true);
         Mockito.when(session.getRpc()).thenReturn(rpc);
         Mockito.when(rpc.proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class)).thenReturn(remote);
         byte[] plaintext = "content".getBytes(StandardCharsets.UTF_8);
