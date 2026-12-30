@@ -197,6 +197,17 @@ public class ResultSetMessages extends NLS {
     public static String controls_resultset_viewer_action_logical_structure;
     public static String controls_resultset_viewer_action_view_format;
     public static String controls_resultset_viewer_action_view_hints;
+    public static String hints_cell;
+    public static String hints_column;
+    public static String hints_row;
+    public static String hints_configure_for;
+    public static String hints_scope_global;
+    public static String hints_scope_datasource;
+    public static String hints_scope_entity;
+    public static String hints_scope_unavailable;
+    public static String hints_navigate_reference;
+    public static String hints_navigate_to;
+    public static String hints_navigate_to_target;
     public static String controls_resultset_viewer_action_view_as;
     public static String controls_resultset_viewer_action_view_column_type;
     public static String controls_resultset_viewer_action_view_column_types;

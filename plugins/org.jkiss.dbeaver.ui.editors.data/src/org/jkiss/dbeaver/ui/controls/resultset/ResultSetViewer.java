@@ -3638,7 +3638,7 @@ public class ResultSetViewer extends Viewer
 
         {
             menuManager.add(new Separator());
-            MenuManager configLevelMenu = new MenuManager("Configure for");
+            MenuManager configLevelMenu = new MenuManager(ResultSetMessages.hints_configure_for);
             configLevelMenu.setRemoveAllWhenShown(true);
             configLevelMenu.addMenuListener(this::fillAttributeHintsConfigLevelMenu);
             menuManager.add(configLevelMenu);
@@ -3667,7 +3667,7 @@ public class ResultSetViewer extends Viewer
         if (hdList.isEmpty()) {
             return;
         }
-        menuManager.add(new EmptyAction(getHintObjectLabel(ho) + " hints"));
+        menuManager.add(new EmptyAction(getHintObjectLabel(ho)));
         int hintOptions = DBDValueHintProvider.OPTION_APPROXIMATE;
         if (this.isRecordMode()) {
             hintOptions |= DBDValueHintProvider.OPTION_RECORD_MODE;
@@ -3696,11 +3696,11 @@ public class ResultSetViewer extends Viewer
         }
     }
 
-    private static @NotNull String getHintObjectLabel(DBDValueHintProvider.HintObject ho) {
+    private static @NotNull String getHintObjectLabel(@NotNull DBDValueHintProvider.HintObject ho) {
         return switch (ho) {
-            case CELL -> "Cell";
-            case COLUMN -> "Column";
-            case ROW -> "Row";
+            case CELL -> ResultSetMessages.hints_cell;
+            case COLUMN -> ResultSetMessages.hints_column;
+            case ROW -> ResultSetMessages.hints_row;
         };
     }
 

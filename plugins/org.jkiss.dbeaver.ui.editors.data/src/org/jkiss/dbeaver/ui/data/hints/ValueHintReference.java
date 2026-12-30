@@ -39,6 +39,7 @@ import org.jkiss.dbeaver.model.struct.DBSEntityAssociation;
 import org.jkiss.dbeaver.model.struct.DBSEntityType;
 import org.jkiss.dbeaver.ui.*;
 import org.jkiss.dbeaver.ui.controls.resultset.IResultSetController;
+import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.data.DBDValueHintActionHandler;
 import org.jkiss.dbeaver.ui.editors.object.struct.EditDictionaryPage;
 import org.jkiss.dbeaver.utils.GeneralUtils;
@@ -89,7 +90,7 @@ record ValueHintReference(@NotNull List<Reference> references) implements DBDVal
     @NotNull
     @Override
     public String getHintDescription() {
-        return "Navigate to referenced table row";
+        return ResultSetMessages.hints_navigate_reference;
     }
 
     @NotNull
@@ -102,9 +103,9 @@ record ValueHintReference(@NotNull List<Reference> references) implements DBDVal
     @Override
     public String getActionText() {
         if (references.size() > 1) {
-            return "Navigate to...";
+            return ResultSetMessages.hints_navigate_to + "...";
         } else {
-            return "Navigate to " + references.getFirst().toDisplayString();
+            return NLS.bind(ResultSetMessages.hints_navigate_to_target, references.getFirst().toDisplayString());
         }
     }
 
@@ -125,7 +126,7 @@ record ValueHintReference(@NotNull List<Reference> references) implements DBDVal
             }
             return;
         }
-        new AbstractJob("Navigate association") {
+        new AbstractJob(ResultSetMessages.hints_navigate_reference) {
             @NotNull
             @Override
             protected IStatus run(@NotNull DBRProgressMonitor monitor) {
@@ -150,7 +151,7 @@ record ValueHintReference(@NotNull List<Reference> references) implements DBDVal
         manager.addMenuListener(new IMenuListener2() {
             @Override
             public void menuAboutToShow(@NotNull IMenuManager manager) {
-                manager.add(new EmptyAction("Navigate to"));
+                manager.add(new EmptyAction(ResultSetMessages.hints_navigate_to));
                 for (int i = 0; i < references.size(); i++) {
                     var reference = references.get(i);
                     var label = ActionUtils.getLabelWithIndexMnemonic(reference.toDisplayString(), i);
