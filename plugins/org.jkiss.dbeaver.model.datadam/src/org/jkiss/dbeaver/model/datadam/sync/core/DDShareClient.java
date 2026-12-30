@@ -110,7 +110,12 @@ public class DDShareClient {
     @NotNull
     public DDSharedProjectPullResult pullFiles(@NotNull UUID projectId) throws DDShareException {
         try {
-            var download = streamService().pullProjectConfigurationStream(projectId);
+            var session = DBDamSessionService.getInstance();
+            if (!session.supportsStreaming()) {
+                return pullLegacy(projectId, remote(session).pullProjectConfiguration(projectId));
+            }
+            var service = session.getRpc().proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class);
+            var download = service.pullProjectConfigurationStream(projectId);
             try (var ciphertext = download.ciphertext()) {
                 Map<String, byte[]> files = new LinkedHashMap<>();
                 if (!download.files().isEmpty()) {
@@ -138,6 +143,30 @@ public class DDShareClient {
     }
 
     @NotNull
+    private DDSharedProjectPullResult pullLegacy(
+        @NotNull UUID projectId, @NotNull DDSharedProjectPullResponse response
+    ) throws DBException, IOException {
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        if (!response.files().isEmpty()) {
+            SecretKey key = getDataKey();
+            for (var file : response.files()) {
+                if (file == null || file.fileName() == null || file.fileName().isEmpty()
+                    || file.encryptedContents() == null || files.containsKey(file.fileName())) {
+                    throw new IOException("Invalid project download file metadata");
+                }
+                byte[] ciphertext;
+                try {
+                    ciphertext = Base64.getDecoder().decode(file.encryptedContents());
+                } catch (IllegalArgumentException e) {
+                    throw new IOException("Invalid ciphertext encoding", e);
+                }
+                files.put(file.fileName(), DDCrypto.decrypt(key, ciphertext, aad(projectId.toString(), file.fileName())));
+            }
+        }
+        return new DDSharedProjectPullResult(files, response.currentRevision());
+    }
+
+    @NotNull
     public DDSharedProjectRevision pushFiles(
         @NotNull UUID projectId,
         @NotNull PreparedFiles preparedFiles,
@@ -145,20 +174,31 @@ public class DDShareClient {
     ) throws DDShareException {
         try {
             DDKeyBundle bundle = requireCredentialBundle();
-            var metadata = new ArrayList<DDSharedProjectUpload.FileMetadata>();
-            var bodies = new ArrayList<ByteArrayInputStream>();
+            var files = new ArrayList<EncryptedFile>();
             if (!preparedFiles.files().isEmpty()) {
                 SecretKey key = new DDBundleCredentials(bundle).getDataKey();
                 for (Map.Entry<String, Pair<String, byte[]>> file : preparedFiles.files().entrySet()) {
                     Pair<String, byte[]> preparedFile = file.getValue();
                     byte[] ciphertext = DDCrypto.encrypt(key, preparedFile.getSecond(), aad(projectId.toString(), file.getKey()));
-                    metadata.add(new DDSharedProjectUpload.FileMetadata(file.getKey(), preparedFile.getFirst(), ciphertext.length));
-                    bodies.add(new ByteArrayInputStream(ciphertext));
+                    files.add(new EncryptedFile(file.getKey(), preparedFile.getFirst(), ciphertext));
                 }
             }
-            var upload = new DDSharedProjectUpload(Objects.requireNonNull(bundle.apiKeyId()),
-                preparedFiles.configurationFingerprint(), lastKnownConfigurationFingerprint, metadata);
-            var service = DBDamSessionService.getInstance().getRpc()
+            UUID keyId = Objects.requireNonNull(bundle.apiKeyId());
+            var session = DBDamSessionService.getInstance();
+            if (!session.supportsStreaming()) {
+                var content = new DDSharedProjectConfiguration(preparedFiles.configurationFingerprint(),
+                    files.stream().map(EncryptedFile::toLegacyFile).toList());
+                return remote(session).pushProjectConfiguration(keyId, projectId, content, lastKnownConfigurationFingerprint);
+            }
+            var metadata = new ArrayList<DDSharedProjectUpload.FileMetadata>();
+            var bodies = new ArrayList<ByteArrayInputStream>();
+            for (var file : files) {
+                metadata.add(new DDSharedProjectUpload.FileMetadata(file.name(), file.fingerprint(), file.ciphertext().length));
+                bodies.add(new ByteArrayInputStream(file.ciphertext()));
+            }
+            var upload = new DDSharedProjectUpload(
+                keyId, preparedFiles.configurationFingerprint(), lastKnownConfigurationFingerprint, metadata);
+            var service = session.getRpc()
                 .proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class, UPLOAD_TIMEOUT);
             return service.pushProjectConfiguration(projectId, upload, new SequenceInputStream(Collections.enumeration(bodies)));
         } catch (DBException | MessagingRpcException e) {
@@ -173,14 +213,19 @@ public class DDShareClient {
 
     @NotNull
     private DDSharedProjectService remote() throws DBException {
-        return DBDamSessionService.getInstance().getRpc()
-            .proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectService.class);
+        return remote(DBDamSessionService.getInstance());
     }
 
     @NotNull
-    private DDSharedProjectStreamService streamService() throws DBException {
-        return DBDamSessionService.getInstance().getRpc()
-            .proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class);
+    private static DDSharedProjectService remote(@NotNull DBDamSessionService session) throws DBException {
+        return session.getRpc().proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectService.class);
+    }
+
+    private record EncryptedFile(@NotNull String name, @NotNull String fingerprint, @NotNull byte[] ciphertext) {
+        @NotNull
+        private DDSharedProjectFile toLegacyFile() {
+            return new DDSharedProjectFile(name, Base64.getEncoder().encodeToString(ciphertext), fingerprint);
+        }
     }
 
     @NotNull
