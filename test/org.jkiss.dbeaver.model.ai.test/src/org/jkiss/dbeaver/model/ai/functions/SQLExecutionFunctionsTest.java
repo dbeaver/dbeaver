@@ -385,19 +385,16 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
     void dmlRejectsUnsupportedWithClauses() throws DBException {
         ScopeFixture fixture = new ScopeFixture();
         ExecuteDMLFunction function = new ExecuteDMLFunction();
-        fixture.assertUnparseable(function,
-            "WITH recent AS (SELECT id FROM public.source) INSERT INTO public.orders (id) SELECT id FROM recent");
-        fixture.assertUnparseable(function,
-            "WITH recent AS (SELECT id FROM public.source) DELETE FROM public.orders WHERE id IN (SELECT id FROM recent)");
-        fixture.assertUnparseable(function,
-            "WITH recent AS (SELECT * FROM public.source) UPDATE public.orders SET id=recent.id FROM recent");
-        fixture.assertUnparseable(function,
+        List<String> statements = List.of(
+            "WITH recent AS (SELECT id FROM public.source) INSERT INTO public.orders (id) SELECT id FROM recent",
+            "WITH recent AS (SELECT id FROM public.source) DELETE FROM public.orders WHERE id IN (SELECT id FROM recent)",
+            "WITH recent AS (SELECT * FROM public.source) UPDATE public.orders SET id=recent.id FROM recent",
             "WITH initial_rows AS (SELECT * FROM public.source), recent AS (SELECT * FROM initial_rows) "
-                + "UPDATE public.orders SET id=recent.id FROM recent");
-        fixture.assertUnparseable(function,
-            "WITH recent AS (SELECT * FROM private.orders) UPDATE public.orders SET id=recent.id FROM recent");
-        fixture.assertUnparseable(function,
-            "WITH recent AS (SELECT * FROM public.source) UPDATE private.orders SET id=recent.id FROM recent");
+                + "UPDATE public.orders SET id=recent.id FROM recent",
+            "WITH recent AS (SELECT * FROM private.orders) UPDATE public.orders SET id=recent.id FROM recent",
+            "WITH recent AS (SELECT * FROM public.source) UPDATE private.orders SET id=recent.id FROM recent"
+        );
+        Assertions.assertAll(statements.stream().map(sql -> () -> fixture.assertUnparseable(function, sql)));
     }
 
     @Test
