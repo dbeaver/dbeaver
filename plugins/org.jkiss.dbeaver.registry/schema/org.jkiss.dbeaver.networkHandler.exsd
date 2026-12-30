@@ -51,6 +51,14 @@
          <attribute name="codeName" type="string"/>
          <attribute name="prefix" type="string"/>
          <attribute name="secured" type="boolean"/>
+         <attribute name="propertiesClass" type="string">
+            <annotation>
+               <documentation>Class with @Property getters used instead of XML property groups.</documentation>
+               <appInfo>
+                  <meta.attribute kind="java"/>
+               </appInfo>
+            </annotation>
+         </attribute>
          <attribute name="handlerClass" type="string" use="required">
             <annotation>
                <appInfo>
