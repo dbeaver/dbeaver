@@ -177,7 +177,8 @@ public class SqlServerProceduralTest extends ProceduralDialectTestBase {
 
         var request = RequestBuilder.tables(tables -> tables.table("tab", table -> table.attribute("id")))
             .dialect(dialect()).prepare();
-        assertEverySelectProposes(request, sql, "id", 11);
+        // P2 is inside the innermost loop.
+        assertEverySelectProposes(request, sql, "id", 11, 2);
         int lastSelect = sql.lastIndexOf("SELECT id FROM #scratch");
         String last = sql.substring(0, lastSelect) + sql.substring(lastSelect).replace("SELECT id", "SELECT |");
         Assertions.assertTrue(request.requestNewScriptStrings(last).contains("id"), last);

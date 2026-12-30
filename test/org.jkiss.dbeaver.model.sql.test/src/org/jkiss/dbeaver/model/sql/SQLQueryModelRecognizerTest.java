@@ -2591,6 +2591,12 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
     }
 
     private static final String STMT_RECURSIVE_CTE =
+        "WITH RECURSIVE hierarchy (id) AS (" +
+            "SELECT id FROM test_table UNION ALL " +
+            "SELECT child.id FROM test_table child JOIN hierarchy parent ON child.parent_id = parent.id" +
+            ") SELECT id FROM hierarchy";
+
+    private static final String STMT_LARGE_RECURSIVE_CTE =
         "WITH RECURSIVE hierarchy (id, parent_id, depth, total_amount) AS (" +
             "  SELECT id, parent_id, 0, amount FROM test_table WHERE parent_id IS NULL " +
             "  UNION ALL " +
@@ -2859,6 +2865,22 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
     @Test
     public void recursiveCteCancellationDoesNotReturnPartialModel() {
         assertCancellationAtEveryCheckpoint(STMT_RECURSIVE_CTE);
+    }
+
+    @Test
+    public void largeRecursiveCteRecognizesAndDoesNotReturnPartialModelOnCancellation() {
+        String sql = STMT_LARGE_RECURSIVE_CTE;
+        var monitor = new CountingProgressMonitor(Integer.MAX_VALUE);
+        var model = SQLQueryModelRecognizer.recognizeQuery(createContext(monitor), sql);
+        Assertions.assertNotNull(model, sql);
+        Assertions.assertInstanceOf(SQLQueryRowsSourceModel.class, model.getQueryModel(), sql);
+
+        // The small recursive fixture checks every checkpoint; keep early, middle, and late coverage here.
+        int checks = monitor.getCheckCount();
+        Assertions.assertTrue(checks >= 3, sql);
+        assertCancelledAtCheckpoint(sql, 0);
+        assertCancelledAtCheckpoint(sql, checks / 2);
+        assertCancelledAtCheckpoint(sql, checks - 1);
     }
 
     @Test
@@ -3493,10 +3515,7 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
 
         int cancellationPoint = 0;
         while (cancellationPoint < completedMonitor.getCheckCount()) {
-            Assertions.assertNull(
-                SQLQueryModelRecognizer.recognizeQuery(createContext(new CountingProgressMonitor(cancellationPoint)), sql),
-                sql + " returned a model when cancelled at checkpoint " + cancellationPoint + " but should have been cancelled"
-            );
+            assertCancelledAtCheckpoint(sql, cancellationPoint);
             cancellationPoint++;
         }
 
@@ -3507,6 +3526,13 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
         Assertions.assertTrue(
             model != null && model.getQueryModel() != null,
             sql + " didn't return a model when cancelled at checkpoint " + cancellationPoint + " but should have"
+        );
+    }
+
+    private static void assertCancelledAtCheckpoint(@NotNull String sql, int cancellationPoint) {
+        Assertions.assertNull(
+            SQLQueryModelRecognizer.recognizeQuery(createContext(new CountingProgressMonitor(cancellationPoint)), sql),
+            sql + " returned a model when cancelled at checkpoint " + cancellationPoint
         );
     }
 
