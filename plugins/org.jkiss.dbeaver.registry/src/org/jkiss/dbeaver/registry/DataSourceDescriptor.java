@@ -69,6 +69,7 @@ import org.jkiss.dbeaver.runtime.ui.UIServiceShellCommands;
 import org.jkiss.dbeaver.utils.DataSourceUtils;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
+import org.jkiss.utils.oauth.code.OAuthBrowserSession;
 
 import java.io.StringReader;
 import java.net.URL;
@@ -1087,6 +1088,11 @@ public class DataSourceDescriptor
         if (connectionInfo.getConfigurationType() != DBPDriverConfigurationType.MANUAL) {
             throw new DBException("Explicit credentials require a host-based database connection");
         }
+        if (credentials instanceof DBPAuthInfo.OAuth oauth) {
+            try (var ignored = OAuthBrowserSession.bind(oauth.getBrowser())) {
+                return connect(monitor, true, credentials, authId);
+            }
+        }
         if ((!(credentials instanceof DBPAuthInfo.Model model) || AuthModelDatabaseNative.ID.equals(model.getModelId()))
             && CommonUtils.isEmpty(credentials.getUserPassword()) && !getDriver().isAllowsEmptyPassword()) {
             throw new DBException("A password is required for this database connection");
@@ -1307,7 +1313,12 @@ public class DataSourceDescriptor
             }
             resolvePropertiesFromProfile();
 
-            if (credentials != null) {
+            if (credentials instanceof DBPAuthInfo.OAuth) {
+                // Retain the configured OAuth client, URL and mode. No fields come from the browser.
+                if (dsOrigin instanceof DBACredentialsProvider || registry.getAuthCredentialsProvider() != null) {
+                    throw new DBException("External credentials are unavailable for browser authentication");
+                }
+            } else if (credentials != null) {
                 // rebuild the URL without credentials so cached parameters cannot override the form
                 String configuredUserName = resolvedConnectionInfo.getUserName();
                 resolvedConnectionInfo.setUrl(null);
@@ -1393,11 +1404,14 @@ public class DataSourceDescriptor
 
                 monitor.subTask("Connect to data source");
 
-                if (credentials instanceof DBPAuthInfo.Model) {
+                if (credentials instanceof DBPAuthInfo.Model || credentials instanceof DBPAuthInfo.OAuth) {
                     resolvedConnectionInfo.setRuntimeAttribute(DBAuthUtils.RUNTIME_ATTR_REMOTE_CREDENTIALS, true);
                 }
                 openDataSource(monitor, initialize);
 
+                if (credentials instanceof DBPAuthInfo.OAuth oauth && !oauth.getBrowser().wasExchanged()) {
+                    throw new DBException("Database connection did not complete browser authentication");
+                }
                 if (monitor.isCanceled()) {
                     // A driver may return successfully after ignoring interruption during initialization.
                     // Throw so the connection failure path releases the partially initialized data source.

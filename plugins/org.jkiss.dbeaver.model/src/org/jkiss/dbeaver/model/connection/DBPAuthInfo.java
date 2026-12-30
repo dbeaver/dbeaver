@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.model.connection;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNativeCredentials;
+import org.jkiss.utils.oauth.code.OAuthBrowserSession;
 
 import java.util.Map;
 
@@ -60,6 +61,20 @@ public class DBPAuthInfo {
 
     public void setSavePassword(boolean savePassword) {
         this.savePassword = savePassword;
+    }
+
+    /** Resume the saved authentication configuration with a single browser authorization. */
+    public static final class OAuth extends DBPAuthInfo {
+        private final OAuthBrowserSession browser;
+
+        public OAuth(@NotNull OAuthBrowserSession browser) {
+            this.browser = browser;
+        }
+
+        @NotNull
+        public OAuthBrowserSession getBrowser() {
+            return browser;
+        }
     }
 
     /** Explicit credentials for a specific authentication model, scoped to a single connection. */

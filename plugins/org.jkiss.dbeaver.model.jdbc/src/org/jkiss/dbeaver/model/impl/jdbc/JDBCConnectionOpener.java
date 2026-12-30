@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.model.access.DBAAuthSubjectCredentials;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithProgress;
+import org.jkiss.utils.oauth.code.OAuthBrowserSession;
 
 import javax.security.auth.Subject;
 import java.lang.reflect.Field;
@@ -35,6 +36,7 @@ import java.util.Properties;
 class JDBCConnectionOpener implements DBRRunnableWithProgress, PrivilegedExceptionAction<Connection> {
     //private static final Log log = Log.getLog(JDBCConnectionOpener.class);
 
+    private final OAuthBrowserSession browser = OAuthBrowserSession.current();
     private final JDBCDataSource dataSource;
     private final DBPDriver driver;
     private final Driver driverInstance;
@@ -70,7 +72,7 @@ class JDBCConnectionOpener implements DBRRunnableWithProgress, PrivilegedExcepti
 
     @Override
     public void run(DBRProgressMonitor monitor1) throws InvocationTargetException, InterruptedException {
-        try {
+        try (var ignored = OAuthBrowserSession.bind(browser)) {
             // Use PrivilegedAction in case we have explicit subject
             // Otherwise just open connection directly
             Connection jdbcConnection = null;
