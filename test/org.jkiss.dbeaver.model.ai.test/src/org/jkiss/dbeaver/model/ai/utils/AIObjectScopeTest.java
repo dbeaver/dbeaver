@@ -125,6 +125,8 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
     public void sqlResolvesCteSourcesWithoutTreatingAliasesAsTables() throws DBException {
         verifyExportQuery("WITH recent AS (SELECT * FROM allowed) SELECT * FROM recent");
         Assertions.assertThrows(DBException.class, () -> verifyExportQuery("WITH recent AS (SELECT * FROM secret) SELECT * FROM recent"));
+        Assertions.assertThrows(DBException.class, () -> verifyExportQuery(
+            "WITH recent AS (SELECT * FROM secret), secret AS (SELECT 1 AS id) SELECT * FROM recent"));
     }
 
     @Test

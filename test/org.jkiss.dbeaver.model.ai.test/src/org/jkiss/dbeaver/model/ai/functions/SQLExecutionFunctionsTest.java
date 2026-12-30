@@ -370,6 +370,18 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
     }
 
     @Test
+    void rejectsAmbiguousRowSourcesBeforeExecution() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        ExecuteDQLFunction function = new ExecuteDQLFunction();
+        Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CUSTOM);
+        fixture.assertUnparseable(function, "WITH a AS (SELECT * FROM orders), orders AS (SELECT 1 AS id) SELECT * FROM a");
+        fixture.assertUnparseable(function, "WITH orders AS (SELECT * FROM orders) SELECT * FROM orders");
+        DBException failure = Assertions.assertThrows(DBException.class,
+            () -> fixture.verify(function, "WITH \"Orders\" AS (SELECT 1 AS id) SELECT * FROM \"orders\""));
+        Assertions.assertTrue(failure.getMessage().contains("outside the allowed scope"));
+    }
+
+    @Test
     void dmlRejectsUnsupportedWithClauses() throws DBException {
         ScopeFixture fixture = new ScopeFixture();
         ExecuteDMLFunction function = new ExecuteDMLFunction();

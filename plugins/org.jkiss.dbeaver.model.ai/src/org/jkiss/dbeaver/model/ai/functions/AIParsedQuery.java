@@ -37,6 +37,8 @@ import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolEntry;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolOrigin;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
 import org.jkiss.dbeaver.model.stm.*;
 
@@ -107,6 +109,18 @@ record AIParsedQuery(
         // Some DDL forms have complete syntax trees but no row model.
         if (model == null || model.getQueryModel() == null && category != SQLQueryCategory.DDL) {
             throw cannotVerify(syntax.getDialect());
+        }
+        // The editor can bind a physical table to a later, incomplete or differently cased alias.
+        // Reject ambiguous bindings until the model can verify their visibility.
+        for (var entry : model.getAllSymbols()) {
+            if (entry.getOrigin() instanceof SQLQuerySymbolOrigin.RowsSourceRef origin
+                && entry.getDefinition() instanceof SQLQuerySymbolEntry declaration) {
+                var binding = origin.getRowsSourceContext().findDynamicRowsSource(entry);
+                if (binding != null && (binding.source.getInterval().b >= entry.getInterval().a
+                    || !declaration.getRawName().equals(entry.getRawName()))) {
+                    throw cannotVerify(syntax.getDialect());
+                }
+            }
         }
         return model;
     }
