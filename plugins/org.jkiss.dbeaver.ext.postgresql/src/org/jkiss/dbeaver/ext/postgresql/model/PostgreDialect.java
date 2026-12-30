@@ -64,16 +64,7 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
     private static class DialectFeatures extends AbstractSQLDialectFeatures {
         static final DialectFeatures INSTANCE = new DialectFeatures();
 
-        @Override
-        public boolean supportsForwardCteReferences() {
-            return true;
-        }
-
-        /**
-         * PostgreSQL adds a dimension when an array constructor's subquery returns arrays.
-         *
-         * @see <a href="https://www.postgresql.org/docs/current/sql-expressions.html#SQL-SYNTAX-ARRAY-CONSTRUCTORS">Array constructors</a>
-         */
+        /** @see <a href="https://www.postgresql.org/docs/current/sql-expressions.html#SQL-SYNTAX-ARRAY-CONSTRUCTORS">PostgreSQL array constructors</a> */
         @NotNull
         @Override
         public ArraySubquerySemantics getArraySubquerySemantics() {

@@ -27,7 +27,6 @@ import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModelContent;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpression;
-import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCteSubqueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
 import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
@@ -38,7 +37,7 @@ import java.util.stream.Stream;
 /**
  * Describes UPDATE statement
  */
-public class SQLQueryUpdateModel extends SQLQueryDMLStatementModel {
+public class SQLQueryUpdateModel extends SQLQueryModelContent {
     @Nullable
     private final SQLQueryRowsSourceModel targetRows;
     @Nullable
@@ -58,7 +57,6 @@ public class SQLQueryUpdateModel extends SQLQueryDMLStatementModel {
 
     private SQLQueryUpdateModel(
         @NotNull STMTreeNode syntaxNode,
-        @NotNull List<SQLQueryRowsCteSubqueryModel> ctes,
         @Nullable SQLQueryRowsSourceModel targetRows,
         @Nullable List<SQLQueryUpdateSetClauseModel> setClauseList,
         @Nullable SQLQueryRowsSourceModel sourceRows,
@@ -68,7 +66,7 @@ public class SQLQueryUpdateModel extends SQLQueryDMLStatementModel {
         @Nullable SQLQueryLexicalScope conditionsScope,
         @Nullable SQLQueryLexicalScope tailScope
     ) {
-        super(syntaxNode, ctes, null, targetRows, sourceRows, whereClause, orderByClause);
+        super(syntaxNode.getRealInterval(), syntaxNode, targetRows, sourceRows, whereClause, orderByClause);
         this.targetRows = targetRows;
         this.setClauseList = setClauseList;
         this.sourceRows = sourceRows;
@@ -189,8 +187,8 @@ public class SQLQueryUpdateModel extends SQLQueryDMLStatementModel {
                     gapTail.getInterval().a > setClauseList.getLast().getInterval().b) ? gapTail : clauseTail;
             }
         }
-        return new SQLQueryUpdateModel(node, recognizer.collectDmlCtes(node), targetSet, setClauseList, sourceSet,
-            whereClauseExpr, orderByExpr, targetGapScopes, conditionsScope, tailScope);
+        return new SQLQueryUpdateModel(node, targetSet, setClauseList, sourceSet, whereClauseExpr, orderByExpr,
+            targetGapScopes, conditionsScope, tailScope);
     }
 
     private static boolean hasSetTarget(@Nullable STMTreeNode clause) {
@@ -260,7 +258,7 @@ public class SQLQueryUpdateModel extends SQLQueryDMLStatementModel {
     }
 
     @Override
-    protected void resolveRowsReferencesImpl(@NotNull SQLQueryRowsSourceContext context, @NotNull SQLQueryRecognitionContext statistics) {
+    public void resolveObjectAndRowsReferences(@NotNull SQLQueryRowsSourceContext context, @NotNull SQLQueryRecognitionContext statistics) {
         SQLQueryRowsSourceContext targetContext;
         if (this.targetRows != null) {
             targetContext = this.targetRows.resolveRowSources(context, statistics);
@@ -278,7 +276,6 @@ public class SQLQueryUpdateModel extends SQLQueryDMLStatementModel {
             targetContext = context;
         }
 
-        context = resolveCteSources(context, statistics);
         SQLQueryRowsSourceContext sourceContext = this.sourceRows != null
             ? this.sourceRows.resolveRowSources(context, statistics)
             : context;
@@ -306,9 +303,6 @@ public class SQLQueryUpdateModel extends SQLQueryDMLStatementModel {
 
     @Override
     public boolean tryResolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
-        if (!tryResolveCteValues(context, statistics)) {
-            return false;
-        }
         SQLQueryRowsDataContext targetContext;
         if (this.targetRows != null) {
             if (!this.targetRows.tryResolveValueRelations(context, statistics)) {

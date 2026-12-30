@@ -842,11 +842,6 @@ public class OracleSQLDialect extends JDBCSQLDialect
     private static final class DialectFeatures extends AbstractSQLDialectFeatures {
         private static final DialectFeatures INSTANCE = new DialectFeatures();
 
-        @Override
-        public boolean supportsImplicitRecursiveCte() {
-            return true;
-        }
-
         /** Oracle resolves a column before a same-named PL/SQL variable or parameter in static SQL.
 
          @see <a href="https://docs.oracle.com/en/database/oracle/oracle-database/19/lnpls/column-name-precedence.html">Column name precedence</a>

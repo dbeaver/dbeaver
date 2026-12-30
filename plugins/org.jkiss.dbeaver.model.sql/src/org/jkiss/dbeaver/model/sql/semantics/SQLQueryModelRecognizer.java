@@ -50,7 +50,6 @@ import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryInsertModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryUpdateModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.*;
 import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.SQLQueryProgrammaticalStatementModel;
-import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCteSubqueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsTableDataModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.statements.SQLQueryStatementModel;
@@ -203,6 +202,7 @@ public class SQLQueryModelRecognizer {
         return switch (queryNode.getNodeKindId()) {
             case SQLStandardParser.RULE_directSqlDataStatement -> {
                 STMTreeNode stmtBodyNode = queryNode.findLastNonErrorChild();
+                // TODO collect CTE for insert-update-delete as well as recursive CTE
                 yield stmtBodyNode == null ? null : switch (stmtBodyNode.getNodeKindId()) {
                     case SQLStandardParser.RULE_deleteStatement -> SQLQueryDeleteModel.recognize(this, stmtBodyNode);
                     case SQLStandardParser.RULE_insertStatement -> SQLQueryInsertModel.recognize(this, stmtBodyNode);
@@ -632,18 +632,6 @@ public class SQLQueryModelRecognizer {
     private static final Set<String> actualTableNameContainers = Set.of(
         STMKnownRuleNames.tableName
     );
-
-    @NotNull
-    public List<SQLQueryRowsCteSubqueryModel> collectDmlCtes(@NotNull STMTreeNode statement) {
-        if (statement.getParentNode() instanceof SQLStandardParser.DirectSqlDataStatementContext data
-            && data.withClause() != null && data.withClause().cteList() != null) {
-            return data.withClause().cteList().with_list_element().stream()
-                .filter(item -> item.subquery() != null)
-                .map(item -> SQLQueryExpressionMapper.collectCte(item, this.collectQueryExpression(item.subquery()), this))
-                .toList();
-        }
-        return List.of();
-    }
 
     @NotNull
     public SQLQueryRowsTableDataModel collectTableReference(@NotNull STMTreeNode node, boolean forDDL) {

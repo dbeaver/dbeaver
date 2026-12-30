@@ -370,20 +370,22 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
     }
 
     @Test
-    void dmlResolvesCteSourcesWithoutTreatingAliasesAsPhysicalTables() throws DBException {
+    void dmlRejectsUnsupportedWithClauses() throws DBException {
         ScopeFixture fixture = new ScopeFixture();
         ExecuteDMLFunction function = new ExecuteDMLFunction();
-        Assertions.assertDoesNotThrow(() -> fixture.verify(function,
-            "WITH recent AS (SELECT * FROM public.source) UPDATE public.orders SET id=recent.id FROM recent"));
-        Assertions.assertDoesNotThrow(() -> fixture.verify(function,
+        fixture.assertUnparseable(function,
+            "WITH recent AS (SELECT id FROM public.source) INSERT INTO public.orders (id) SELECT id FROM recent");
+        fixture.assertUnparseable(function,
+            "WITH recent AS (SELECT id FROM public.source) DELETE FROM public.orders WHERE id IN (SELECT id FROM recent)");
+        fixture.assertUnparseable(function,
+            "WITH recent AS (SELECT * FROM public.source) UPDATE public.orders SET id=recent.id FROM recent");
+        fixture.assertUnparseable(function,
             "WITH initial_rows AS (SELECT * FROM public.source), recent AS (SELECT * FROM initial_rows) "
-                + "UPDATE public.orders SET id=recent.id FROM recent"));
-        fixture.assertRestricted(function,
+                + "UPDATE public.orders SET id=recent.id FROM recent");
+        fixture.assertUnparseable(function,
             "WITH recent AS (SELECT * FROM private.orders) UPDATE public.orders SET id=recent.id FROM recent");
-        fixture.assertRestricted(function,
+        fixture.assertUnparseable(function,
             "WITH recent AS (SELECT * FROM public.source) UPDATE private.orders SET id=recent.id FROM recent");
-        fixture.assertRestricted(function,
-            "WITH missing AS (SELECT * FROM public.source) UPDATE missing SET id=1");
     }
 
     @Test

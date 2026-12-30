@@ -147,7 +147,7 @@ final class SQLQueryDbObjectCollector implements SQLQueryNodeModelVisitor<Void, 
     }
 
     private void reportUnresolvedTables(@NotNull SQLQueryModel model, @NotNull Consumer<String> unresolvedTable) {
-        // Check coverage by occurrence: the same name can be a CTE in one scope and a physical table in another.
+        // Check each occurrence separately because identical names can resolve differently across scopes.
         for (var node : STMUtils.expandSubtree(model.getSyntaxNode(), null, Set.of(STMKnownRuleNames.tableName))) {
             if (node instanceof SQLStandardParser.TableNameContext table && !accountedNames.contains(table)) {
                 // Definition targets are described by SQLObjectOperationRecognizer.

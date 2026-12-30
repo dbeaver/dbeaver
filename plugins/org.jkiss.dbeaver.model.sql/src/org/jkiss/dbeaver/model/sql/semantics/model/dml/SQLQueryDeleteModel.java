@@ -26,7 +26,6 @@ import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModelContent;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCorrelatedSourceModel;
-import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCteSubqueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
 import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
@@ -37,7 +36,7 @@ import java.util.List;
 /**
  * Describes DELETE statement
  */
-public class SQLQueryDeleteModel extends SQLQueryDMLStatementModel {
+public class SQLQueryDeleteModel extends SQLQueryModelContent {
 
     @Nullable
     private final SQLQueryValueExpression whereClause;
@@ -52,14 +51,13 @@ public class SQLQueryDeleteModel extends SQLQueryDMLStatementModel {
 
     private SQLQueryDeleteModel(
         @NotNull STMTreeNode syntaxNode,
-        @NotNull List<SQLQueryRowsCteSubqueryModel> ctes,
         @Nullable SQLQueryRowsSourceModel rowsSource,
         @Nullable SQLQueryValueExpression whereClause,
         @Nullable SQLQueryLexicalScope sourceScope,
         @Nullable SQLQueryLexicalScope conditionsScope,
         @Nullable SQLQueryLexicalScope tailScope
     ) {
-        super(syntaxNode, ctes, null, rowsSource, whereClause);
+        super(syntaxNode.getRealInterval(), syntaxNode, rowsSource, whereClause);
         this.whereClause = whereClause;
         this.rowsSource = rowsSource;
         this.sourceScope = sourceScope;
@@ -115,8 +113,7 @@ public class SQLQueryDeleteModel extends SQLQueryDMLStatementModel {
             tailScope = sourceScope;
         }
 
-        return new SQLQueryDeleteModel(node, recognizer.collectDmlCtes(node), rowsSource, whereClauseExpr,
-            sourceScope, conditionsScope, tailScope);
+        return new SQLQueryDeleteModel(node, rowsSource, whereClauseExpr, sourceScope, conditionsScope, tailScope);
     }
 
     @Nullable
@@ -130,11 +127,10 @@ public class SQLQueryDeleteModel extends SQLQueryDMLStatementModel {
     }
 
     @Override
-    protected void resolveRowsReferencesImpl(@NotNull SQLQueryRowsSourceContext context, @NotNull SQLQueryRecognitionContext statistics) {
+    public void resolveObjectAndRowsReferences(@NotNull SQLQueryRowsSourceContext context, @NotNull SQLQueryRecognitionContext statistics) {
         if (this.rowsSource != null) {
             context = this.rowsSource.resolveRowSources(context, statistics);
         }
-        context = resolveCteSources(context, statistics);
 
         if (this.sourceScope != null) {
             this.sourceScope.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsSourceRef(context));
@@ -147,9 +143,6 @@ public class SQLQueryDeleteModel extends SQLQueryDMLStatementModel {
 
     @Override
     public boolean tryResolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
-        if (!tryResolveCteValues(context, statistics)) {
-            return false;
-        }
         SQLQueryRowsDataContext rowsContext;
         if (this.rowsSource != null) {
             if (!this.rowsSource.tryResolveValueRelations(context, statistics)) {

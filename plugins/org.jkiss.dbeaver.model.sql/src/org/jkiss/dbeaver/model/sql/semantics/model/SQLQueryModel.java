@@ -75,7 +75,7 @@ public class SQLQueryModel extends SQLQueryNodeModel {
 
     /**
      * Also reports physical table names for which recognition found no real metadata, including when
-     * metadata lookup was disabled. CTE references and DDL definition targets are not missing tables.
+     * metadata lookup was disabled. Resolved row sources and DDL definition targets are excluded.
      * The type filter applies only to resolved objects.
      */
     @NotNull

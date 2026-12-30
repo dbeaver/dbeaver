@@ -158,6 +158,8 @@ record AIParsedQuery(
         }
         return switch (node) {
             case SqlQueryContext query -> query.anyWord() != null || !query.variableStatement().isEmpty();
+            // The DML model does not cover a leading WITH clause.
+            case DirectSqlDataStatementContext data -> data.withClause() != null && data.selectStatement() == null;
             case TableReferenceContext table -> table.getChildCount() == 0;
             case SelectSublistContext select -> select.getChildCount() == 0;
             case WhereClauseContext where -> where.getChildCount() < 2;

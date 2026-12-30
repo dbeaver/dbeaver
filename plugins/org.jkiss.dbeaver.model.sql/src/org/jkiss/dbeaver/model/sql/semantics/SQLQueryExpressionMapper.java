@@ -103,7 +103,34 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
                     SubsourcesMap subsources = new SubsourcesMap(subqueries, cteListNode);
 
                     for (STMTreeNode cteSubqueryNode : cteListNode.findChildrenOfName(STMKnownRuleNames.with_list_element)) {
-                        cteSubqueries.add(collectCte(cteSubqueryNode, subsources.getOrEmpty(cteSubqueryNode), recognizer));
+                        STMTreeNode subqueryNameNode = cteSubqueryNode.findFirstChildOfName(STMKnownRuleNames.queryName);
+                        SQLQuerySymbolEntry subqueryName = subqueryNameNode == null ? null : recognizer.collectIdentifier(subqueryNameNode, null);
+
+                        STMTreeNode columnListNode = cteSubqueryNode.findFirstChildOfName(STMKnownRuleNames.columnNameList);
+                        List<SQLQuerySymbolEntry> columnList = columnListNode == null
+                            ? Collections.emptyList()
+                            : recognizer.collectColumnNameList(columnListNode);
+
+                        SQLQueryRowsSourceModel subquerySource = subsources.getOrEmpty(cteSubqueryNode);
+                        SQLQueryLexicalScope subqueryTailScope = null;
+
+                        STMTreeNode subqueryNode = cteSubqueryNode.findLastChildOfName(STMKnownRuleNames.subquery);
+                        if (subqueryNode != null) {
+                            STMTreeNode subqueryTrailingNode = subqueryNode.findLastChildOfName(STMKnownRuleNames.RIGHT_PAREN_TERM);
+                            if (subqueryTrailingNode != null) {
+                                subqueryTailScope = new SQLQueryLexicalScope();
+                                subqueryTailScope.setInterval(
+                                    Interval.of(subquerySource.getInterval().b + 1, subqueryTrailingNode.getRealInterval().a - 1)
+                                );
+                            }
+                        }
+                        cteSubqueries.add(new SQLQueryRowsCteSubqueryModel(
+                            cteSubqueryNode,
+                            subqueryName,
+                            columnList,
+                            subquerySource,
+                            subqueryTailScope
+                        ));
                     }
                 }
                 return new SQLQueryRowsCteModel(node, cteSubqueries, resultQuery);
@@ -111,25 +138,6 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
                 return new SQLQueryRowsCteModel(node, Collections.emptyList(), resultQuery);
             }
         }
-    }
-
-    @NotNull
-    static SQLQueryRowsCteSubqueryModel collectCte(
-        @NotNull STMTreeNode item, @NotNull SQLQueryRowsSourceModel source, @NotNull SQLQueryModelRecognizer recognizer
-    ) {
-        STMTreeNode name = item.findFirstChildOfName(STMKnownRuleNames.queryName);
-        STMTreeNode columns = item.findFirstChildOfName(STMKnownRuleNames.columnNameList);
-        STMTreeNode query = item.findLastChildOfName(STMKnownRuleNames.subquery);
-        STMTreeNode end = query == null ? null : query.findLastChildOfName(STMKnownRuleNames.RIGHT_PAREN_TERM);
-        SQLQueryLexicalScope tail = null;
-        if (end != null) {
-            tail = new SQLQueryLexicalScope();
-            tail.setInterval(Interval.of(source.getInterval().b + 1, end.getRealInterval().a - 1));
-        }
-        return new SQLQueryRowsCteSubqueryModel(
-            item, name == null ? null : recognizer.collectIdentifier(name, null),
-            columns == null ? List.of() : recognizer.collectColumnNameList(columns), source, tail
-        );
     }
 
     @NotNull

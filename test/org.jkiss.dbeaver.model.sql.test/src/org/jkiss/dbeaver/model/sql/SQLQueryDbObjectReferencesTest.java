@@ -18,10 +18,6 @@ package org.jkiss.dbeaver.model.sql;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.ext.mssql.model.SQLServerDialectMssql;
-import org.jkiss.dbeaver.ext.mysql.model.MySQLDialect;
-import org.jkiss.dbeaver.ext.oracle.model.OracleSQLDialect;
-import org.jkiss.dbeaver.ext.postgresql.model.PostgreDialect;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -86,98 +82,6 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
             tableNames.add(reference.getName());
         }
         Assertions.assertEquals(Set.of("ORDERS", "ITEMS"), tableNames);
-    }
-
-    @Test
-    void collectsDmlCteSourcesAndPhysicalTargets() throws Exception {
-        var metadata = new ObjectReferenceMetadata();
-        var orders = metadata.table("ORDERS");
-        var items = metadata.table("ITEMS");
-        metadata.column(orders, "ID");
-        metadata.column(items, "ID");
-
-        for (String statement : List.of(
-            "INSERT INTO app.orders (id) SELECT id FROM recent",
-            "UPDATE app.orders SET id = recent.id FROM recent",
-            "DELETE FROM app.orders WHERE EXISTS (SELECT 1 FROM recent)"
-        )) {
-            var model = metadata.recognize("WITH initial_rows AS (SELECT id FROM app.items), "
-                + "recent AS (SELECT id FROM initial_rows) " + statement);
-            List<String> unresolved = new ArrayList<>();
-            var references = model.collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
-            Assertions.assertEquals(List.of(), unresolved, statement);
-            Assertions.assertEquals(Set.of(orders, items), new HashSet<>(metadata.resolve(references)), statement);
-        }
-    }
-
-    @Test
-    void distinguishesCteAliasesFromUnresolvedTablesWithTheSameName() throws Exception {
-        var metadata = new ObjectReferenceMetadata();
-        for (String sql : List.of(
-            "WITH missing AS (SELECT * FROM missing) SELECT * FROM missing",
-            "WITH missing AS (SELECT 1) UPDATE missing SET id=1",
-            "WITH missing AS (SELECT 1) DELETE FROM missing",
-            "WITH missing AS (SELECT 1) INSERT INTO missing (id) SELECT * FROM missing"
-        )) {
-            List<String> unresolved = new ArrayList<>();
-            metadata.recognize(sql).collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
-            Assertions.assertEquals(List.of("missing"), unresolved, sql);
-        }
-    }
-
-    @Test
-    void forwardCteReferencesDependOnTheDialectAndRecursiveKeyword() {
-        String query = "a AS (SELECT * FROM b), b AS (SELECT * FROM seed) SELECT * FROM a";
-        var postgres = new PostgreDialect();
-        Assertions.assertEquals(List.of("seed"), unresolvedTables(postgres, "WITH RECURSIVE " + query));
-        Assertions.assertEquals(List.of("b", "seed"), unresolvedTables(postgres, "WITH " + query));
-        Assertions.assertEquals(List.of("b", "seed"), unresolvedTables(new MySQLDialect(), "WITH RECURSIVE " + query));
-    }
-
-    @NotNull
-    private static List<String> unresolvedTables(@NotNull SQLDialect dialect, @NotNull String sql) {
-        var syntax = new SQLSyntaxManager();
-        syntax.init(dialect, DBWorkbench.getPlatform().getPreferenceStore());
-        var context = new SQLQueryRecognitionContext(new VoidProgressMonitor(), null, false, false, syntax, dialect);
-        var model = SQLQueryModelRecognizer.recognizeQuery(context, sql);
-        Assertions.assertNotNull(model);
-        List<String> unresolved = new ArrayList<>();
-        model.collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
-        return unresolved;
-    }
-
-    @Test
-    void resolvesImplicitRecursiveCtesInSqlServerAndOracle() {
-        for (SQLDialect dialect : List.of(new SQLServerDialectMssql(), new OracleSQLDialect())) {
-            var unresolved = unresolvedTables(dialect, """
-                WITH numbers(n) AS (SELECT id FROM seed UNION ALL SELECT n + 1 FROM numbers WHERE n < 3)
-                SELECT * FROM numbers
-                """);
-            Assertions.assertEquals(List.of("seed"), unresolved, dialect.getDialectName());
-        }
-    }
-
-    @Test
-    void matchesCteNamesUsingSqlServerCaseSensitivity() {
-        var dialect = new SQLServerDialectMssql();
-        String query = "WITH Recent AS (SELECT * FROM seed) SELECT * FROM recent";
-        dialect.setSupportsUnquotedMixedCase(false);
-        Assertions.assertEquals(List.of("seed"), unresolvedTables(dialect, query));
-        Assertions.assertEquals(List.of("seed"), unresolvedTables(dialect, "WITH [Recent] AS (SELECT * FROM seed) SELECT * FROM recent"));
-        dialect.setSupportsUnquotedMixedCase(true);
-        Assertions.assertEquals(List.of("seed", "recent"), unresolvedTables(dialect, query));
-    }
-
-    @Test
-    void distinguishesQuotedCteNamesAndRecursiveReferences() throws Exception {
-        var metadata = new ObjectReferenceMetadata();
-        var model = metadata.recognize("""
-            WITH RECURSIVE "Recent" (id) AS (SELECT 1 UNION ALL SELECT id FROM "Recent")
-            SELECT * FROM "Recent" JOIN "recent" ON 1=1
-            """);
-        List<String> unresolved = new ArrayList<>();
-        model.collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
-        Assertions.assertEquals(List.of("\"recent\""), unresolved);
     }
 
     @Test
