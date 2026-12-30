@@ -29,6 +29,9 @@ import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.Types;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Doris Table Column - represents a column in a Doris table or view.
@@ -44,6 +47,13 @@ public class DorisTableColumn extends GenericTableColumn {
     private static final String COL_COLUMN_DEFAULT = "COLUMN_DEFAULT"; //$NON-NLS-1$
     private static final String COL_COLUMN_COMMENT = "COLUMN_COMMENT"; //$NON-NLS-1$
 
+    private static final Pattern DECIMAL_INTERNAL_NAME = Pattern.compile("^decimalv[23]", Pattern.CASE_INSENSITIVE);
+    // Modifiers of these types are either a display width or can be restored from the column length, precision and scale
+    private static final Set<String> TYPES_NAMED_WITHOUT_MODIFIERS = Set.of("smallint", "int", "bigint", "char", "varchar", "decimal");
+
+    // Type as declared in the table. Null for columns which were not read from the database
+    private String fullTypeName;
+
     public DorisTableColumn(@NotNull GenericTableBase table) {
         super(table);
     }
@@ -56,15 +66,24 @@ public class DorisTableColumn extends GenericTableColumn {
         @NotNull JDBCResultSet dbResult,
         int ordinal
     ) {
+        this(table, dbResult, normalizeTypeName(JDBCUtils.safeGetString(dbResult, COL_COLUMN_TYPE)), ordinal);
+    }
+
+    private DorisTableColumn(
+        @NotNull GenericTableBase table,
+        @NotNull JDBCResultSet dbResult,
+        @Nullable String columnType,
+        int ordinal
+    ) {
         super(table,
             JDBCUtils.safeGetString(dbResult, COL_COLUMN_NAME),
-            JDBCUtils.safeGetString(dbResult, COL_COLUMN_TYPE),
-            mapSqlType(JDBCUtils.safeGetString(dbResult, COL_COLUMN_TYPE), null),
+            extractTypeName(columnType),
+            mapSqlType(columnType, null),
             Types.OTHER,
             ordinal,
-            extractColumnSize(JDBCUtils.safeGetString(dbResult, COL_COLUMN_TYPE), null),
-            extractColumnSize(JDBCUtils.safeGetString(dbResult, COL_COLUMN_TYPE), null),
-            extractScale(JDBCUtils.safeGetString(dbResult, COL_COLUMN_TYPE), null),
+            extractColumnSize(columnType, null),
+            extractColumnSize(columnType, null),
+            extractScale(columnType, null),
             null,
             10,
             "NO".equalsIgnoreCase(JDBCUtils.safeGetString(dbResult, COL_IS_NULLABLE)),
@@ -73,6 +92,7 @@ public class DorisTableColumn extends GenericTableColumn {
             false,
             false
         );
+        this.fullTypeName = columnType;
     }
 
     /**
@@ -128,6 +148,48 @@ public class DorisTableColumn extends GenericTableColumn {
         length = PropertyLength.MULTILINE, order = 100)
     public String getDescription() {
         return super.getDescription();
+    }
+
+    @NotNull
+    @Override
+    public String getTypeName() {
+        return super.getTypeName();
+    }
+
+    @Override
+    public void setTypeName(@NotNull String typeName) throws DBException {
+        super.setTypeName(typeName);
+        this.fullTypeName = null;
+    }
+
+    @NotNull
+    @Override
+    @Property(viewable = true, editable = true, order = 20, listProvider = ColumnTypeNameListProvider.class)
+    public String getFullTypeName() {
+        return fullTypeName != null ? fullTypeName : super.getFullTypeName();
+    }
+
+    @Nullable
+    private static String extractTypeName(@Nullable String columnType) {
+        if (columnType == null) {
+            return null;
+        }
+        int parenStart = columnType.indexOf('(');
+        if (parenStart > 0) {
+            String typeName = columnType.substring(0, parenStart).trim();
+            if (TYPES_NAMED_WITHOUT_MODIFIERS.contains(typeName.toLowerCase(Locale.ENGLISH))) {
+                return typeName;
+            }
+        }
+        return columnType;
+    }
+
+    /**
+     * information_schema exposes internal decimal names (decimalv3) which other databases do not know
+     */
+    @Nullable
+    private static String normalizeTypeName(@Nullable String typeName) {
+        return typeName == null ? null : DECIMAL_INTERNAL_NAME.matcher(typeName).replaceFirst("decimal");
     }
 
     private static int mapSqlType(@Nullable String typeName, @Nullable Integer givenType) {
