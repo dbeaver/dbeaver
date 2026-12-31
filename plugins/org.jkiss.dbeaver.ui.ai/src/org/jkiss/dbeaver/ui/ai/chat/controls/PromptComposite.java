@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ui.ai.chat.controls;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
+import org.eclipse.jface.bindings.keys.KeyStroke;
 import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
@@ -29,6 +30,7 @@ import org.eclipse.swt.dnd.FileTransfer;
 import org.eclipse.swt.dnd.ImageTransfer;
 import org.eclipse.swt.events.KeyAdapter;
 import org.eclipse.swt.events.KeyEvent;
+import org.eclipse.swt.events.VerifyEvent;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.ImageData;
@@ -168,9 +170,12 @@ public class PromptComposite extends Composite {
         promptText.addListener(SWT.FocusIn, event -> redraw());
         promptText.addListener(SWT.FocusOut, event -> redraw());
         promptText.addKeyListener(new PromptKeyAdapter(chat));
+        promptText.addVerifyKeyListener(this::handlePromptEnter);
         chat.enableDragAndDrop(promptText);
         promptText.addTraverseListener(e -> {
-            if (e.detail == SWT.TRAVERSE_TAB_NEXT || e.detail == SWT.TRAVERSE_TAB_PREVIOUS) {
+            if (e.detail == SWT.TRAVERSE_RETURN) {
+                e.doit = false;
+            } else if (e.detail == SWT.TRAVERSE_TAB_NEXT || e.detail == SWT.TRAVERSE_TAB_PREVIOUS) {
                 e.doit = true;
                 if (e.detail == SWT.TRAVERSE_TAB_PREVIOUS) {
                     UIUtils.asyncExec(chat::setFocusOnMessages);
@@ -184,13 +189,10 @@ public class PromptComposite extends Composite {
             }
         });
         TextEditorUtils.enableHostEditorKeyBindingsSupport(site, promptText);
-        String sendShortcut = CommonUtils.notEmpty(ActionUtils.findCommandDescription(
-            AIChatController.CMD_SEND_PROMPT,
-            site,
-            true
-        ));
+        String sendShortcut = KeyStroke.getInstance(SWT.CR).format();
+        String newLineShortcut = KeyStroke.getInstance(SWT.MOD1, SWT.CR).format();
         promptHint = new TextLayout(getDisplay());
-        promptHint.setText(NLS.bind(AIChatMessagesUI.ai_chat_prompt_text_hint, sendShortcut));
+        promptHint.setText(NLS.bind(AIChatMessagesUI.ai_chat_prompt_text_hint, sendShortcut, newLineShortcut));
         promptText.addDisposeListener(event -> promptHint.dispose());
         promptText.addListener(SWT.Resize, event -> updatePromptEditorSize());
         promptText.addPaintListener(event -> {
@@ -306,6 +308,23 @@ public class PromptComposite extends Composite {
         }
     }
 
+    // A workbench Enter binding can also match Shift+Enter before StyledText receives it.
+    private void handlePromptEnter(@NotNull VerifyEvent event) {
+        if (event.keyCode != SWT.CR && event.keyCode != SWT.KEYPAD_CR) {
+            return;
+        }
+        if (event.stateMask == 0) {
+            event.doit = false;
+            chat.sendPrompt();
+        } else if (event.stateMask == SWT.MOD1 || event.stateMask == SWT.SHIFT) {
+            event.doit = false;
+            int start = promptText.getSelectionRange().x;
+            String delimiter = promptText.getLineDelimiter();
+            promptText.insert(delimiter);
+            promptText.setSelection(start + delimiter.length());
+        }
+    }
+
     @NotNull
     private String getSendButtonToolTip() {
         String shortcut = ActionUtils.findCommandDescription(
@@ -313,8 +332,10 @@ public class PromptComposite extends Composite {
             chat.getController().getSite(),
             true
         );
-        return CommonUtils.isEmpty(shortcut) ? AIChatMessagesUI.ai_chat_send_button_tip
-            : AIChatMessagesUI.ai_chat_send_button_tip + " (" + shortcut + ")";
+        if (CommonUtils.isEmpty(shortcut)) {
+            shortcut = KeyStroke.getInstance(SWT.CR).format();
+        }
+        return AIChatMessagesUI.ai_chat_send_button_tip + " (" + shortcut + ")";
     }
 
     @NotNull
