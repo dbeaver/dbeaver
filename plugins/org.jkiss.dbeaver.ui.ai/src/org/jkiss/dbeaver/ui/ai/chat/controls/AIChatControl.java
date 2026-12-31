@@ -149,6 +149,7 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
                 MouseListener.mouseDownAdapter(mouseEvent -> promptComposite.setFocusOnPrompt()));
         } else {
             promptComposite = null;
+            new ProfileModelComposite(this, this);
         }
 
         List<Control> tabList = new ArrayList<>();
@@ -158,9 +159,6 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
         }
         if (contextComposite != null) {
             tabList.add(contextComposite);
-        }
-        if (promptComposite == null) {
-            tabList.add(new ProfileModelComposite(this, this));
         }
         setTabList(tabList.toArray(new Control[0]));
 

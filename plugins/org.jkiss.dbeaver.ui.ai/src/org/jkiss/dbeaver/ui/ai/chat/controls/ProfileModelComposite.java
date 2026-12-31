@@ -22,8 +22,6 @@ import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.accessibility.AccessibleAdapter;
 import org.eclipse.swt.accessibility.AccessibleEvent;
-import org.eclipse.swt.events.FocusListener;
-import org.eclipse.swt.events.KeyListener;
 import org.eclipse.swt.events.MouseListener;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Color;
@@ -74,7 +72,7 @@ class ProfileModelComposite extends Composite {
     private AbstractJob modelLoadJob;
 
     ProfileModelComposite(@NotNull AIChatControl chat, @NotNull Composite parent) {
-        super(parent, SWT.NONE);
+        super(parent, SWT.NO_FOCUS);
         this.chat = chat;
         setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
@@ -82,7 +80,6 @@ class ProfileModelComposite extends Composite {
         modelSelector = new SelectorControl(AIChatMessagesUI.ai_chat_model_label, () -> showModels(false));
 
         setLayout(new SelectorLayout());
-        setTabList(new Control[]{profileSelector, modelSelector});
 
         AIChatListener chatListener = new AIChatListener() {
             @Override
@@ -408,7 +405,7 @@ class ProfileModelComposite extends Composite {
         private final String accessibleLabel;
 
         SelectorControl(@NotNull String accessibleLabel, @NotNull Runnable showMenu) {
-            super(ProfileModelComposite.this, SWT.NONE);
+            super(ProfileModelComposite.this, SWT.NO_FOCUS);
             this.accessibleLabel = accessibleLabel;
             setLayout(GridLayoutFactory.fillDefaults().margins(2, 0).spacing(2, 0).numColumns(2).create());
 
@@ -423,32 +420,12 @@ class ProfileModelComposite extends Composite {
             // open after release so macOS menus cannot select an item with the opening click
             MouseListener mouseListener = MouseListener.mouseUpAdapter(event -> {
                 if (event.button == 1 && isEnabled()) {
-                    setFocus();
                     showMenu.run();
                 }
             });
             addMouseListener(mouseListener);
             textLabel.addMouseListener(mouseListener);
             arrowLabel.addMouseListener(mouseListener);
-            addKeyListener(KeyListener.keyPressedAdapter(event -> {
-                if (event.keyCode == SWT.CR || event.keyCode == SWT.KEYPAD_CR || event.keyCode == SWT.ARROW_DOWN
-                    || event.character == ' ') {
-                    showMenu.run();
-                }
-            }));
-            addTraverseListener(event -> {
-                if (event.detail == SWT.TRAVERSE_TAB_NEXT || event.detail == SWT.TRAVERSE_TAB_PREVIOUS) {
-                    event.doit = true;
-                }
-            });
-            addFocusListener(FocusListener.focusGainedAdapter(event -> redraw()));
-            addFocusListener(FocusListener.focusLostAdapter(event -> redraw()));
-            addPaintListener(event -> {
-                if (isFocusControl()) {
-                    Rectangle area = getClientArea();
-                    event.gc.drawFocus(0, 0, area.width, area.height);
-                }
-            });
             getAccessible().addAccessibleListener(new AccessibleAdapter() {
                 @Override
                 public void getName(@NotNull AccessibleEvent event) {

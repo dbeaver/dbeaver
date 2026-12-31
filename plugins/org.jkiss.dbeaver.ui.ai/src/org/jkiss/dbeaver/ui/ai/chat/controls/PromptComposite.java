@@ -227,7 +227,7 @@ public class PromptComposite extends Composite {
                 promptText.setFocus();
             }
         });
-        setTabList(new Control[]{promptText, attachButton, selectors, sendButton, imageAttachments});
+        setTabList(new Control[]{promptText, attachButton, sendButton, imageAttachments});
     }
 
     // Eclipse can restyle the panel after the workbench theme notification.

@@ -830,7 +830,8 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
         }
 
         submission.whenComplete((ignored, error) -> UIUtils.asyncExec(() -> {
-            if (!chat.isDisposed() && chat.getActiveConversation() == conversation) {
+            // The prompt shares this future and must clear its waiting flag before the session reports idle.
+            if (!chat.isDisposed() && chat.getActiveConversation() == conversation && !chat.isWaitingForResponse()) {
                 chat.getChatSession().setBusy(false);
             }
         }));
