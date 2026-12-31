@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.tools.transfer.stream;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -26,6 +27,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.data.DBDContent;
 import org.jkiss.dbeaver.model.data.DBDContentStorage;
+import org.jkiss.dbeaver.model.data.DBDDisplayFormat;
 import org.jkiss.dbeaver.model.data.DBDValueHandler;
 import org.jkiss.dbeaver.model.data.DBDValueHandlerProvider;
 import org.jkiss.dbeaver.model.exec.DBCAttributeMetaData;
@@ -82,6 +84,22 @@ class StreamTransferConsumerTest {
         Mockito.when(metaData.getAttributes()).thenReturn(List.of());
         settings.setOutputFilePattern("export.txt");
         settings.setOutputEncoding(StandardCharsets.UTF_8.name());
+    }
+
+    @Test
+    void explicitFormatTakesPrecedenceOverNativeNumbersWhenCopying() throws DBException {
+        settings.setOutputClipboard(true);
+        var consumer = new StreamTransferConsumer();
+        var exporter = Mockito.mock(IStreamDataExporter.class);
+        Map<String, Object> properties = Map.of("format", "UI", ModelPreferences.RESULT_NATIVE_NUMERIC_FORMAT, true);
+        var parameters = new IDataTransferConsumer.TransferParameters(false, false);
+        consumer.initTransfer(source, settings, parameters, exporter, properties, null);
+        consumer.fetchStart(session, resultSet, 0, 0);
+
+        var site = ArgumentCaptor.forClass(IStreamDataExporterSite.class);
+        Mockito.verify(exporter).init(site.capture());
+        assertEquals(DBDDisplayFormat.UI, site.getValue().getExportFormat());
+        assertFalse(site.getValue().getProperties().containsKey(ModelPreferences.RESULT_NATIVE_NUMERIC_FORMAT));
     }
 
     @Test

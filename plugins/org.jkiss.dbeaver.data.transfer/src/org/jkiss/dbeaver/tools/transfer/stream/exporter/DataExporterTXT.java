@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.tools.transfer.stream.exporter;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBUtils;
@@ -429,8 +430,9 @@ public class DataExporterTXT extends StreamExporterAbstract implements IAppendab
         target.flush();
     }
 
-    private String getCellString(DBDAttributeBinding attr, Object value) {
-        final String displayString = attr.getValueHandler().getValueDisplayString(attr, value, getValueExportFormat(attr));
+    @NotNull
+    private String getCellString(@NotNull DBDAttributeBinding attr, @Nullable Object value) {
+        final String displayString = getValueDisplayString(attr, value);
 
         if (DBUtils.isNullValue(value)) {
             return showNulls ? DBConstants.NULL_VALUE_LABEL : "";

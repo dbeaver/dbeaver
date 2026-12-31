@@ -34,6 +34,7 @@ import org.eclipse.ui.menus.CommandContributionItemParameter;
 import org.eclipse.ui.menus.UIElement;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
 import org.jkiss.dbeaver.model.data.DBDDataFilter;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
@@ -55,6 +56,9 @@ import org.jkiss.dbeaver.tools.transfer.registry.DataTransferRegistry;
 import org.jkiss.dbeaver.tools.transfer.stream.IStreamDataExporter;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamConsumerSettings;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferConsumer;
+import org.jkiss.dbeaver.tools.transfer.stream.exporter.DataExporterHTML;
+import org.jkiss.dbeaver.tools.transfer.stream.exporter.DataExporterTXT;
+import org.jkiss.dbeaver.tools.transfer.stream.exporter.DataExporterXML;
 import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIUtils;
@@ -109,7 +113,10 @@ public class ResultSetHandlerCopyAs extends AbstractHandler implements IElementU
         }
     }
 
-    private static void openResultsWith(IResultSetController resultSet, DataTransferProcessorDescriptor processor) {
+    private static void openResultsWith(
+        @NotNull IResultSetController resultSet,
+        @NotNull DataTransferProcessorDescriptor processor
+    ) {
 
         ResultSetDataContainerOptions options = new ResultSetDataContainerOptions();
 
@@ -132,6 +139,8 @@ public class ResultSetHandlerCopyAs extends AbstractHandler implements IElementU
             return;
         }
 
+        boolean useNativeNumbers = resultSet.getPreferenceStore()
+            .getBoolean(ModelPreferences.RESULT_NATIVE_NUMERIC_FORMAT);
         AbstractJob exportJob = new AbstractJob("Copy as " + processor.getName()) {
 
             {
@@ -164,6 +173,11 @@ public class ResultSetHandlerCopyAs extends AbstractHandler implements IElementU
                         for (DBPPropertyDescriptor prop : processor.getProperties()) {
                             properties.put(prop.getId(), prop.getDefaultValue());
                         }
+                    }
+                    if (useNativeNumbers && (exporter instanceof DataExporterTXT
+                        || exporter instanceof DataExporterHTML
+                        || exporter instanceof DataExporterXML)) {
+                        properties.put(ModelPreferences.RESULT_NATIVE_NUMERIC_FORMAT, true);
                     }
                     properties.put(DBSDataManipulator.OPTION_USE_CURRENT_DIALECT_SETTINGS, true);
 
