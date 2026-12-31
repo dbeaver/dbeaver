@@ -20,8 +20,14 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableColumn;
+import org.jkiss.dbeaver.ext.generic.model.GenericTableConstraintColumn;
+import org.jkiss.dbeaver.ext.generic.model.GenericUniqueKey;
+import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaObject;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
+import org.jkiss.dbeaver.model.impl.jdbc.JDBCConstants;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -62,6 +68,28 @@ public class SQLiteMetaModelTest extends DBeaverUnitTest {
         Assertions.assertEquals(expectedTypeName, column.getTypeName());
         Assertions.assertEquals(expectedLength, column.getMaxLength());
         Assertions.assertEquals(expectedLength, column.getCharLength());
+    }
+
+    @Test
+    public void resolvesTableLevelAutoincrementPrimaryKeyColumn() throws Exception {
+        JDBCSession session = Mockito.mock(JDBCSession.class);
+        Mockito.when(session.getProgressMonitor()).thenReturn(Mockito.mock(DBRProgressMonitor.class));
+        GenericTableBase table = Mockito.mock(GenericTableBase.class);
+        GenericUniqueKey key = Mockito.mock(GenericUniqueKey.class);
+        GenericTableColumn column = Mockito.mock(GenericTableColumn.class);
+        GenericMetaObject pkObject = Mockito.mock(GenericMetaObject.class);
+        JDBCResultSet dbResult = Mockito.mock(JDBCResultSet.class);
+        Mockito.when(dbResult.getString(JDBCConstants.COLUMN_NAME)).thenReturn("testnummer AUTOINCREMENT");
+        Mockito.when(dbResult.getInt(JDBCConstants.KEY_SEQ)).thenReturn(1);
+        Mockito.when(table.getAttribute(Mockito.any(), Mockito.anyString())).thenAnswer(invocation ->
+            "testnummer".equals(invocation.getArgument(1)) ? column : null);
+
+        GenericTableConstraintColumn[] columns =
+            new SQLiteMetaModel().createConstraintColumnsImpl(session, table, key, pkObject, dbResult);
+
+        Assertions.assertNotNull(columns);
+        Assertions.assertEquals(1, columns.length);
+        Assertions.assertSame(column, columns[0].getAttribute());
     }
 
     @Test

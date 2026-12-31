@@ -23,9 +23,11 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.generic.model.*;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
+import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaObject;
 import org.jkiss.dbeaver.ext.sqlite.SQLiteUtils;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformProvider;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformType;
@@ -34,9 +36,11 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
+import org.jkiss.dbeaver.model.impl.jdbc.JDBCConstants;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.struct.DBSEntityReferrer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyDeferability;
 import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyModifyRule;
@@ -328,6 +332,48 @@ public class SQLiteMetaModel extends GenericMetaModel implements DBCQueryTransfo
     @NotNull
     protected String getFullyQualifiedName(@NotNull GenericStructContainer genericStructContainer, String value) {
         return value;
+    }
+
+    @Nullable
+    @Override
+    public GenericTableConstraintColumn[] createConstraintColumnsImpl(
+        @NotNull JDBCSession session,
+        @NotNull GenericTableBase parent,
+        @NotNull GenericUniqueKey object,
+        @Nullable GenericMetaObject pkObject,
+        @Nullable JDBCResultSet dbResult
+    ) throws DBException {
+        if (dbResult == null) {
+            return null;
+        }
+        String columnName = isTrimObjectNames()
+            ? GenericUtils.safeGetStringTrimmed(pkObject, dbResult, JDBCConstants.COLUMN_NAME)
+            : GenericUtils.safeGetString(pkObject, dbResult, JDBCConstants.COLUMN_NAME);
+        if (CommonUtils.isEmpty(columnName)) {
+            log.debug("Null primary key column for '" + object.getName() + "'");
+            return null;
+        }
+        if ((columnName.startsWith("[") && columnName.endsWith("]")) ||
+            (columnName.startsWith(SQLConstants.DEFAULT_IDENTIFIER_QUOTE) && columnName.endsWith(SQLConstants.DEFAULT_IDENTIFIER_QUOTE))) {
+            // [JDBC: SQLite] Escaped column name. Let's un-escape it
+            columnName = columnName.substring(1, columnName.length() - 1);
+        }
+        GenericTableColumn tableColumn = parent.getAttribute(session.getProgressMonitor(), columnName);
+        if (tableColumn == null) {
+            // sqlite-jdbc reports a table-level PRIMARY KEY(col AUTOINCREMENT) column as "col AUTOINCREMENT"
+            String autoIncrementSuffix = " AUTOINCREMENT";
+            if (columnName.length() > autoIncrementSuffix.length() && columnName.regionMatches(
+                true, columnName.length() - autoIncrementSuffix.length(), autoIncrementSuffix, 0, autoIncrementSuffix.length())) {
+                columnName = columnName.substring(0, columnName.length() - autoIncrementSuffix.length()).trim();
+                tableColumn = parent.getAttribute(session.getProgressMonitor(), columnName);
+            }
+        }
+        if (tableColumn == null) {
+            log.warn("Column '" + columnName + "' not found in table '" + parent.getFullyQualifiedName(DBPEvaluationContext.DDL) + "' for PK '" + object.getFullyQualifiedName(DBPEvaluationContext.DDL) + "'");
+            return null;
+        }
+        int keySeq = GenericUtils.safeGetInt(pkObject, dbResult, JDBCConstants.KEY_SEQ);
+        return new GenericTableConstraintColumn[] { new GenericTableConstraintColumn(object, tableColumn, keySeq) };
     }
 
     @NotNull
