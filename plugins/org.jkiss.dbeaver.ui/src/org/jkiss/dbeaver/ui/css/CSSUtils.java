@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 public class CSSUtils {
 
     public static final String COLORED_BY_CONNECTION_TYPE = "coloredByConnectionType";
+    public static final String CSS_DISABLED = "org.eclipse.e4.ui.css.disabled";
     public static final String EXCLUDED_FROM_STYLING = "excludedFromStyling";
     public static final String DATABASE_EDITOR_COMPOSITE_DATASOURCE = "databaseEditorCompositeBackground";
     private static final String WIDGET_DEFAULT_BACKGROUND = "widgetDefaultBackground";

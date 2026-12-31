@@ -55,6 +55,7 @@ import org.jkiss.dbeaver.ui.controls.StyledTextFindReplaceTarget;
 import org.jkiss.dbeaver.ui.controls.findandreplace.FindReplaceOverlay;
 import org.jkiss.dbeaver.ui.controls.resultset.*;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
+import org.jkiss.dbeaver.ui.css.CSSUtils;
 import org.jkiss.dbeaver.ui.editors.TextEditorUtils;
 
 import java.util.*;
@@ -67,8 +68,6 @@ public class PlainTextPresentation extends AbstractPresentation implements IResu
 
     public static final int FIRST_ROW_LINE = 2;
     public static final Color COLOR_GREEN_CONTRAST = new Color(null, 23, 135, 58);
-
-    private static final String DISABLE_CSS = "org.eclipse.e4.ui.css.disabled";
 
     private StyledText text;
     private DBDAttributeBinding curAttribute;
@@ -110,7 +109,7 @@ public class PlainTextPresentation extends AbstractPresentation implements IResu
                 fireSelectionChanged(new PlainTextSelectionImpl());
             }));
         // Like AbstractTextEditor, manage text colors through editor preferences rather than CSS.
-        text.setData(DISABLE_CSS, Boolean.TRUE);
+        text.setData(CSSUtils.CSS_DISABLED, Boolean.TRUE);
 
         final ScrollBar verticalBar = text.getVerticalBar();
         verticalBar.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {

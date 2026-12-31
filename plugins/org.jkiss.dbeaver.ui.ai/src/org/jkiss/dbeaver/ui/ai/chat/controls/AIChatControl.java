@@ -188,7 +188,7 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
     }
 
     public void sendPrompt() {
-        if (promptComposite != null) {
+        if (promptComposite != null && !isBusy() && !isWaitingForResponse()) {
             promptComposite.submitPrompt();
         }
     }
@@ -1301,7 +1301,6 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
     @NotNull
     private PromptComposite createPromptControl(@NotNull Composite parent) {
         PromptComposite composite = new PromptComposite(this, parent);
-        composite.setBackgroundMode(SWT.INHERIT_FORCE);
         composite.setLayoutData(new GridData(SWT.FILL, SWT.END, true, false));
         return composite;
     }

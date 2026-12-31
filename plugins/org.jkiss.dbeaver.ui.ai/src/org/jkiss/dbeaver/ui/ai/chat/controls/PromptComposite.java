@@ -65,6 +65,7 @@ public class PromptComposite extends Composite {
 
     private static final int BUTTON_SIZE = 30;
     private static final int CORNER_ARC = 20;
+    private static final int BACKGROUND_TINT_PERCENT = 3;
     private static final int MIN_LINES = 2;
     private static final int MAX_LINES = 10;
 
@@ -84,6 +85,7 @@ public class PromptComposite extends Composite {
     public PromptComposite(@NotNull AIChatControl chat, @NotNull Composite parent) {
         super(parent, SWT.DOUBLE_BUFFERED);
         this.chat = chat;
+        setBackgroundMode(SWT.INHERIT_FORCE);
         draftConversationId = chat.getActiveConversation().getId();
 
         final IWorkbenchPartSite site = chat.getController().getSite();
@@ -111,7 +113,6 @@ public class PromptComposite extends Composite {
                         return;
                     }
                     imageAttachments.setEnabled(!busy);
-                    promptText.setEnabled(!busy);
                     attachButton.setEnabled(!busy);
 
                     if (!busy) {
@@ -247,6 +248,9 @@ public class PromptComposite extends Composite {
         if (selectors == null || selectors.isDisposed()) {
             return;
         }
+        super.setBackground(UIUtils.getSharedColor(UIUtils.blend(
+            getForeground().getRGB(), UIStyles.getDefaultTextBackground().getRGB(), BACKGROUND_TINT_PERCENT)));
+        // StyledText uses the system list background instead of SWT background inheritance.
         promptText.setBackground(getBackground());
         promptText.setForeground(getForeground());
         selectors.applyPromptColors();
@@ -407,6 +411,9 @@ public class PromptComposite extends Composite {
     }
 
     public void draftSubmitted() {
+        if (sendButton.isFocusControl()) {
+            promptText.setFocus();
+        }
         setPromptText("");
         images.clear();
         drafts.remove(draftConversationId);
@@ -460,8 +467,7 @@ public class PromptComposite extends Composite {
     private record Draft(@NotNull String text, @NotNull List<AIImageAttachment> images) { }
 
     public void submitPrompt() {
-        if (chat.getActiveConversation().isActive()) {
-            // Cancel?
+        if (cancelMode && chat.getActiveConversation().isActive()) {
             chat.cancelPrompt();
         } else if (!isLoadingImages()) {
             String text = getPromptText();

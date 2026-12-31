@@ -50,6 +50,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.AIUIUtils;
 import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatMessagesUI;
 import org.jkiss.dbeaver.ui.ai.internal.AIUIMessages;
+import org.jkiss.dbeaver.ui.css.CSSUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.List;
@@ -416,6 +417,12 @@ class ProfileModelComposite extends Composite {
 
             arrowLabel = new Label(this, SWT.NONE);
             arrowLabel.setImage(DBeaverIcons.getImage(UIIcon.TREE_COLLAPSE));
+
+            if (ProfileModelComposite.this.getParent() instanceof PromptComposite) {
+                // Eclipse styles native labels separately, overriding the prompt's inherited background.
+                textLabel.setData(CSSUtils.CSS_DISABLED, Boolean.TRUE);
+                arrowLabel.setData(CSSUtils.CSS_DISABLED, Boolean.TRUE);
+            }
 
             // open after release so macOS menus cannot select an item with the opening click
             MouseListener mouseListener = MouseListener.mouseUpAdapter(event -> {
