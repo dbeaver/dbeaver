@@ -18,7 +18,6 @@ package org.jkiss.dbeaver.ui.ai.chat.controls;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
-import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.accessibility.AccessibleAdapter;
@@ -27,7 +26,6 @@ import org.eclipse.swt.browser.*;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.program.Program;
 import org.eclipse.swt.widgets.Composite;
-import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.themes.IThemeManager;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -57,7 +55,6 @@ import org.jkiss.utils.CommonUtils;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
@@ -72,7 +69,6 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
     protected final Browser browser;
     private final AIImageThumbnailBrowser thumbnailBrowser;
     private final WebCSSInitializer cssInitializer;
-    private final IPropertyChangeListener themeChangeListener;
     private final AISettingsManager settingsManager;
     private final AIFunctionAllowMenu functionAllowMenu;
     private final WebViewDndController dndController;
@@ -89,22 +85,7 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
         browser = new Browser(this, SWT.NONE);
         thumbnailBrowser = new AIImageThumbnailBrowser(browser);
         cssInitializer = createCssInitializer();
-        var refreshTheme = RuntimeUtils.debounce(
-            () -> UIUtils.asyncExec(this::refreshTheme),
-            Duration.ofMillis(500)
-        );
-        themeChangeListener = event -> {
-            String property = event.getProperty();
-            if (IThemeManager.CHANGE_CURRENT_THEME.equals(property) || property.startsWith(ThemeConstants.SQL_EDITOR_PROP_PREFIX)) {
-                pendingSQLRefresh = true;
-            }
-            refreshTheme.run();
-        };
-        PlatformUI.getWorkbench().getThemeManager().addPropertyChangeListener(themeChangeListener);
-        addDisposeListener(e -> {
-            PlatformUI.getWorkbench().getThemeManager().removePropertyChangeListener(themeChangeListener);
-            cssInitializer.close();
-        });
+        addDisposeListener(e -> cssInitializer.close());
         renderer = new WebViewMessageRenderer(browser, this::getDataSource, cssInitializer);
 
         messageChunkBuffer = new AIMessageChunkBuffer(getDisplay(), renderer::addMessageChunk, this::isDisposed);
@@ -299,7 +280,13 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
         UIUtils.asyncExec(() -> renderer.execute("settingsChanged"));
     }
 
-    private void refreshTheme() {
+    void themePropertyChanged(@NotNull String property) {
+        if (IThemeManager.CHANGE_CURRENT_THEME.equals(property) || property.startsWith(ThemeConstants.SQL_EDITOR_PROP_PREFIX)) {
+            pendingSQLRefresh = true;
+        }
+    }
+
+    void refreshTheme() {
         if (browser.isDisposed()) {
             return;
         }

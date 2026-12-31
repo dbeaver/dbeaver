@@ -24,6 +24,7 @@ import org.eclipse.e4.ui.css.swt.dom.WidgetElement;
 import org.eclipse.jface.text.Position;
 import org.eclipse.jface.text.source.Annotation;
 import org.eclipse.jface.text.source.IAnnotationModel;
+import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
@@ -39,6 +40,7 @@ import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Listener;
+import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.progress.IProgressConstants;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -77,6 +79,7 @@ import org.jkiss.dbeaver.ui.ai.internal.AIUIFeatures;
 import org.jkiss.dbeaver.ui.dnd.TreeNodeTransfer;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditor;
 import org.jkiss.dbeaver.utils.GeneralUtils;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.io.ByteArrayOutputStream;
@@ -86,6 +89,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
@@ -176,7 +180,32 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
             );
         }
 
-        addDisposeListener(e -> chatSession.closeSession());
+        var themeManager = PlatformUI.getWorkbench().getThemeManager();
+        var refreshTheme = RuntimeUtils.debounce(() -> UIUtils.asyncExec(this::refreshTheme), Duration.ofMillis(500));
+        IPropertyChangeListener themeChangeListener = event -> {
+            if (messageList != null) {
+                messageList.themePropertyChanged(event.getProperty());
+            }
+            refreshTheme.run();
+        };
+        themeManager.addPropertyChangeListener(themeChangeListener);
+        addDisposeListener(e -> {
+            themeManager.removePropertyChangeListener(themeChangeListener);
+            chatSession.closeSession();
+        });
+    }
+
+    private void refreshTheme() {
+        if (isDisposed()) {
+            return;
+        }
+        // Recompute the prompt tint after Eclipse has restyled the parent and child controls.
+        if (promptComposite != null && !promptComposite.isDisposed()) {
+            promptComposite.applyEditorColors();
+        }
+        if (messageList != null) {
+            messageList.refreshTheme();
+        }
     }
 
     public boolean isWaitingForResponse() {
