@@ -342,7 +342,7 @@ public abstract class AIChatControllerBase implements AIChatController {
                 AIChatMessagesUI.ai_chat_open_editor_error, AIChatMessagesUI.ai_chat_active_connection_required);
             return null;
         }
-        if (containers.size() == 1 && conversation == null) {
+        if (containers.size() == 1) {
             return containers.getFirst();
         }
         ElementListSelectionDialog dialog = new ElementListSelectionDialog(

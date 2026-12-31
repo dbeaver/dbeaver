@@ -32,8 +32,6 @@ public class AIChatIcons {
     public static final DBIcon ROCKET = new DBIcon("ai-rocket", "rocket.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon USER = new DBIcon("ai-user", "user.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon ASSISTANT = new DBIcon("ai-assistant", "robot.svg"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon SEND = new DBIcon("ai-chat-send", "ai-chat-send.svg"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon ATTACH = new DBIcon("ai-attach", "attach.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon CHIP_CLOSE = new DBIcon("ai-chip-close", "chip-close.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon CHIP_CLOSE_HOVER = new DBIcon("ai-chip-close-hover", "chip-close-hover.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon MIC_ON = new DBIcon("ai-mic-on", "mic_on.svg"); //$NON-NLS-1$ //$NON-NLS-2$

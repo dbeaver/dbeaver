@@ -18,6 +18,8 @@
     --monospace-font-size: {{MONOSPACE_FONT_SIZE}};
     --hyperlink-color: {{HYPERLINK_COLOR}};
     --border-color: {{BORDER_COLOR}};
+    --message-inset: 10px;
+    --message-radius: 5px;
     --color-scheme: {{COLOR_SCHEME}};
 }
 
@@ -41,14 +43,10 @@
     user-select: none;
 }
 
-#chat > div.a11y-focus:focus,
-#chat.a11y-focus:focus {
-    outline: 2px solid var(--hyperlink-color);
-    outline-offset: -2px;
-}
-
-#chat > div:focus:not(.a11y-focus),
-#chat:focus:not(.a11y-focus) {
+#chat:focus,
+#chat > div:focus,
+#chat .sql-content:focus,
+#chat .fn-detail-value:focus {
     outline: none;
 }
 

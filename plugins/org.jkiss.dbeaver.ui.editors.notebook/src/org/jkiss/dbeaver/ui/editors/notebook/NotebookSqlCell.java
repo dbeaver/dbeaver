@@ -26,6 +26,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ui.css.CSSUtils;
 
 import java.util.function.IntConsumer;
 
@@ -59,7 +60,7 @@ final class NotebookSqlCell extends Composite {
         query.setLayout(stack);
         query.setLayoutData(querySize);
         preview = new StyledText(query, SWT.MULTI | SWT.READ_ONLY | SWT.H_SCROLL | SWT.V_SCROLL);
-        preview.setData("org.eclipse.e4.ui.css.disabled", Boolean.TRUE);
+        preview.setData(CSSUtils.CSS_DISABLED, Boolean.TRUE);
         preview.setFont(JFaceResources.getTextFont());
         // Match JFace TextViewer's 2 px left margin and SourceViewer's 1 px gaps beside the zero-width rulers.
         preview.setMargins(3, 0, 1, 0);

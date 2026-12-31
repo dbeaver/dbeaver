@@ -113,7 +113,6 @@ function focusItem(item) {
         setCurrentItem(item);
         updateItemAccessibleName(item);
     }
-    item.classList.add('a11y-focus');
     item.focus();
     if (typeof item.scrollIntoView === 'function') {
         item.scrollIntoView({block: 'nearest'});
@@ -125,43 +124,6 @@ function getInteractiveDescendants(item) {
         .filter(el => (el.offsetWidth || el.offsetHeight || el.getClientRects().length)
             && getComputedStyle(el).visibility !== 'hidden');
 }
-
-let a11yLastInputWasMouse = false;
-
-chat.addEventListener('mousedown', event => {
-    if (event.detail === 0) {
-        return;
-    }
-    a11yLastInputWasMouse = true;
-    chat.classList.remove('a11y-focus');
-    for (const el of chat.querySelectorAll('.a11y-focus')) {
-        el.classList.remove('a11y-focus');
-    }
-}, true);
-
-document.addEventListener('keydown', () => {
-    a11yLastInputWasMouse = false;
-}, true);
-
-window.addEventListener('blur', () => {
-    a11yLastInputWasMouse = false;
-});
-
-chat.addEventListener('focusin', event => {
-    const target = event.target;
-    if (!a11yLastInputWasMouse
-        && target instanceof HTMLElement
-        && (isTranscriptItem(target) || target === chat)
-    ) {
-        target.classList.add('a11y-focus');
-    }
-});
-
-chat.addEventListener('focusout', event => {
-    if (event.target instanceof HTMLElement) {
-        event.target.classList.remove('a11y-focus');
-    }
-});
 
 chat.addEventListener('keydown', function(event) {
     const target = event.target;

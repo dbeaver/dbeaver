@@ -22,10 +22,9 @@ import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.accessibility.AccessibleAdapter;
 import org.eclipse.swt.accessibility.AccessibleEvent;
-import org.eclipse.swt.events.FocusListener;
-import org.eclipse.swt.events.KeyListener;
 import org.eclipse.swt.events.MouseListener;
 import org.eclipse.swt.events.SelectionListener;
+import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
@@ -51,6 +50,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.AIUIUtils;
 import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatMessagesUI;
 import org.jkiss.dbeaver.ui.ai.internal.AIUIMessages;
+import org.jkiss.dbeaver.ui.css.CSSUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.List;
@@ -73,7 +73,7 @@ class ProfileModelComposite extends Composite {
     private AbstractJob modelLoadJob;
 
     ProfileModelComposite(@NotNull AIChatControl chat, @NotNull Composite parent) {
-        super(parent, SWT.NONE);
+        super(parent, SWT.NO_FOCUS);
         this.chat = chat;
         setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
@@ -81,7 +81,6 @@ class ProfileModelComposite extends Composite {
         modelSelector = new SelectorControl(AIChatMessagesUI.ai_chat_model_label, () -> showModels(false));
 
         setLayout(new SelectorLayout());
-        setTabList(new Control[]{profileSelector, modelSelector});
 
         AIChatListener chatListener = new AIChatListener() {
             @Override
@@ -152,6 +151,13 @@ class ProfileModelComposite extends Composite {
         });
     }
 
+    void applyPromptColors() {
+        Color foreground = getParent().getForeground();
+        Color background = getParent().getBackground();
+        profileSelector.textLabel.setForeground(UIUtils.getSharedColor(UIUtils.blend(foreground.getRGB(), background.getRGB(), 70)));
+        modelSelector.textLabel.setForeground(UIUtils.getSharedColor(UIUtils.blend(foreground.getRGB(), background.getRGB(), 85)));
+    }
+
     private void refresh() {
         AISettings settings = AISettingsManager.getStaticSettings();
         AIConfigurationProfile profile = getProfile();
@@ -197,10 +203,12 @@ class ProfileModelComposite extends Composite {
         modelSelector.setSelectorToolTip(AIChatMessagesUI.ai_chat_model_label + ": " + modelText);
         boolean visible = settings.getProperty(AIConstants.AI_CHAT_SHOW_PROFILE_AND_MODEL, true);
         GridData data = (GridData) getLayoutData();
-        boolean visibilityChanged = data.exclude == visible;
-        data.exclude = !visible;
+        // In the prompt the selector slot also keeps the send button at the right edge.
+        boolean exclude = !visible && getParent() == chat;
+        boolean layoutChanged = data.exclude != exclude;
+        data.exclude = exclude;
         setVisible(visible);
-        if (visibilityChanged) {
+        if (layoutChanged) {
             getParent().layout(true, true);
         } else {
             layout(true);
@@ -398,7 +406,7 @@ class ProfileModelComposite extends Composite {
         private final String accessibleLabel;
 
         SelectorControl(@NotNull String accessibleLabel, @NotNull Runnable showMenu) {
-            super(ProfileModelComposite.this, SWT.NONE);
+            super(ProfileModelComposite.this, SWT.NO_FOCUS);
             this.accessibleLabel = accessibleLabel;
             setLayout(GridLayoutFactory.fillDefaults().margins(2, 0).spacing(2, 0).numColumns(2).create());
 
@@ -410,35 +418,21 @@ class ProfileModelComposite extends Composite {
             arrowLabel = new Label(this, SWT.NONE);
             arrowLabel.setImage(DBeaverIcons.getImage(UIIcon.TREE_COLLAPSE));
 
+            if (ProfileModelComposite.this.getParent() instanceof PromptComposite) {
+                // Eclipse styles native labels separately, overriding the prompt's inherited background.
+                textLabel.setData(CSSUtils.CSS_DISABLED, Boolean.TRUE);
+                arrowLabel.setData(CSSUtils.CSS_DISABLED, Boolean.TRUE);
+            }
+
             // open after release so macOS menus cannot select an item with the opening click
             MouseListener mouseListener = MouseListener.mouseUpAdapter(event -> {
                 if (event.button == 1 && isEnabled()) {
-                    setFocus();
                     showMenu.run();
                 }
             });
             addMouseListener(mouseListener);
             textLabel.addMouseListener(mouseListener);
             arrowLabel.addMouseListener(mouseListener);
-            addKeyListener(KeyListener.keyPressedAdapter(event -> {
-                if (event.keyCode == SWT.CR || event.keyCode == SWT.KEYPAD_CR || event.keyCode == SWT.ARROW_DOWN
-                    || event.character == ' ') {
-                    showMenu.run();
-                }
-            }));
-            addTraverseListener(event -> {
-                if (event.detail == SWT.TRAVERSE_TAB_NEXT || event.detail == SWT.TRAVERSE_TAB_PREVIOUS) {
-                    event.doit = true;
-                }
-            });
-            addFocusListener(FocusListener.focusGainedAdapter(event -> redraw()));
-            addFocusListener(FocusListener.focusLostAdapter(event -> redraw()));
-            addPaintListener(event -> {
-                if (isFocusControl()) {
-                    Rectangle area = getClientArea();
-                    event.gc.drawFocus(0, 0, area.width, area.height);
-                }
-            });
             getAccessible().addAccessibleListener(new AccessibleAdapter() {
                 @Override
                 public void getName(@NotNull AccessibleEvent event) {
@@ -451,6 +445,7 @@ class ProfileModelComposite extends Composite {
 
         void setSelectorEnabled(boolean enabled) {
             setEnabled(enabled);
+            setCursor(enabled ? getDisplay().getSystemCursor(SWT.CURSOR_HAND) : null);
             textLabel.setEnabled(enabled);
             arrowLabel.setEnabled(enabled);
         }
@@ -497,7 +492,7 @@ class ProfileModelComposite extends Composite {
             int available = Math.max(0, area.width);
             int profileWidth = Math.min(
                 profileSelector.computeSize(SWT.DEFAULT, SWT.DEFAULT).x,
-                Math.max(0, available - MIN_MODEL_WIDTH)
+                available - Math.min(MIN_MODEL_WIDTH, available / 2)
             );
             int modelWidth = Math.min(modelSelector.computeSize(SWT.DEFAULT, SWT.DEFAULT).x, available - profileWidth);
             profileSelector.setBounds(area.x, area.y, profileWidth, area.height);

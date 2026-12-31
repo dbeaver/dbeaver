@@ -18,7 +18,6 @@ package org.jkiss.dbeaver.ui.ai.chat.controls;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
-import org.eclipse.jface.layout.FillLayoutFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
@@ -30,17 +29,18 @@ import org.eclipse.swt.dnd.FileTransfer;
 import org.eclipse.swt.dnd.ImageTransfer;
 import org.eclipse.swt.events.KeyAdapter;
 import org.eclipse.swt.events.KeyEvent;
-import org.eclipse.swt.events.SelectionListener;
+import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.ImageData;
 import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.graphics.TextLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
-import org.eclipse.swt.widgets.ToolBar;
-import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.IWorkbenchPartSite;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.ai.AIChatConversation;
 import org.jkiss.dbeaver.model.ai.AIChatListener;
 import org.jkiss.dbeaver.model.ai.AIChatMessage;
@@ -50,7 +50,6 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.*;
 import org.jkiss.dbeaver.ui.ai.chat.AIChatController;
-import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatIcons;
 import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatMessagesUI;
 import org.jkiss.dbeaver.ui.editors.TextEditorUtils;
 import org.jkiss.utils.CommonUtils;
@@ -64,20 +63,29 @@ import java.util.UUID;
 
 public class PromptComposite extends Composite {
 
-    // A stroke used to submit the prompt
+    private static final int BUTTON_SIZE = 30;
+    private static final int CORNER_ARC = 20;
+    private static final int BACKGROUND_TINT_PERCENT = 3;
+    private static final int MIN_LINES = 2;
+    private static final int MAX_LINES = 10;
+
     private final AIChatControl chat;
     private final StyledText promptText;
-    private final ToolItem sendButton;
-    private final ToolItem attachButton;
+    private final TextLayout promptHint;
+    private final AIChatButton sendButton;
+    private final AIChatButton attachButton;
+    private final ProfileModelComposite selectors;
     private final AIImageAttachmentsComposite imageAttachments;
+    private boolean cancelMode;
     private final List<AIImageAttachment> images = new ArrayList<>();
     private final Map<UUID, Draft> drafts = new HashMap<>();
     private UUID draftConversationId;
     private final Map<UUID, Integer> loadingImages = new HashMap<>();
 
     public PromptComposite(@NotNull AIChatControl chat, @NotNull Composite parent) {
-        super(parent, SWT.NONE);
+        super(parent, SWT.DOUBLE_BUFFERED);
         this.chat = chat;
+        setBackgroundMode(SWT.INHERIT_FORCE);
         draftConversationId = chat.getActiveConversation().getId();
 
         final IWorkbenchPartSite site = chat.getController().getSite();
@@ -105,25 +113,25 @@ public class PromptComposite extends Composite {
                         return;
                     }
                     imageAttachments.setEnabled(!busy);
-                    promptText.setEnabled(!busy);
-                    sendButton.setEnabled(!busy && !isLoadingImages());
                     attachButton.setEnabled(!busy);
 
                     if (!busy) {
-                        sendButton.setToolTipText(getSendButtonToolTip());
-                        sendButton.setImage(DBeaverIcons.getImage(AIChatIcons.SEND));
+                        cancelMode = false;
+                        sendButton.setActionName(getSendButtonToolTip(), AIChatMessagesUI.ai_chat_send_button_tip);
+                        updateSendButton();
                         if (getShell() == getDisplay().getActiveShell() && site.getPage().getActivePart() == site.getPart()) {
                             setFocusOnPrompt();
                         }
                     } else {
+                        sendButton.setEnabled(false);
                         new AbstractUIJob("Enable AI cancellation") {
                             @NotNull
                             @Override
                             protected IStatus runInUIThread(@NotNull DBRProgressMonitor monitor) {
                                 if (!isDisposed() && chat.getActiveConversation().isActive()) {
-                                    sendButton.setImage(null);
-                                    sendButton.setImage(DBeaverIcons.getImage(UIIcon.CLOSE));
-                                    sendButton.setToolTipText(AIChatMessagesUI.ai_chat_cancel_button_tip);
+                                    cancelMode = true;
+                                    String cancel = AIChatMessagesUI.ai_chat_cancel_button_tip;
+                                    sendButton.setActionName(cancel, cancel);
                                     sendButton.setEnabled(true);
                                 }
                                 return Status.OK_STATUS;
@@ -134,7 +142,7 @@ public class PromptComposite extends Composite {
             }
         });
 
-        setLayout(GridLayoutFactory.fillDefaults().margins(1, 1).numColumns(3).create());
+        setLayout(GridLayoutFactory.fillDefaults().margins(8, 8).spacing(6, 8).numColumns(3).create());
         WebViewMessageList messageList = chat.getMessageList();
         imageAttachments = new AIImageAttachmentsComposite(
             this,
@@ -150,26 +158,15 @@ public class PromptComposite extends Composite {
         attachmentData.exclude = true;
         imageAttachments.setLayoutData(attachmentData);
         imageAttachments.setVisible(false);
-        ToolBar leftControls = new ToolBar(this, SWT.FLAT | SWT.HORIZONTAL);
-        leftControls.setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, false, false));
-        String shortcut1 = ActionUtils.findCommandDescription(AIChatController.CMD_ATTACH, site, true);
-        attachButton = UIUtils.createToolItem(
-            leftControls,
-            CommonUtils.isEmpty(shortcut1) ? AIChatMessagesUI.ai_chat_attach_button_tip
-                : AIChatMessagesUI.ai_chat_attach_button_tip + " (" + shortcut1 + ")",
-            AIChatIcons.ATTACH,
-            SelectionListener.widgetSelectedAdapter(e -> ActionUtils.runCommand(
-                AIChatController.CMD_ATTACH,
-                site
-            ))
-        );
 
-        Composite promptBorder = new Composite(this, SWT.NONE);
-        promptBorder.setLayoutData(new GridData(GridData.FILL_BOTH));
-        promptBorder.setLayout(FillLayoutFactory.fillDefaults().margins(2, 2).create());
-
-        promptText = new AIPromptStyledText(promptBorder, this::pasteImages);
-        promptText.setLayoutData(new GridData(GridData.FILL_BOTH));
+        promptText = new AIPromptStyledText(this, this::pasteImages);
+        GridData textData = new GridData(SWT.FILL, SWT.CENTER, true, false, 3, 1);
+        textData.widthHint = 0;
+        promptText.setLayoutData(textData);
+        promptText.setMargins(8, 4, 8, 0);
+        promptText.setAlwaysShowScrollBars(false);
+        promptText.addListener(SWT.FocusIn, event -> redraw());
+        promptText.addListener(SWT.FocusOut, event -> redraw());
         promptText.addKeyListener(new PromptKeyAdapter(chat));
         chat.enableDragAndDrop(promptText);
         promptText.addTraverseListener(e -> {
@@ -182,33 +179,129 @@ public class PromptComposite extends Composite {
         });
         promptText.getAccessible().addAccessibleListener(new AccessibleAdapter() {
             @Override
-            public void getName(AccessibleEvent e) {
+            public void getName(@NotNull AccessibleEvent e) {
                 e.result = AIChatMessagesUI.ai_chat_a11y_prompt_name;
             }
         });
-        updatePromptEditorSize();
-        promptText.addModifyListener(e -> updatePromptEditorSize());
-
         TextEditorUtils.enableHostEditorKeyBindingsSupport(site, promptText);
         String sendShortcut = CommonUtils.notEmpty(ActionUtils.findCommandDescription(
             AIChatController.CMD_SEND_PROMPT,
             site,
             true
         ));
-        UIUtils.addEmptyTextHint(promptText, text -> NLS.bind(AIChatMessagesUI.ai_chat_prompt_text_hint, sendShortcut));
+        promptHint = new TextLayout(getDisplay());
+        promptHint.setText(NLS.bind(AIChatMessagesUI.ai_chat_prompt_text_hint, sendShortcut));
+        promptText.addDisposeListener(event -> promptHint.dispose());
+        promptText.addListener(SWT.Resize, event -> updatePromptEditorSize());
+        promptText.addPaintListener(event -> {
+            if (promptText.getCharCount() == 0 && promptText.isEnabled()) {
+                event.gc.setForeground(getForeground());
+                event.gc.setAlpha(215);
+                promptHint.draw(event.gc, promptText.getLeftMargin() + 1, promptText.getTopMargin());
+            }
+        });
 
-        new CompositeBorderPainter(promptBorder);
-
-        ToolBar rightControls = new ToolBar(this, SWT.FLAT | SWT.HORIZONTAL);
-        rightControls.setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, false, false));
-        sendButton = UIUtils.createToolItem(
-            rightControls,
-            getSendButtonToolTip(),
-            AIChatIcons.SEND,
-            SelectionListener.widgetSelectedAdapter(e -> submitPrompt())
+        String shortcut = ActionUtils.findCommandDescription(AIChatController.CMD_ATTACH, site, true);
+        String attach = AIChatMessagesUI.ai_chat_attach_button_tip;
+        attachButton = new AIChatButton(
+            this, CommonUtils.isEmpty(shortcut) ? attach : attach + " (" + shortcut + ")", attach,
+            () -> ActionUtils.runCommand(AIChatController.CMD_ATTACH, site)
         );
+        attachButton.setLayoutData(new GridData(BUTTON_SIZE, BUTTON_SIZE));
+        attachButton.addPaintListener(event -> paintButton(event.gc, attachButton));
 
-        setTabList(new Control[]{promptBorder, leftControls, rightControls, imageAttachments});
+        selectors = new ProfileModelComposite(chat, this);
+        sendButton = new AIChatButton(this, getSendButtonToolTip(), AIChatMessagesUI.ai_chat_send_button_tip, this::submitPrompt);
+        sendButton.setLayoutData(new GridData(BUTTON_SIZE, BUTTON_SIZE));
+        sendButton.addPaintListener(event -> paintButton(event.gc, sendButton));
+        promptText.addModifyListener(e -> {
+            updatePromptEditorSize();
+            updateSendButton();
+            promptText.redraw();
+        });
+        updatePromptEditorSize();
+        updateSendButton();
+
+        addPaintListener(event -> paintFrame(event.gc));
+        addListener(SWT.MouseDown, event -> {
+            if (event.button == 1) {
+                promptText.setFocus();
+            }
+        });
+        setTabList(new Control[]{promptText, attachButton, sendButton, imageAttachments});
+    }
+
+    // Eclipse can restyle the panel after the workbench theme notification.
+    @Override
+    public void setBackground(@Nullable Color color) {
+        super.setBackground(color);
+        applyEditorColors();
+    }
+
+    @Override
+    public void setForeground(@Nullable Color color) {
+        super.setForeground(color);
+        applyEditorColors();
+    }
+
+    void applyEditorColors() {
+        if (selectors == null || selectors.isDisposed()) {
+            return;
+        }
+        // Editor preferences can still contain the previous theme while SWT restyles the chat.
+        super.setBackground(UIUtils.getSharedColor(UIUtils.blend(
+            getForeground().getRGB(), getParent().getBackground().getRGB(), BACKGROUND_TINT_PERCENT)));
+        // StyledText uses the system list background instead of SWT background inheritance.
+        promptText.setBackground(getBackground());
+        promptText.setForeground(getForeground());
+        selectors.applyPromptColors();
+    }
+
+    private void paintFrame(@NotNull GC gc) {
+        Rectangle area = getClientArea();
+        gc.setAntialias(SWT.ON);
+        gc.setBackground(getParent().getBackground());
+        gc.fillRectangle(area);
+        gc.setBackground(getBackground());
+        gc.fillRoundRectangle(0, 0, area.width, area.height, CORNER_ARC, CORNER_ARC);
+        gc.setForeground(getForeground());
+        gc.setAlpha(promptText.isFocusControl() ? 130 : 60);
+        gc.drawRoundRectangle(0, 0, area.width - 1, area.height - 1, CORNER_ARC, CORNER_ARC);
+    }
+
+    private void paintButton(@NotNull GC gc, @NotNull AIChatButton button) {
+        final int center = BUTTON_SIZE / 2;
+        gc.setAntialias(SWT.ON);
+        gc.setLineCap(SWT.CAP_ROUND);
+        gc.setLineJoin(SWT.JOIN_ROUND);
+        gc.setBackground(getForeground());
+        if (button == sendButton) {
+            gc.setAlpha(!button.isEnabled() ? 65 : button.isHovered() ? 210 : 255);
+            gc.fillRoundRectangle(1, 1, BUTTON_SIZE - 2, BUTTON_SIZE - 2, 12, 12);
+            gc.setAlpha(255);
+            gc.setForeground(getBackground());
+            if (cancelMode) {
+                gc.setBackground(getBackground());
+                gc.fillRoundRectangle(center - 5, center - 5, 10, 10, 3, 3);
+            } else {
+                gc.drawPolyline(new int[]{center - 6, center, center, center - 6, center + 6, center});
+                gc.drawLine(center, center - 6, center, center + 6);
+            }
+        } else {
+            if (button.isHovered()) {
+                gc.setAlpha(25);
+                gc.fillRoundRectangle(1, 1, BUTTON_SIZE - 2, BUTTON_SIZE - 2, 12, 12);
+            }
+            gc.setAlpha(button.isEnabled() ? 190 : 65);
+            gc.setForeground(getForeground());
+            gc.drawLine(center - 6, center, center + 6, center);
+            gc.drawLine(center, center - 6, center, center + 6);
+        }
+        if (button.isFocusControl()) {
+            gc.setAlpha(255);
+            gc.setForeground(BaseThemeSettings.instance.colorAccent);
+            gc.drawRoundRectangle(0, 0, BUTTON_SIZE - 1, BUTTON_SIZE - 1, 12, 12);
+        }
     }
 
     @NotNull
@@ -283,7 +376,7 @@ public class PromptComposite extends Composite {
 
     private void updateSendButton() {
         if (!chat.getChatSession().isBusy()) {
-            sendButton.setEnabled(!isLoadingImages());
+            sendButton.setEnabled(!isLoadingImages() && (!images.isEmpty() || !promptText.getText().isBlank()));
         }
     }
 
@@ -303,7 +396,6 @@ public class PromptComposite extends Composite {
         images.clear();
         images.addAll(draft.images());
         refreshImages();
-        updateSendButton();
     }
 
     private void discardDraft(@NotNull UUID conversationId) {
@@ -320,6 +412,9 @@ public class PromptComposite extends Composite {
     }
 
     public void draftSubmitted() {
+        if (sendButton.isFocusControl()) {
+            promptText.setFocus();
+        }
         setPromptText("");
         images.clear();
         drafts.remove(draftConversationId);
@@ -330,6 +425,7 @@ public class PromptComposite extends Composite {
         imageAttachments.setImages(images);
         ((GridData) imageAttachments.getLayoutData()).exclude = images.isEmpty();
         imageAttachments.setVisible(!images.isEmpty());
+        updateSendButton();
         getParent().layout(true, true);
     }
 
@@ -372,8 +468,7 @@ public class PromptComposite extends Composite {
     private record Draft(@NotNull String text, @NotNull List<AIImageAttachment> images) { }
 
     public void submitPrompt() {
-        if (chat.getActiveConversation().isActive()) {
-            // Cancel?
+        if (cancelMode && chat.getActiveConversation().isActive()) {
             chat.cancelPrompt();
         } else if (!isLoadingImages()) {
             String text = getPromptText();
@@ -382,28 +477,25 @@ public class PromptComposite extends Composite {
     }
 
     void updatePromptEditorSize() {
-        int textLength = promptText.getCharCount();
-        int lineHeight = promptText.getLineCount() * promptText.getLineHeight();
-        Rectangle textBounds = textLength <= 0 ?
-            new Rectangle(0, 0, 0, 0) :
-            promptText.getTextBounds(0, textLength - 1);
-        if (textBounds.height > lineHeight) {
-            lineHeight = textBounds.height;
+        int lineHeight = promptText.getLineHeight();
+        int contentHeight;
+        if (promptText.getCharCount() == 0) {
+            int width = promptText.getClientArea().width - promptText.getLeftMargin() - promptText.getRightMargin() - 1;
+            promptHint.setWidth(width > 0 ? width : SWT.DEFAULT);
+            promptHint.setFont(promptText.getFont());
+            contentHeight = promptHint.getBounds().height;
+        } else if (promptText.getLineCount() >= MAX_LINES) {
+            contentHeight = MAX_LINES * lineHeight;
+        } else {
+            // Line pixels include soft wraps and are relative to the current scroll position.
+            contentHeight = promptText.getLinePixel(promptText.getLineCount()) - promptText.getLinePixel(0);
         }
-        int maxHeight = UIUtils.getFontHeight(promptText) * 10;
-        int minHeight = promptText.getLineHeight() * 2;
-        final int height = Math.max(
-            Math.min(maxHeight, lineHeight),
-            minHeight) + 4;
-        final GridData data = (GridData) promptText.getParent().getLayoutData();
-
+        int height = Math.clamp(contentHeight, MIN_LINES * lineHeight, MAX_LINES * lineHeight)
+            + promptText.getTopMargin() + promptText.getBottomMargin();
+        GridData data = (GridData) promptText.getLayoutData();
         if (data.heightHint != height) {
             data.heightHint = height;
-
-            final Composite container = getParent();
-            container.setRedraw(false);
-            container.layout(true, true);
-            container.setRedraw(true);
+            promptText.requestLayout();
         }
     }
 

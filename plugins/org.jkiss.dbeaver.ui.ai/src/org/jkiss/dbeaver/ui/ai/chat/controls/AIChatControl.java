@@ -149,9 +149,8 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
                 MouseListener.mouseDownAdapter(mouseEvent -> promptComposite.setFocusOnPrompt()));
         } else {
             promptComposite = null;
+            new ProfileModelComposite(this, this);
         }
-
-        ProfileModelComposite profileModelComposite = new ProfileModelComposite(this, this);
 
         List<Control> tabList = new ArrayList<>();
         tabList.add(messageListComposite);
@@ -161,7 +160,6 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
         if (contextComposite != null) {
             tabList.add(contextComposite);
         }
-        tabList.add(profileModelComposite);
         setTabList(tabList.toArray(new Control[0]));
 
         createConnectionDropOverlay();
@@ -169,6 +167,7 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
 
         UIUtils.installAndUpdateMainFont(this);
         if (promptComposite != null) {
+            promptComposite.applyEditorColors();
             promptComposite.updatePromptEditorSize();
             BaseThemeSettings.instance.addPropertyListener(
                 UIFonts.DBeaver.MAIN_FONT,
@@ -189,7 +188,7 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
     }
 
     public void sendPrompt() {
-        if (promptComposite != null) {
+        if (promptComposite != null && !isBusy() && !isWaitingForResponse()) {
             promptComposite.submitPrompt();
         }
     }
@@ -1302,7 +1301,6 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
     @NotNull
     private PromptComposite createPromptControl(@NotNull Composite parent) {
         PromptComposite composite = new PromptComposite(this, parent);
-        composite.setBackgroundMode(SWT.INHERIT_DEFAULT);
         composite.setLayoutData(new GridData(SWT.FILL, SWT.END, true, false));
         return composite;
     }

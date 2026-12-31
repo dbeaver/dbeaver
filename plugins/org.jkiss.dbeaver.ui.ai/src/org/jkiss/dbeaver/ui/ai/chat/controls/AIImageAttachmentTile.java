@@ -17,19 +17,11 @@
 package org.jkiss.dbeaver.ui.ai.chat.controls;
 
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.accessibility.ACC;
-import org.eclipse.swt.accessibility.AccessibleActionAdapter;
-import org.eclipse.swt.accessibility.AccessibleActionEvent;
-import org.eclipse.swt.accessibility.AccessibleAdapter;
-import org.eclipse.swt.accessibility.AccessibleControlAdapter;
-import org.eclipse.swt.accessibility.AccessibleControlEvent;
-import org.eclipse.swt.accessibility.AccessibleEvent;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.ImageData;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.RowData;
-import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.jkiss.code.NotNull;
@@ -46,21 +38,19 @@ final class AIImageAttachmentTile extends Composite {
     private static final int CLOSE_SIZE = 18;
     private static final int TOP_PADDING = 8;
 
-    private final Canvas preview;
+    private final AIChatButton preview;
     @Nullable
     private Image thumbnail;
 
     AIImageAttachmentTile(@NotNull Composite parent, @NotNull AIImageAttachment image, @NotNull Runnable removeImage) {
         super(parent, SWT.NONE);
-        preview = new Canvas(this, SWT.DOUBLE_BUFFERED);
+        preview = new AIChatButton(this, image.name(), AIChatMessagesUI.ai_chat_image_open,
+            () -> AIImageAttachmentViewer.open(getShell(), image));
         preview.setBounds(0, TOP_PADDING, PREVIEW_SIZE, PREVIEW_SIZE);
         preview.addPaintListener(event -> paintPreview(event.gc));
-        configureButton(preview, image.name(), AIChatMessagesUI.ai_chat_image_open,
-            () -> AIImageAttachmentViewer.open(getShell(), image));
-        Canvas remove = new Canvas(this, SWT.DOUBLE_BUFFERED);
-        remove.setBounds(PREVIEW_SIZE - CLOSE_SIZE / 2, 0, CLOSE_SIZE, CLOSE_SIZE);
-        configureButton(remove, AIChatMessagesUI.ai_chat_image_remove + ": " + image.name(),
+        AIChatButton remove = new AIChatButton(this, AIChatMessagesUI.ai_chat_image_remove + ": " + image.name(),
             AIChatMessagesUI.ai_chat_image_remove, removeImage);
+        remove.setBounds(PREVIEW_SIZE - CLOSE_SIZE / 2, 0, CLOSE_SIZE, CLOSE_SIZE);
         remove.addPaintListener(event -> {
             GC gc = event.gc;
             gc.setAntialias(SWT.ON);
@@ -77,65 +67,6 @@ final class AIImageAttachmentTile extends Composite {
         setLayoutData(new RowData(PREVIEW_SIZE + CLOSE_SIZE / 2, PREVIEW_SIZE + TOP_PADDING));
         setTabList(new Control[]{preview, remove});
         addDisposeListener(event -> UIUtils.dispose(thumbnail));
-    }
-
-    private void configureButton(@NotNull Canvas button, @NotNull String name, @NotNull String actionName, @NotNull Runnable action) {
-        button.setToolTipText(name);
-        button.setCursor(getDisplay().getSystemCursor(SWT.CURSOR_HAND));
-        Runnable activate = () -> {
-            if (button.isEnabled()) {
-                action.run();
-            }
-        };
-        button.addListener(SWT.MouseUp, event -> {
-            if (event.button == 1) {
-                button.setFocus();
-                activate.run();
-            }
-        });
-        button.addListener(SWT.KeyDown, event -> {
-            if (event.stateMask == 0 && (event.keyCode == SWT.CR || event.keyCode == SWT.SPACE)) {
-                activate.run();
-            }
-        });
-        button.addTraverseListener(event -> {
-            if (event.detail == SWT.TRAVERSE_TAB_NEXT || event.detail == SWT.TRAVERSE_TAB_PREVIOUS) {
-                event.doit = true;
-            }
-        });
-        button.addListener(SWT.FocusIn, event -> button.redraw());
-        button.addListener(SWT.FocusOut, event -> button.redraw());
-        button.getAccessible().addAccessibleListener(new AccessibleAdapter() {
-            @Override
-            public void getName(@NotNull AccessibleEvent event) {
-                event.result = name;
-            }
-        });
-        button.getAccessible().addAccessibleControlListener(new AccessibleControlAdapter() {
-            @Override
-            public void getRole(@NotNull AccessibleControlEvent event) {
-                event.detail = ACC.ROLE_PUSHBUTTON;
-            }
-        });
-        button.getAccessible().addAccessibleActionListener(new AccessibleActionAdapter() {
-            @Override
-            public void getActionCount(@NotNull AccessibleActionEvent event) {
-                event.count = 1;
-            }
-
-            @Override
-            public void getName(@NotNull AccessibleActionEvent event) {
-                event.result = actionName;
-            }
-
-            @Override
-            public void doAction(@NotNull AccessibleActionEvent event) {
-                if (event.index == 0) {
-                    activate.run();
-                    event.result = ACC.OK;
-                }
-            }
-        });
     }
 
     void setThumbnail(@NotNull ImageData data) {

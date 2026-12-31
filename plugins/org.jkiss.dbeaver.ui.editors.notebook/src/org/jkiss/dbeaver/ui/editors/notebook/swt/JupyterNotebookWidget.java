@@ -52,6 +52,7 @@ import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.StyledTextUtils.StyledTextAction;
+import org.jkiss.dbeaver.ui.css.CSSUtils;
 import org.jkiss.dbeaver.ui.editors.notebook.NotebookCell;
 import org.jkiss.dbeaver.ui.editors.notebook.NotebookHost;
 import org.jkiss.dbeaver.ui.editors.notebook.NotebookTheme;
@@ -692,7 +693,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
     ) {
         StyledText preview = new StyledText(body, SWT.MULTI | SWT.WRAP | SWT.READ_ONLY);
         // Eclipse styles a read-only StyledText like an input whenever its tab is activated.
-        preview.setData("org.eclipse.e4.ui.css.disabled", Boolean.TRUE);
+        preview.setData(CSSUtils.CSS_DISABLED, Boolean.TRUE);
         preview.setLineSpacing(3);
         preview.addPaintListener(event -> {
             if (!(preview.getData() instanceof MarkdownText markdown)) {

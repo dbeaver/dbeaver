@@ -28,6 +28,7 @@ import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.program.Program;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.themes.IThemeManager;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -48,6 +49,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.chat.AIChatUtils;
 import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatMessagesUI;
 import org.jkiss.dbeaver.ui.ai.internal.AIUIFeatures;
+import org.jkiss.dbeaver.ui.controls.resultset.ThemeConstants;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
@@ -80,6 +82,7 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
     private final WebViewMessageRenderer renderer;
     protected AIChatConversation conversation;
     private volatile boolean isInitWaiting = true;
+    private boolean pendingSQLRefresh;
 
     public WebViewMessageList(@NotNull AIChatControl chat, @NotNull Composite parent) throws IOException {
         super(parent, SWT.NONE);
@@ -90,7 +93,13 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
             () -> UIUtils.asyncExec(this::refreshTheme),
             Duration.ofMillis(500)
         );
-        themeChangeListener = event -> refreshTheme.run();
+        themeChangeListener = event -> {
+            String property = event.getProperty();
+            if (IThemeManager.CHANGE_CURRENT_THEME.equals(property) || property.startsWith(ThemeConstants.SQL_EDITOR_PROP_PREFIX)) {
+                pendingSQLRefresh = true;
+            }
+            refreshTheme.run();
+        };
         PlatformUI.getWorkbench().getThemeManager().addPropertyChangeListener(themeChangeListener);
         addDisposeListener(e -> {
             PlatformUI.getWorkbench().getThemeManager().removePropertyChangeListener(themeChangeListener);
@@ -177,7 +186,12 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
 
             @Override
             public void busyChanged(boolean busy) {
-                UIUtils.asyncExec(() -> renderer.execute("setBusy", Map.of("busy", busy)));
+                UIUtils.asyncExec(() -> {
+                    renderer.execute("setBusy", Map.of("busy", busy));
+                    if (!busy && !isDisposed() && !chat.isBusy()) {
+                        refreshSQLColors();
+                    }
+                });
             }
 
             @Override
@@ -292,6 +306,19 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
         cssInitializer.refreshTheme();
         if (!isInitWaiting) {
             renderer.execute("setThemeStylesheet", Map.of("href", cssInitializer.getThemeStylesheetPath()));
+            refreshSQLColors();
+        }
+    }
+
+    private void refreshSQLColors() {
+        if (!pendingSQLRefresh || conversation == null || isInitWaiting) {
+            return;
+        }
+        // Refresh cached token colors now, but don't clear a streaming reply or a pending confirmation.
+        if (conversation.isActive() || !pendingConfirmations.isEmpty()) {
+            renderer.updateSQLParserContext();
+        } else {
+            setConversation(conversation, true);
         }
     }
 
@@ -650,6 +677,7 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
         }
         if (forceUpdateContext || oldConversation == null || oldConversation.getDataSource() != conversation.getDataSource()) {
             renderer.updateSQLParserContext();
+            pendingSQLRefresh = false;
         }
         renderer.clearChat();
         renderer.showConversationMessages(conversation);
@@ -830,7 +858,8 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
         }
 
         submission.whenComplete((ignored, error) -> UIUtils.asyncExec(() -> {
-            if (!chat.isDisposed() && chat.getActiveConversation() == conversation) {
+            // The prompt shares this future and must clear its waiting flag before the session reports idle.
+            if (!chat.isDisposed() && chat.getActiveConversation() == conversation && !chat.isWaitingForResponse()) {
                 chat.getChatSession().setBusy(false);
             }
         }));

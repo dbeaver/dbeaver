@@ -2,15 +2,11 @@
    SQL CODE BLOCKS
    ======================================== */
 .sql-form {
-    border: 1px solid #999;
-    margin-top: 6px;
-    background: var(--background-color);
     font-family: monospace;
     overflow: hidden;
 }
 
 .sql-content {
-    background: var(--background-color);
     max-height: 10em;
     overflow-x: hidden;
     overflow-y: auto;
@@ -23,23 +19,8 @@
     table-layout: fixed;
 }
 
-.code-table td {
-    vertical-align: top;
-}
-
-.line-number {
-    width: 2em;
-    text-align: right;
-    color: #888;
-    padding-right: 5px;
-    user-select: none;
-    font-family: monospace;
-    white-space: nowrap;
-    -webkit-user-select: none;
-    -moz-user-select: none;
-}
-
 .code-line {
+    padding-left: 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     word-break: break-word;
@@ -56,21 +37,27 @@
 .sql-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 6px;
-    padding: 6px 0;
+    gap: 2px;
+    padding-bottom: 2px;
     background: inherit;
 }
 
 .sql-button {
-    padding: 1px 2px;
-    border: 0.5px solid #999;
+    padding: 2px 3px;
+    border: none;
     cursor: pointer;
     color: var(--text-color);
-    background: var(--background-color-inactive);
-    transition: background-color 0.2s ease;
+    background: transparent;
+    opacity: 0.8;
+    transition: opacity 0.2s ease;
     display: flex;
     align-items: center;
     justify-content: center;
+}
+
+.sql-button:hover,
+.sql-button:focus-visible {
+    opacity: 1;
 }
 
 .sql-button-img {
