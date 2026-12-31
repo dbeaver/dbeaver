@@ -1503,6 +1503,8 @@ public class SQLEditor extends SQLEditorBase implements
         }
 
         presentationSwitchFolder = new VerticalFolder(sqlEditorPanel, SWT.RIGHT, SQLPreferenceConstants.EDITOR_TOOLBAR);
+        GridLayout switchLayout = (GridLayout) presentationSwitchFolder.getLayout();
+        switchLayout.marginHeight = switchLayout.verticalSpacing;
         CSSUtils.markConnectionTypeColor(presentationSwitchFolder);
         presentationSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
 
