@@ -47,6 +47,18 @@ public class SQLiteSQLDialect extends GenericSQLDialect {
         {"`", "`"}
     };
 
+    private static final Set<String> PRECEDING_GLOB_KEYWORDS = Set.of(
+        "SELECT", "WHERE", "AND", "OR", "NOT", "HAVING", "ON", "WHEN", "THEN", "ELSE", "CASE", "SET",
+        "VALUES", "BY", "FROM", "JOIN", "INTO", "UPDATE", "INSERT", "DELETE", "LIMIT", "OFFSET", "IN", "IS",
+        "EXISTS", "LIKE", "GLOB", "BETWEEN", "CHECK", "DEFAULT", "RETURNING", "AS", "DISTINCT", "ORDER",
+        "GROUP", "UNION", "EXCEPT", "INTERSECT", "USING"
+    );
+    private static final Set<String> FOLLOWING_GLOB_KEYWORDS = Set.of(
+        "FROM", "WHERE", "GROUP", "ORDER", "HAVING", "LIMIT", "OFFSET", "UNION", "EXCEPT", "INTERSECT",
+        "ON", "USING", "AND", "OR", "IS", "IN", "BETWEEN", "LIKE", "GLOB", "AS", "THEN", "ELSE", "END",
+        "WHEN", "RETURNING", "INTO"
+    );
+
     public SQLiteSQLDialect() {
         super("SQLite", "sqlite");
         systemCatalog = (schema, table) -> table.toLowerCase(Locale.ROOT).startsWith("sqlite_");
@@ -165,5 +177,137 @@ public class SQLiteSQLDialect extends GenericSQLDialect {
     @Override
     public String[][] getBlockBoundStrings() {
         return null;
+    }
+
+    @NotNull
+    @Override
+    public String normalizeQueryForParser(@NotNull String queryText) {
+        // JSQLParser does not recognize SQLite's GLOB operator, so replace it outside literals and comments
+        StringBuilder result = null;
+        int length = queryText.length();
+        int index = 0;
+        while (index < length) {
+            char ch = queryText.charAt(index);
+            if (ch == '\'' || ch == '"' || ch == '`') {
+                index = skipQuoted(queryText, index, ch);
+            } else if (ch == '[') {
+                int end = queryText.indexOf(']', index + 1);
+                index = end < 0 ? length : end + 1;
+            } else if (ch == '-' && index + 1 < length && queryText.charAt(index + 1) == '-') {
+                int end = queryText.indexOf('\n', index + 2);
+                index = end < 0 ? length : end + 1;
+            } else if (ch == '/' && index + 1 < length && queryText.charAt(index + 1) == '*') {
+                int end = queryText.indexOf("*/", index + 2);
+                index = end < 0 ? length : end + 2;
+            } else if ((ch == 'G' || ch == 'g')
+                && index + 4 <= length
+                && queryText.regionMatches(true, index, "GLOB", 0, 4)
+                && isWordBoundary(queryText, index - 1)
+                && isWordBoundary(queryText, index + 4)
+                && isGlobOperator(queryText, index)) {
+                if (result == null) {
+                    result = new StringBuilder(queryText);
+                }
+                // JSQLParser does not support GLOB, LIKE has the same structure and length
+                result.replace(index, index + 4, "LIKE");
+                index += 4;
+            } else {
+                index++;
+            }
+        }
+        return result == null ? queryText : result.toString();
+    }
+
+    private static int skipQuoted(@NotNull String text, int start, char quote) {
+        int index = start + 1;
+        while (index < text.length()) {
+            if (text.charAt(index) == quote) {
+                if (index + 1 < text.length() && text.charAt(index + 1) == quote) {
+                    index += 2;
+                    continue;
+                }
+                return index + 1;
+            }
+            index++;
+        }
+        return text.length();
+    }
+
+    private static boolean isWordBoundary(@NotNull String text, int index) {
+        if (index < 0 || index >= text.length()) {
+            return true;
+        }
+        char ch = text.charAt(index);
+        return !Character.isLetterOrDigit(ch) && ch != '_';
+    }
+
+    private static boolean isGlobOperator(@NotNull String text, int index) {
+        int prev = index - 1;
+        while (prev >= 0 && Character.isWhitespace(text.charAt(prev))) {
+            prev--;
+        }
+        if (prev < 0) {
+            return false;
+        }
+        char prevChar = text.charAt(prev);
+        if (prevChar == '.') {
+            return false;
+        }
+        if (!(Character.isLetterOrDigit(prevChar) || prevChar == '_' || prevChar == ')' || prevChar == '\'' || prevChar == '"' || prevChar == '`' || prevChar == ']')) {
+            return false;
+        }
+        if (Character.isLetter(prevChar) || prevChar == '_') {
+            int wordStart = prev;
+            while (wordStart > 0 && (Character.isLetterOrDigit(text.charAt(wordStart - 1)) || text.charAt(wordStart - 1) == '_')) {
+                wordStart--;
+            }
+            String prevWord = text.substring(wordStart, prev + 1).toUpperCase(Locale.ROOT);
+            if (PRECEDING_GLOB_KEYWORDS.contains(prevWord)) {
+                if (!"NOT".equals(prevWord)) {
+                    return false;
+                }
+                int beforeNot = wordStart - 1;
+                while (beforeNot >= 0 && Character.isWhitespace(text.charAt(beforeNot))) {
+                    beforeNot--;
+                }
+                if (beforeNot < 0) {
+                    return false;
+                }
+                char beforeNotChar = text.charAt(beforeNot);
+                if (!(Character.isLetterOrDigit(beforeNotChar) || beforeNotChar == '_' || beforeNotChar == ')' || beforeNotChar == '\'' || beforeNotChar == '"' || beforeNotChar == '`' || beforeNotChar == ']')) {
+                    return false;
+                }
+                if (Character.isLetter(beforeNotChar) || beforeNotChar == '_') {
+                    int w2Start = beforeNot;
+                    while (w2Start > 0 && (Character.isLetterOrDigit(text.charAt(w2Start - 1)) || text.charAt(w2Start - 1) == '_')) {
+                        w2Start--;
+                    }
+                    String beforeNotWord = text.substring(w2Start, beforeNot + 1).toUpperCase(Locale.ROOT);
+                    if (PRECEDING_GLOB_KEYWORDS.contains(beforeNotWord)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        int next = index + 4;
+        while (next < text.length() && Character.isWhitespace(text.charAt(next))) {
+            next++;
+        }
+        if (next >= text.length()) {
+            return false;
+        }
+        char nextChar = text.charAt(next);
+        if (nextChar == '\'' || nextChar == '"' || nextChar == '`' || nextChar == '[' || nextChar == '(' || nextChar == '?' || nextChar == ':' || nextChar == '@' || nextChar == '-' || nextChar == '+' || nextChar == '.' || Character.isDigit(nextChar)) {
+            return true;
+        }
+        if (Character.isLetter(nextChar) || nextChar == '_') {
+            int nextEnd = next;
+            while (nextEnd < text.length() && (Character.isLetterOrDigit(text.charAt(nextEnd)) || text.charAt(nextEnd) == '_')) {
+                nextEnd++;
+            }
+            String nextWord = text.substring(next, nextEnd).toUpperCase(Locale.ROOT);
+            return !FOLLOWING_GLOB_KEYWORDS.contains(nextWord);
+        }
+        return false;
     }
 }

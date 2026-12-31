@@ -216,7 +216,23 @@ public class SQLQuery implements SQLScriptElement {
                 this.parseError = new DBException("Empty query");
                 return;
             }
-            statement = SQLSemanticProcessor.parseQuery(dataSource == null ? null : dataSource.getSQLDialect(), text);
+            SQLDialect dialect = dataSource == null ? null : dataSource.getSQLDialect();
+            try {
+                statement = SQLSemanticProcessor.parseQuery(dialect, text);
+            } catch (DBException e) {
+                if (dialect == null) {
+                    throw e;
+                }
+                String normalizedText = dialect.normalizeQueryForParser(text);
+                if (normalizedText.equals(text)) {
+                    throw e;
+                }
+                try {
+                    statement = SQLSemanticProcessor.parseQuery(dialect, normalizedText);
+                } catch (DBException ignored) {
+                    throw e;
+                }
+            }
             switch (statement) {
                 case Select select -> {
                     type = SQLQueryType.SELECT;
