@@ -44,8 +44,6 @@ import java.text.BreakIterator;
 
 public class VerticalButton extends Canvas {
 
-    public static final int BACKGROUND_ARC_SIZE = 10;
-
     private static final Insets BASE_MARGIN = new Insets(2, 2, 2, 2);
     private static final Insets TEXT_MARGIN = new Insets(4, 0, 4, 0);
     private static final int TEXT_SPACING = TEXT_MARGIN.bottom;
@@ -312,7 +310,8 @@ public class VerticalButton extends Canvas {
                 fill = UIUtils.blend(fill, background, HOVER_BLEND_PERCENT);
             }
             e.gc.setBackground(UIUtils.getSharedColor(fill));
-            e.gc.fillRoundRectangle(0, 0, size.x, size.y, BACKGROUND_ARC_SIZE, BACKGROUND_ARC_SIZE);
+            int arc = UIStyles.DEFAULT_ROUND_ARC_SIZE;
+            e.gc.fillRoundRectangle(0, 0, size.x, size.y, arc, arc);
         }
 
         int offset = BASE_MARGIN.top;

@@ -102,9 +102,13 @@ public class ContextComposite extends Composite {
         setLayout(headerLayout);
         WidgetElement.setID(this, CSS_ID);
 
+        GridLayoutFactory pickerLayout = GridLayoutFactory.fillDefaults()
+            .extendedMargins(UIStyles.INPUT_HORIZONTAL_PADDING, 2, 2, 2)
+            .numColumns(3);
+
         { // conversation picker
             conversationComposite = new Composite(this, SWT.NO);
-            conversationComposite.setLayout(GridLayoutFactory.fillDefaults().margins(2, 2).numColumns(3).create());
+            pickerLayout.applyTo(conversationComposite);
             conversationComposite.setLayoutData(new GridData(SWT.FILL, SWT.BEGINNING, true, false));
             new CompositeBorderPainter(conversationComposite);
             conversationMenu = new Menu(conversationComposite);
@@ -158,7 +162,7 @@ public class ContextComposite extends Composite {
         databaseRow.setLayoutData(new GridData(SWT.FILL, SWT.BEGINNING, true, false, 2, 1));
         { // context drop-down
             contextComposite = new Composite(databaseRow, SWT.NONE);
-            contextComposite.setLayout(GridLayoutFactory.fillDefaults().margins(2, 2).numColumns(3).create());
+            pickerLayout.applyTo(contextComposite);
             GridData gd = new GridData(SWT.FILL, SWT.BEGINNING, true, false);
             contextComposite.setLayoutData(gd);
             new CompositeBorderPainter(contextComposite);

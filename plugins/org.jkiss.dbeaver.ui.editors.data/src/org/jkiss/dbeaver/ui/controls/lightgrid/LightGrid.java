@@ -2352,8 +2352,10 @@ public abstract class LightGrid extends Canvas {
         int availableHeight = clientArea.height - y;
         int itemHeight = getItemHeight();
         int visibleRows = availableHeight / itemHeight + 1;
+        boolean lastRowFullyVisible = false;
         if (getItemCount() > 0 && availableHeight > 0) {
             RowRange range = getRowRange(getTopIndex(), availableHeight, false, false);
+            lastRowFullyVisible = range.endIndex == gridRows.length - 1 && range.height <= availableHeight;
             if (range.height >= availableHeight)
                 visibleRows = range.rows;
             else
@@ -2365,9 +2367,9 @@ public abstract class LightGrid extends Canvas {
         final GridPos testPos = new GridPos(-1, -1);
         final Rectangle cellBounds = new Rectangle(0, 0, 0, 0);
         int pinnedColumnsWidth = getPinnedColumnsWidth();
-        int gridEnd = isSingleCellPaint ? dataEnd : Math.min(
-            dataEnd, dataStart + Math.max(pinnedColumnsWidth, getColumnsWidth() - hScrollSelectionInPixels)
-        );
+        int columnsEnd = isSingleCellPaint ? dataEnd
+            : dataStart + Math.max(pinnedColumnsWidth, getColumnsWidth() - hScrollSelectionInPixels);
+        int gridEnd = Math.min(dataEnd, columnsEnd);
 
         for (int i = 0; i < visibleRows; i++) {
             if (isSingleCellPaint && redrawRow != row) {
@@ -2553,12 +2555,57 @@ public abstract class LightGrid extends Canvas {
             }
         }
 
+        if (!isSingleCellPaint) {
+            paintRoundedCorners(gc, clientArea, columnsEnd, lastRowFullyVisible);
+        }
+
         if (gridRows.length > 0) {
             int lastRow = row >= gridRows.length ? gridRows.length - 1 : row;
             getContentProvider().validateDataPresence(columns.isEmpty() ? null : columns.getLast(), gridRows[lastRow]);
         } else if (!columns.isEmpty()) {
             // Record mode can have records as columns without any attribute rows.
             getContentProvider().validateDataPresence(columns.getLast(), null);
+        }
+    }
+
+    private void paintRoundedCorners(@NotNull GC gc, @NotNull Rectangle area, int columnsEnd, boolean lastRowFullyVisible) {
+        int arc = Math.min(UIStyles.DEFAULT_ROUND_ARC_SIZE, Math.min(area.width, area.height));
+        if (arc <= 0) {
+            return;
+        }
+        // Use the actual column edge, since clipping to the viewport would suggest the end of the data.
+        float radius = arc / 2f;
+        Path corners = new Path(gc.getDevice());
+        try {
+            if (columnHeadersVisible) {
+                corners.moveTo(radius, 0);
+                corners.addArc(0, 0, arc, arc, 90, 90);
+                corners.lineTo(0, 0);
+                corners.close();
+                if (!columns.isEmpty() && columnsEnd <= getDataEndX(area.width)) {
+                    corners.moveTo(columnsEnd, radius);
+                    corners.addArc(columnsEnd - arc, 0, arc, arc, 0, 90);
+                    corners.lineTo(columnsEnd, 0);
+                    corners.close();
+                }
+            }
+            if (rowHeaderVisible && lastRowFullyVisible) {
+                if (rowHeaderOnRight) {
+                    corners.moveTo(area.width - radius, area.height);
+                    corners.addArc(area.width - arc, area.height - arc, arc, arc, 270, 90);
+                    corners.lineTo(area.width, area.height);
+                } else {
+                    corners.moveTo(0, area.height - radius);
+                    corners.addArc(0, area.height - arc, arc, arc, 180, 90);
+                    corners.lineTo(0, area.height);
+                }
+                corners.close();
+            }
+            gc.setAntialias(SWT.ON);
+            gc.setBackground(getParent().getBackground());
+            gc.fillPath(corners);
+        } finally {
+            corners.dispose();
         }
     }
 
@@ -2618,12 +2665,12 @@ public abstract class LightGrid extends Canvas {
         int columnHeight = column.getHeaderHeight(false, false);
         y = 0;
         if (x + column.getWidth() >= 0) {
-            paintColumnsHeader(gc, column, x, y, columnHeight, 0);
+            paintColumnsHeader(gc, column, x, y, columnHeight, column == topColumns.getLast());
         }
         return y;
     }
 
-    private void paintColumnsHeader(GC gc, @NotNull GridColumn column, int x, int y, int columnHeight, int level) {
+    private void paintColumnsHeader(@NotNull GC gc, @NotNull GridColumn column, int x, int y, int columnHeight, boolean lastColumn) {
         List<GridColumn> children = column.getChildren();
         int paintHeight = columnHeight;
         if (CommonUtils.isEmpty(children)) {
@@ -2636,13 +2683,13 @@ public abstract class LightGrid extends Canvas {
             bounds,
             selectedColumns.contains(column) || focusColumn == column,
             hover,
+            lastColumn,
             column);
         if (!CommonUtils.isEmpty(children)) {
             // Draw child columns
-            level++;
             int childX = x;
             for (GridColumn child : children) {
-                paintColumnsHeader(gc, child, childX, y + columnHeight, columnHeight, level);
+                paintColumnsHeader(gc, child, childX, y + columnHeight, columnHeight, lastColumn && child == children.getLast());
                 childX += child.getWidth();
             }
         }
@@ -3787,6 +3834,11 @@ public abstract class LightGrid extends Canvas {
             selectionEvent.y = e.y;
             notifyListeners(SWT.Selection, selectionEvent);
         } else if (!redrawCells.isEmpty()) {
+            // A cell repaint can also repaint the trailing row header.
+            if (hasTrailingRowHeader() && redrawCells.stream().anyMatch(cell -> cell.row == gridRows.length - 1)) {
+                redraw();
+                return;
+            }
             // Repaint one cell
             Event se = new Event();
             se.widget = this;

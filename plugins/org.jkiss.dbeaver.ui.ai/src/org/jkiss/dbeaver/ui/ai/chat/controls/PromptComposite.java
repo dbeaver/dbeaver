@@ -255,6 +255,8 @@ public class PromptComposite extends Composite {
         promptText.setBackground(getBackground());
         promptText.setForeground(getForeground());
         selectors.applyPromptColors();
+        Rectangle area = getClientArea();
+        redraw(0, 0, area.width, area.height, true);
     }
 
     private void paintFrame(@NotNull GC gc) {

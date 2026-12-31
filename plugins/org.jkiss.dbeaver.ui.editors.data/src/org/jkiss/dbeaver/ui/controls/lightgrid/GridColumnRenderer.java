@@ -49,9 +49,6 @@ class GridColumnRenderer extends AbstractRenderer {
     public static final int SORT_WIDTH = IMAGE_DESC.getBounds().width;
     public static final int SORT_HEIGHT = IMAGE_DESC.getBounds().height;
 
-    // The border was disabled because it looked goofy
-    private static final boolean PAINT_COLUMN_FOCUS_BORDER = true;
-
     // Shifts everything to the right by 1 pixel if the column is selected or hovered. Doesn't work well the hover detection
     private static final boolean SHIFT_PAINT_ON_SELECTION = false;
 
@@ -87,7 +84,14 @@ class GridColumnRenderer extends AbstractRenderer {
         return font != null ? font : grid.normalFont;
     }
 
-    public void paint(@NotNull GC gc, @NotNull Rectangle bounds, boolean selected, boolean hovering, @NotNull GridColumn element) {
+    public void paint(
+        @NotNull GC gc,
+        @NotNull Rectangle bounds,
+        boolean selected,
+        boolean hovering,
+        boolean lastColumn,
+        @NotNull GridColumn element
+    ) {
         GridColumn.HintsInfo hintInfo = element.getHintInfo();
         int headerX = bounds.x;
         Rectangle headerBounds = new Rectangle(0, bounds.y, bounds.width, bounds.height);
@@ -95,26 +99,16 @@ class GridColumnRenderer extends AbstractRenderer {
         gc.setBackground(grid.getLabelProvider().getHeaderBackground(element, selected || hovering));
         gc.fillRectangle(bounds.x, bounds.y, bounds.width, bounds.height);
 
-        // Draw border
-        boolean isFocused = element == grid.getFocusColumn();
-        if (PAINT_COLUMN_FOCUS_BORDER && isFocused) {
-            gc.setForeground(getDisplay().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
-
-            gc.drawLine(bounds.x, bounds.y, bounds.x + bounds.width - 1, bounds.y);
-            gc.drawLine(bounds.x, bounds.y, bounds.x, bounds.y + bounds.height - 1);
-
+        gc.setForeground(grid.getLabelProvider().getHeaderBorder(element));
+        if (!lastColumn) {
             gc.drawLine(bounds.x + bounds.width - 1, bounds.y, bounds.x + bounds.width - 1, bounds.y + bounds.height - 1);
-            gc.drawLine(bounds.x, bounds.y + bounds.height - 1, bounds.x + bounds.width - 1, bounds.y + bounds.height - 1);
-        } else {
-            gc.setForeground(grid.getLabelProvider().getHeaderBorder(element));
-            gc.drawLine(bounds.x + bounds.width - 1, bounds.y, bounds.x + bounds.width - 1, bounds.y + bounds.height - 1);
-            gc.drawLine(bounds.x, bounds.y + bounds.height - 1, bounds.x + bounds.width - 1, bounds.y + bounds.height - 1);
         }
+        gc.drawLine(bounds.x, bounds.y + bounds.height - 1, bounds.x + bounds.width - 1, bounds.y + bounds.height - 1);
         if (hintInfo.readOnly) {
             gc.setForeground(grid.getLabelProvider().getHeaderReadOnlyColor());
             int oldLineWidth = gc.getLineWidth();
             gc.setLineWidth(1);
-            gc.drawLine(isFocused ? bounds.x + 1 : bounds.x, bounds.y + bounds.height - 2, bounds.x + bounds.width - 2, bounds.y + bounds.height - 2);
+            gc.drawLine(bounds.x, bounds.y + bounds.height - 2, bounds.x + bounds.width - 2, bounds.y + bounds.height - 2);
             gc.setLineWidth(oldLineWidth);
         }
 
