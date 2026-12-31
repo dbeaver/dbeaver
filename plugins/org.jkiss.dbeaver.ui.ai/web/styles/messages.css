@@ -1,9 +1,14 @@
 /* ========================================
    MESSAGE STYLES
    ======================================== */
+.message,
+.sql-form,
+.left pre {
+    padding: var(--message-inset);
+    border-radius: var(--message-radius);
+}
+
 .message {
-    padding: 10px;
-    border-radius: 5px;
     font-size: var(--font-size);
     border: 1px solid;
     word-wrap: break-word;
@@ -75,8 +80,7 @@
     padding-left: 0;
     padding-top: 2px;
     padding-bottom: 2px;
-    margin-right: 10px;
-    margin-left: 10px;
+    margin-inline: var(--message-inset);
     color: var(--text-color);
     border: 0;
 }
@@ -85,15 +89,31 @@
     position: relative;
 }
 
+.right,
+.sql-form,
+.left pre {
+    margin-block: 6px 4px;
+    border: 1px solid var(--prompt-border);
+}
+
 .right {
     margin-left: 30px;
-    margin-right: 10px;
-    margin-top: 6px;
-    margin-bottom: 4px;
+    margin-right: var(--message-inset);
     color: var(--text-color);
-    border-color: var(--prompt-border);
     background-color: var(--prompt-background);
     position: relative;
+}
+
+.sql-form,
+.left pre {
+    background-color: color-mix(in srgb, var(--background-color) 95%, var(--text-color));
+}
+
+/* Extend code and actions through the reply's right padding. */
+.left .sql-form,
+.left .sql-actions,
+.left pre {
+    margin-right: calc(-1 * var(--message-inset));
 }
 
 .attachment {
@@ -216,15 +236,28 @@
    TABLES (MARKDOWN)
    ======================================== */
 .message table:not(.code-table) {
-    border-collapse: collapse;
+    --table-border: 1px solid #ccc;
+    border-collapse: separate;
+    border-spacing: 0;
+    border: var(--table-border);
+    border-radius: var(--message-radius);
+    overflow: hidden;
     margin: 10px 0;
 }
 
 .message table:not(.code-table) th,
 .message table:not(.code-table) td {
-    border: 1px solid #ccc;
     padding: 8px 12px;
     text-align: left;
+}
+
+.message table:not(.code-table) tr > :not(:first-child) {
+    border-left: var(--table-border);
+}
+
+.message table:not(.code-table) tr + tr > *,
+.message table:not(.code-table) thead + tbody > tr:first-child > * {
+    border-top: var(--table-border);
 }
 
 .message table:not(.code-table) th {

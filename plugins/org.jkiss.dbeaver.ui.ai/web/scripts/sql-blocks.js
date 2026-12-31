@@ -15,11 +15,7 @@ function createSqlForm(sqlCode, formId, messageId, isStreaming = false) {
     const linesSplit = sqlCode.trimEnd().split('\n');
     const actualLines = linesSplit.length > lines.length ? linesSplit : lines;
 
-    const rows = actualLines.map((line, i) => {
-        const numberCell = `<td class="line-number">${i + 1}</td>`;
-        const codeCell = `<td class="code-line">${line || '&nbsp;'}</td>`;
-        return `<tr>${numberCell}${codeCell}</tr>`;
-    }).join('');
+    const rows = actualLines.map(line => `<tr><td class="code-line">${line || '&nbsp;'}</td></tr>`).join('');
 
     const disabledAttr = isStreaming ? 'disabled' : '';
     const disabledClass = isStreaming ? 'disabled' : '';

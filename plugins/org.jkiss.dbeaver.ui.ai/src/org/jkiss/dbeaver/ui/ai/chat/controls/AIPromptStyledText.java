@@ -20,6 +20,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.widgets.Composite;
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ui.controls.StyledTextUtils;
 
 import java.util.function.BooleanSupplier;
 
@@ -30,6 +31,7 @@ public final class AIPromptStyledText extends StyledText {
     public AIPromptStyledText(@NotNull Composite parent, @NotNull BooleanSupplier pasteImages) {
         super(parent, SWT.MULTI | SWT.WRAP | SWT.V_SCROLL);
         this.pasteImages = pasteImages;
+        StyledTextUtils.fillDefaultStyledTextContextMenu(this);
     }
 
     @Override
