@@ -45,10 +45,9 @@ public class AIPromptGenerateSql extends AIPromptAbstract {
         DBSLogicalDataSource dataSource = dsSupplier.get();
         builder.addInstructions(AIPromptUtils.createGeneralRulesInstructions());
         if (dataSource != null) {
-            builder
-                .addContexts(AIPromptUtils.describeDataSourceInfo(dataSource))
-                .addInstructions(AIPromptUtils.createGenerateQueryInstructions(dataSource, !builder.isSqlQueriesOnly()));
+            builder.addContexts(AIPromptUtils.describeDataSourceInfo(dataSource));
         }
+        builder.addInstructions(AIPromptUtils.createGenerateQueryInstructions(dataSource, !builder.isSqlQueriesOnly()));
         builder.addOutputFormats(AIPromptUtils.SQL_OUTPUT_FORMATS);
 
         addJoinInstructions(builder);
