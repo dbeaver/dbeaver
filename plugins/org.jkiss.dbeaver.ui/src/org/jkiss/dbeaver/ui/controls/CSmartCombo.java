@@ -72,13 +72,22 @@ public class CSmartCombo<ITEM_TYPE> extends Composite {
         if (parent.getLayout() instanceof GridLayout) {
             this.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
         }
-        if ((style & SWT.BORDER) != 0) {
+        boolean bordered = (style & SWT.BORDER) != 0;
+        if (bordered) {
+            addPaintListener(event -> {
+                Rectangle area = getBounds();
+                int arc = UIStyles.SMALL_ROUND_ARC_SIZE;
+                event.gc.setAntialias(SWT.ON);
+                event.gc.setBackground(getBackground());
+                event.gc.fillRoundRectangle(0, 0, area.width, area.height, arc, arc);
+            });
             new CompositeBorderPainter(this);
         }
         addListener(SWT.Paint, event -> {
             if (hasFocus && isEnabled()) {
                 Rectangle clientArea = getClientArea();
-                event.gc.drawFocus(0, 0, clientArea.width, clientArea.height);
+                int inset = bordered ? 1 : 0;
+                event.gc.drawFocus(inset, inset, clientArea.width - 2 * inset, clientArea.height - 2 * inset);
             }
         });
 
@@ -86,7 +95,7 @@ public class CSmartCombo<ITEM_TYPE> extends Composite {
         gridLayout.marginHeight = 2;
         gridLayout.marginWidth = 0;
         gridLayout.marginRight = 2;
-        gridLayout.marginLeft = (style & SWT.BORDER) != 0 ? UIStyles.INPUT_HORIZONTAL_PADDING : gridLayout.marginRight;
+        gridLayout.marginLeft = bordered ? UIStyles.INPUT_HORIZONTAL_PADDING : gridLayout.marginRight;
         gridLayout.marginTop = 0;
         gridLayout.marginBottom = 0;
         gridLayout.horizontalSpacing = 0;
@@ -277,7 +286,9 @@ public class CSmartCombo<ITEM_TYPE> extends Composite {
 
     private static int checkStyle(int style) {
         int mask = SWT.READ_ONLY | SWT.FLAT | SWT.LEFT_TO_RIGHT | SWT.RIGHT_TO_LEFT | SWT.CHECK;
-        return SWT.NO_FOCUS | (style & mask);
+        // The custom border needs the parent to show through outside the rounded fill.
+        int background = (style & SWT.BORDER) != 0 ? SWT.TRANSPARENT | SWT.NO_BACKGROUND : SWT.NONE;
+        return SWT.NO_FOCUS | background | (style & mask);
     }
 
     @Override
