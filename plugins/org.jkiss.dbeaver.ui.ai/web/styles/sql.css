@@ -37,8 +37,8 @@
 .sql-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 6px;
-    padding: 6px 0;
+    gap: 2px;
+    padding-bottom: 2px;
     background: inherit;
 }
 
