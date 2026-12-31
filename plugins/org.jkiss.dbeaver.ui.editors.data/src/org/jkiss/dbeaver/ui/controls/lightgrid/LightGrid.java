@@ -31,7 +31,6 @@ import org.jkiss.dbeaver.ui.UIElementFontStyle;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.CustomToolTipHandler;
-import org.jkiss.dbeaver.ui.controls.VerticalButton;
 import org.jkiss.dbeaver.ui.dnd.LocalObjectTransfer;
 import org.jkiss.dbeaver.ui.editors.data.internal.DataEditorsMessages;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
@@ -2570,7 +2569,7 @@ public abstract class LightGrid extends Canvas {
     }
 
     private void paintRoundedCorners(@NotNull GC gc, @NotNull Rectangle area, int columnsEnd, boolean lastRowFullyVisible) {
-        int arc = Math.min(VerticalButton.BACKGROUND_ARC_SIZE, Math.min(area.width, area.height));
+        int arc = Math.min(UIStyles.DEFAULT_ROUND_ARC_SIZE, Math.min(area.width, area.height));
         if (arc <= 0) {
             return;
         }

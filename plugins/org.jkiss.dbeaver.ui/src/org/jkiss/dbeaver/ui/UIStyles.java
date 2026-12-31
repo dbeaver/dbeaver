@@ -59,6 +59,8 @@ import java.util.Map;
  */
 public class UIStyles {
 
+    public static final int DEFAULT_ROUND_ARC_SIZE = 10;
+
     public static final Color COLOR_WHITE = new Color(null, 255, 255, 255);
     public static final Color COLOR_BLACK = new Color(null, 0, 0, 0);
     public static final Color COLOR_WHITE_DARK = new Color(null, 192, 192, 192);

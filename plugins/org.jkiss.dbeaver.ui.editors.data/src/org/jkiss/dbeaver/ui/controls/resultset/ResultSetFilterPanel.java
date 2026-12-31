@@ -70,7 +70,6 @@ import org.jkiss.dbeaver.ui.contentassist.ContentAssistUtils;
 import org.jkiss.dbeaver.ui.contentassist.ContentProposalExt;
 import org.jkiss.dbeaver.ui.controls.ListContentProvider;
 import org.jkiss.dbeaver.ui.controls.StyledTextUtils;
-import org.jkiss.dbeaver.ui.controls.VerticalButton;
 import org.jkiss.dbeaver.ui.controls.findandreplace.FindReplaceOverlay;
 import org.jkiss.dbeaver.ui.controls.resultset.actions.FilterResetAllPinsAction;
 import org.jkiss.dbeaver.ui.controls.resultset.actions.FilterResetAllSettingsAction;
@@ -178,7 +177,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
 
             gl = new GridLayout(compactMode ? 4 : 6, false);
             gl.marginHeight = 2;
-            gl.marginWidth = VerticalButton.BACKGROUND_ARC_SIZE / 2;
+            gl.marginWidth = UIStyles.DEFAULT_ROUND_ARC_SIZE / 2;
             gl.horizontalSpacing = 0;
             gl.verticalSpacing = 0;
             this.filterComposite.setLayout(gl);
@@ -513,7 +512,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         gc.setBackground(getBackground());
         gc.fillRectangle(area);
         gc.setAntialias(SWT.ON);
-        int arc = VerticalButton.BACKGROUND_ARC_SIZE;
+        int arc = UIStyles.DEFAULT_ROUND_ARC_SIZE;
         if (activeObjectPanel.hover) {
             // Continue the query highlight through the padding, retaining only the outer rounded corners.
             int divider = Math.clamp(getQueryDividerX(), 0, area.width);

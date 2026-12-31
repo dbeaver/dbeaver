@@ -16,11 +16,11 @@
  */
 package org.jkiss.dbeaver.ui;
 
+import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.PaintEvent;
 import org.eclipse.swt.events.PaintListener;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.Display;
 import org.jkiss.code.NotNull;
 
 public class CompositeBorderPainter implements PaintListener {
@@ -34,7 +34,9 @@ public class CompositeBorderPainter implements PaintListener {
     @Override
     public void paintControl(@NotNull PaintEvent e) {
         Rectangle bounds = control.getBounds();
-        e.gc.setForeground(Display.getDefault().getSystemColor(UIUtils.getShadowColor()));
-        e.gc.drawRectangle(0, 0, bounds.width - 1, bounds.height - 1);
+        int arc = UIStyles.DEFAULT_ROUND_ARC_SIZE;
+        e.gc.setAntialias(SWT.ON);
+        e.gc.setForeground(e.display.getSystemColor(UIUtils.getShadowColor()));
+        e.gc.drawRoundRectangle(0, 0, bounds.width - 1, bounds.height - 1, arc, arc);
     }
 }
