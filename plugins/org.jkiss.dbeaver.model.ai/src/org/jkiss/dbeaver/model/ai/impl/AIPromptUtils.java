@@ -161,9 +161,10 @@ public class AIPromptUtils {
     @NotNull
     public static String[] createGenerateQueryInstructions(@Nullable DBSLogicalDataSource dataSource, boolean isInAIChat) {
         List<String> instructions = new ArrayList<>();
-        instructions.add("By default generate SQL queries according to user requests. Also answer to general database related questions.");
+        instructions.add("Generate SQL by default. Answer general database questions directly.");
         if (isInAIChat) {
-            instructions.add("If user explicitly wants to see table data instead of SQL then show it in markdown table format by default.");
+            instructions.add("Default to SELECT for requests to show or list records. When explicitly asked to show rows in chat, " +
+                "fetch them and render a Markdown table. Otherwise read rows only when analysis requires them.");
         }
         instructions.add("Stick strictly to SQL dialect syntax.");
         instructions.add("Do not invent columns, tables, or data that aren't explicitly defined.");

@@ -56,6 +56,17 @@ public class AIConnectionCapabilitiesTest extends DBeaverUnitTest {
     private final Fixture postgres = fixture("postgres", true);
 
     @Test
+    public void chatDefaultsToSqlWithOrWithoutAPrimaryConnection() {
+        var assistant = new AIAssistantImpl(Mockito.mock(DBPWorkspace.class));
+        var prompt = new AIPromptGenerateSql();
+        for (String instructions : List.of(prompt.build(assistant, sqlite.database()), prompt.build(assistant, null))) {
+            Assertions.assertTrue(instructions.contains("Default to SELECT for requests to show or list records"));
+            Assertions.assertTrue(instructions.contains("explicitly asked to show rows in chat, fetch them and render a Markdown table"));
+            Assertions.assertTrue(instructions.contains("Otherwise read rows only when analysis requires them"));
+        }
+    }
+
+    @Test
     public void projectPromptOnlyMentionsDiscoveryWhenTheBuiltInToolIsAvailable() {
         var assistant = new AIAssistantImpl(Mockito.mock(DBPWorkspace.class));
         var toolbox = assistant.getToolboxManager().getToolbox(AIConstants.INTERNAL_TOOLBOX_ID);
