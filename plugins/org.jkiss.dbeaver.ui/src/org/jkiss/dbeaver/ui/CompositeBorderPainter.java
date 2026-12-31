@@ -34,7 +34,7 @@ public class CompositeBorderPainter implements PaintListener {
     @Override
     public void paintControl(@NotNull PaintEvent e) {
         Rectangle bounds = control.getBounds();
-        int arc = UIStyles.DEFAULT_ROUND_ARC_SIZE;
+        int arc = UIStyles.SMALL_ROUND_ARC_SIZE;
         e.gc.setAntialias(SWT.ON);
         e.gc.setForeground(e.display.getSystemColor(UIUtils.getShadowColor()));
         e.gc.drawRoundRectangle(0, 0, bounds.width - 1, bounds.height - 1, arc, arc);

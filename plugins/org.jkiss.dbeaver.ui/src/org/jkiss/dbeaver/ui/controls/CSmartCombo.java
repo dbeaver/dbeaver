@@ -84,7 +84,9 @@ public class CSmartCombo<ITEM_TYPE> extends Composite {
 
         GridLayout gridLayout = new GridLayout(3, false);
         gridLayout.marginHeight = 2;
-        gridLayout.marginWidth = 2;
+        gridLayout.marginWidth = 0;
+        gridLayout.marginRight = 2;
+        gridLayout.marginLeft = (style & SWT.BORDER) != 0 ? UIStyles.INPUT_HORIZONTAL_PADDING : gridLayout.marginRight;
         gridLayout.marginTop = 0;
         gridLayout.marginBottom = 0;
         gridLayout.horizontalSpacing = 0;
@@ -98,9 +100,8 @@ public class CSmartCombo<ITEM_TYPE> extends Composite {
         this.text = new StyledText(this, SWT.SINGLE | SWT.READ_ONLY |
             (style & (SWT.LEFT_TO_RIGHT | SWT.RIGHT_TO_LEFT)));
         this.text.setEditable(false);
-        Caret caret = new Caret(this.text, SWT.NONE);
-        caret.setSize(0, 0);
-        this.text.setCaret(caret);
+        // Windows can still display a zero-size caret as a blinking dot.
+        this.text.setCaret(null);
         this.text.addListener(SWT.Selection, event ->
             this.text.setSelection(this.text.getCaretOffset()));
         GridData gd = new GridData(GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_CENTER);

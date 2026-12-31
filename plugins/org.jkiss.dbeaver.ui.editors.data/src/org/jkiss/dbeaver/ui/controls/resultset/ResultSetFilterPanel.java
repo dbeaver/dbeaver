@@ -177,7 +177,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
 
             gl = new GridLayout(compactMode ? 4 : 6, false);
             gl.marginHeight = 2;
-            gl.marginWidth = UIStyles.DEFAULT_ROUND_ARC_SIZE / 2;
+            gl.marginWidth = UIStyles.INPUT_HORIZONTAL_PADDING;
             gl.horizontalSpacing = 0;
             gl.verticalSpacing = 0;
             this.filterComposite.setLayout(gl);
@@ -512,7 +512,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         gc.setBackground(getBackground());
         gc.fillRectangle(area);
         gc.setAntialias(SWT.ON);
-        int arc = UIStyles.DEFAULT_ROUND_ARC_SIZE;
+        int arc = UIStyles.SMALL_ROUND_ARC_SIZE;
         if (activeObjectPanel.hover) {
             // Continue the query highlight through the padding, retaining only the outer rounded corners.
             int divider = Math.clamp(getQueryDividerX(), 0, area.width);
