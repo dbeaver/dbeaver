@@ -44,10 +44,6 @@ import java.text.BreakIterator;
 
 public class VerticalButton extends Canvas {
 
-    /** @deprecated Use {@link UIStyles#DEFAULT_ROUND_ARC_SIZE}. */
-    @Deprecated
-    public static final int BACKGROUND_ARC_SIZE = UIStyles.DEFAULT_ROUND_ARC_SIZE;
-
     private static final Insets BASE_MARGIN = new Insets(2, 2, 2, 2);
     private static final Insets TEXT_MARGIN = new Insets(4, 0, 4, 0);
     private static final int TEXT_SPACING = TEXT_MARGIN.bottom;
