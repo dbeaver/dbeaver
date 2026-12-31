@@ -248,8 +248,9 @@ public class PromptComposite extends Composite {
         if (selectors == null || selectors.isDisposed()) {
             return;
         }
+        // Editor preferences can still contain the previous theme while SWT restyles the chat.
         super.setBackground(UIUtils.getSharedColor(UIUtils.blend(
-            getForeground().getRGB(), UIStyles.getDefaultTextBackground().getRGB(), BACKGROUND_TINT_PERCENT)));
+            getForeground().getRGB(), getParent().getBackground().getRGB(), BACKGROUND_TINT_PERCENT)));
         // StyledText uses the system list background instead of SWT background inheritance.
         promptText.setBackground(getBackground());
         promptText.setForeground(getForeground());
