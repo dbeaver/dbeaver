@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -193,10 +193,10 @@ public abstract class EnumValueManager extends BaseValueManager {
             }
         }
 
+        @NotNull
         @Override
-        protected org.eclipse.swt.widgets.List createControl(Composite editPlaceholder)
-        {
-            int style = SWT.BORDER | SWT.READ_ONLY | SWT.V_SCROLL;
+        protected org.eclipse.swt.widgets.List createControl(@NotNull Composite editPlaceholder) {
+            int style = SWT.READ_ONLY | SWT.V_SCROLL;
             if (isMultiValue(valueController)) {
                 style |= SWT.MULTI;
             } else {

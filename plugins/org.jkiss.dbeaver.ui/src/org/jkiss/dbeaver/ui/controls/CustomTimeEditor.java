@@ -160,7 +160,7 @@ public class CustomTimeEditor {
         timeEditor = null;
         disposeEditor(dateEditor, dateLabel);
         dateEditor = null;
-        textEditor = new Text(basePart, isPanel && !isInline ? style : SWT.BORDER);
+        textEditor = new Text(basePart, isPanel ? style : SWT.BORDER);
         CSSUtils.setExcludeFromStyling(textEditor);
         final GridData gridData = new GridData(SWT.FILL, SWT.FILL, true, true, 1, 1);
         textEditor.setLayoutData(gridData);

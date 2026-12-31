@@ -157,15 +157,12 @@ public class DateTimeInlineEditor extends BaseValueEditor<Control> {
         });
     }
 
+    @NotNull
     @Override
-    protected Control createControl(Composite editPlaceholder) {
+    protected Control createControl(@NotNull Composite editPlaceholder) {
         Object value = valueController.getValue();
-        valueController.getEditPlaceholder();
-        boolean inline = valueController.getEditType() == IValueController.EditType.INLINE ||
-            valueController.getEditType() == IValueController.EditType.PANEL;
-            timeEditor = new CustomTimeEditor(
-                editPlaceholder,
-                SWT.MULTI, true, inline);
+        boolean panel = valueController.getEditType() == IValueController.EditType.PANEL;
+        timeEditor = new CustomTimeEditor(editPlaceholder, SWT.NONE, panel, true);
         textMode = new TextMode(this, timeEditor, valueController);
         dateEditorMode = new DateEditorMode(this, timeEditor);
         if (!DBWorkbench.getPlatform().getPreferenceStore().getBoolean(ModelPreferences.RESULT_SET_USE_DATETIME_EDITOR)) {
