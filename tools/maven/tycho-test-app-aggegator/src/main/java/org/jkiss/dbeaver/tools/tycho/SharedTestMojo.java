@@ -354,7 +354,6 @@ public class SharedTestMojo extends AbstractMojo {
 
     @NotNull
     static Path writeProperties(@NotNull MavenProject module) throws IOException {
-        Path work = Path.of(module.getBuild().getDirectory());
         Path classes = Path.of(module.getBuild().getOutputDirectory());
         Properties properties = new Properties();
         properties.setProperty("testpluginname", module.getArtifactId());
@@ -374,6 +373,7 @@ public class SharedTestMojo extends AbstractMojo {
             throw new IOException("No test classes in " + classes);
         }
         properties.setProperty("testclassesdirectory", classes.toString());
+        Path work = Path.of(module.getBuild().getDirectory());
         properties.setProperty("reportsdirectory", Files.createDirectories(work.resolve("surefire-reports")).toString());
         properties.setProperty("runOrder", "filesystem");
         properties.setProperty("rerunFailingTestsCount", "0");
