@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -62,6 +62,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * JDBC data source
@@ -502,7 +503,7 @@ public abstract class JDBCDataSource extends AbstractDataSource
      * After ModelPreferences.CONNECTION_CLOSE_TIMEOUT delay returns false.
      * @return true on successful connection close
      */
-    public boolean closeConnection(final Connection connection, String purpose, boolean doRollback) {
+    public boolean closeConnection(@Nullable Connection connection, @NotNull String purpose, boolean doRollback) {
         if (connection != null) {
             synchronized (closingConnections) {
                 if (closingConnections.contains(connection)) {
@@ -511,31 +512,18 @@ public abstract class JDBCDataSource extends AbstractDataSource
                 closingConnections.add(connection);
             }
             try {
-                // Close datasource (in async task)
-                return RuntimeUtils.runTask(monitor -> {
-                        if (doRollback) {
-                            try {
-                                // If we in transaction - rollback it.
-                                // Any valuable transaction changes should be committed by UI
-                                // so here we do it just in case to avoid error messages on close with open transaction
-                                connection.rollback();
-                            } catch (Throwable e) {
-                                if (e instanceof SQLException se && JDBCUtils.isRollbackWarning(se)) {
-                                    // ignore
-                                    log.debug("Warning during active transaction close: " + e.getMessage());
-                                } else {
-                                    // Do not write warning because connection maybe broken before the moment of close
-                                    log.debug("Error closing active transaction", e);
-                                }
-                            }
-                        }
-                        try {
-                            connection.close();
-                        } catch (Throwable ex) {
-                            log.debug("Error closing connection", ex);
-                        }
-                    }, "Close JDBC connection " + getContainer().getName() + " (" + purpose + ")",
-                    getContainer().getPreferenceStore().getInt(ModelPreferences.CONNECTION_CLOSE_TIMEOUT));
+                String name = getContainer().getName() + " (" + purpose + ")";
+                ConnectionCloser closer = new ConnectionCloser(connection);
+                boolean finished = RuntimeUtils.runTask(
+                    monitor -> closer.close(doRollback),
+                    "Close JDBC connection " + name,
+                    getContainer().getPreferenceStore().getInt(ModelPreferences.CONNECTION_CLOSE_TIMEOUT)
+                );
+                if (!finished) {
+                    // The original job can still be blocked in driver I/O. Even abort itself may block.
+                    RuntimeUtils.scheduleJob("Abort JDBC connection " + name, monitor -> closer.abort());
+                }
+                return finished;
             } finally {
                 synchronized (closingConnections) {
                     closingConnections.remove(connection);
@@ -544,6 +532,53 @@ public abstract class JDBCDataSource extends AbstractDataSource
         } else {
             log.debug("Null connection parameter");
             return true;
+        }
+    }
+
+    private static final class ConnectionCloser {
+        private final Connection connection;
+        private final AtomicBoolean closeStarted = new AtomicBoolean();
+        private volatile boolean closed;
+
+        private ConnectionCloser(@NotNull Connection connection) {
+            this.connection = connection;
+        }
+
+        private void close(boolean doRollback) {
+            if (doRollback && !closed) {
+                try {
+                    // User transactions have already been handled. Some drivers require rollback before close.
+                    connection.rollback();
+                } catch (Throwable e) {
+                    if (e instanceof SQLException se && JDBCUtils.isRollbackWarning(se)) {
+                        log.debug("Warning during active transaction close: " + e.getMessage());
+                    } else {
+                        log.debug("Error closing active transaction", e);
+                    }
+                }
+            }
+            // An unsupported abort may have already closed the connection to unblock rollback.
+            if (closeStarted.compareAndSet(false, true)) {
+                try {
+                    connection.close();
+                    closed = true;
+                } catch (Throwable e) {
+                    log.debug("Error closing connection", e);
+                }
+            }
+        }
+
+        private void abort() {
+            if (closed) {
+                return;
+            }
+            try {
+                connection.abort(Runnable::run);
+                closed = true;
+            } catch (SQLException | RuntimeException | AbstractMethodError e) {
+                log.debug("Error aborting connection", e);
+                close(false);
+            }
         }
     }
 

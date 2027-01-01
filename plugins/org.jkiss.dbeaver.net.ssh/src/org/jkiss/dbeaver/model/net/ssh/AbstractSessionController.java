@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -321,6 +321,8 @@ public abstract class AbstractSessionController<T extends AbstractSession> imple
 
     protected static class DirectSession<T extends AbstractSession> extends WrapperSession<T> {
         private SSHPortForwardConfiguration portForward;
+        private boolean acquired;
+        private boolean forwarding;
 
         public DirectSession(
             @NotNull ShareableSession<T> inner,
@@ -336,10 +338,14 @@ public abstract class AbstractSessionController<T extends AbstractSession> imple
             @NotNull SSHHostConfiguration destination,
             @NotNull DBWHandlerConfiguration configuration
         ) throws DBException {
-            super.connect(monitor, destination, configuration);
+            if (!acquired) {
+                super.connect(monitor, destination, configuration);
+                acquired = true;
+            }
 
-            if (portForward != null) {
+            if (portForward != null && !forwarding) {
                 portForward = super.setupPortForward(portForward);
+                forwarding = true;
             }
         }
 
@@ -349,10 +355,17 @@ public abstract class AbstractSessionController<T extends AbstractSession> imple
             @NotNull DBWHandlerConfiguration configuration,
             long timeout
         ) throws DBException {
-            if (portForward != null) {
+            // Failed reconnects are released during error cleanup and again before the next retry.
+            // Only release references actually acquired by this handle, even for a shared tunnel.
+            if (!acquired) {
+                return;
+            }
+            if (forwarding) {
+                forwarding = false;
                 super.removePortForward(portForward);
             }
 
+            acquired = false;
             super.disconnect(monitor, configuration, timeout);
         }
     }

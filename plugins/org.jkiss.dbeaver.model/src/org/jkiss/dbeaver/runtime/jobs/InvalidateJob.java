@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -209,20 +209,22 @@ public class InvalidateJob extends DataSourceJob {
     ) {
         monitor.beginTask("Invalidate data sources", containers.size());
 
-        final List<ContextInvalidateResult> finalResults = new ArrayList<>();
-
+        final Map<DBPDataSourceContainer, List<ContextInvalidateResult>> networkErrors = new HashMap<>();
+        final Map<DBPDataSourceContainer, Map<DBCExecutionContext, ContextInvalidateResult>> contextResults = new HashMap<>();
         for (DBCInvalidatePhase phase : DBCInvalidatePhase.values()) {
-            finalResults.clear();
-
-            enum Severity {
-                FINE,
-                SEVERE
+            for (DBPDataSourceContainer container : containers) {
+                DBPDataSource dataSource = container.getDataSource();
+                if (dataSource == null) {
+                    continue;
+                }
+                var errors = invalidateNetworkHandlers(monitor, dataSource, phase);
+                if (!errors.isEmpty()) {
+                    networkErrors.computeIfAbsent(container, key -> new ArrayList<>()).addAll(errors);
+                }
             }
 
-            final Map<DBPDataSourceContainer, Severity> failed = new HashMap<>();
-
             for (DBPDataSourceContainer container : containers) {
-                if (failed.get(container) == Severity.SEVERE) {
+                if (networkErrors.containsKey(container)) {
                     continue;
                 }
 
@@ -230,67 +232,44 @@ public class InvalidateJob extends DataSourceJob {
                 if (dataSource == null) {
                     continue;
                 }
-
-                var results = invalidateNetworkHandlers(monitor, dataSource, phase);
-
-                if (anyFailed(results)) {
-                    failed.put(container, Severity.SEVERE);
-                }
-
-                finalResults.addAll(results);
-            }
-
-            for (DBPDataSourceContainer container : containers) {
-                if (failed.containsKey(container)) {
-                    continue;
-                }
-
-                DBPDataSource dataSource = container.getDataSource();
-                if (dataSource == null) {
-                    continue;
-                }
-                var results = invalidateInstances(monitor, dataSource, phase);
-
-                if (anyFailed(results)) {
-                    failed.put(container, Severity.FINE);
-                }
-
-                if (disconnectOnFailure && allFailed(results)) {
-                    // Close whole datasource. Target host seems to be unavailable
-                    try {
-                        container.disconnect(monitor);
-                    } catch (Exception e) {
-                        log.error("Error closing inaccessible datasource", e);
-                    }
-                    String errors = results.stream()
-                        .filter(ContextInvalidateResult::isError)
-                        .map(result ->
-                            result.getException() == null ? ModelMessages.forced_disconnect_unknown_error : result.getException().getMessage())
-                        .collect(Collectors.joining("\n"));
-                    DBWorkbench.getPlatformUI().showError(
-                        ModelMessages.forced_disconnect_title,
-                        NLS.bind(ModelMessages.forced_disconnect_message, container.getName(), errors)
-                    );
-                }
-
-                if (phase == DBCInvalidatePhase.AFTER_INVALIDATE) {
-                    if (feedbackHandler != null) {
-                        if (anySucceeded(results)) {
-                            feedbackHandler.onInvalidateSuccess(container, results);
-                        } else if (showErrors) {
-                            feedbackHandler.onInvalidateFailure(container, results);
-                        }
-                    }
-
-                    monitor.worked(1);
-                }
-
-                finalResults.addAll(results);
+                var results = contextResults.computeIfAbsent(container, key -> new LinkedHashMap<>());
+                invalidateInstances(monitor, dataSource, phase, results);
             }
         }
 
-        monitor.done();
-
+        final List<ContextInvalidateResult> finalResults = new ArrayList<>();
+        for (DBPDataSourceContainer container : containers) {
+            // A working tunnel alone doesn't mean that a database connection was reopened.
+            var results = new ArrayList<>(contextResults.getOrDefault(container, Map.of()).values());
+            if (networkErrors.containsKey(container)) {
+                results.removeIf(ContextInvalidateResult::isSuccess);
+                results.addAll(networkErrors.get(container));
+            } else if (disconnectOnFailure && !results.isEmpty() && allFailed(results)) {
+                // Close whole datasource. Target host seems to be unavailable
+                try {
+                    container.disconnect(monitor);
+                } catch (Exception e) {
+                    log.error("Error closing inaccessible datasource", e);
+                }
+                String errors = results.stream()
+                    .map(result ->
+                        result.getException() == null ? ModelMessages.forced_disconnect_unknown_error : result.getException().getMessage())
+                    .collect(Collectors.joining("\n"));
+                DBWorkbench.getPlatformUI().showError(
+                    ModelMessages.forced_disconnect_title,
+                    NLS.bind(ModelMessages.forced_disconnect_message, container.getName(), errors)
+                );
+            }
+            if (feedbackHandler != null && !results.isEmpty()) {
+                if (anySucceeded(results)) {
+                    feedbackHandler.onInvalidateSuccess(container, results);
+                } else if (showErrors) {
+                    feedbackHandler.onInvalidateFailure(container, results);
+                }
+            }
+            finalResults.addAll(results);
+            monitor.worked(1);
+        }
         return finalResults;
     }
 
@@ -316,12 +295,12 @@ public class InvalidateJob extends DataSourceJob {
     }
 
     @NotNull
-    private static Collection<ContextInvalidateResult> invalidateNetworkHandlers(
+    private static List<ContextInvalidateResult> invalidateNetworkHandlers(
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBPDataSource dataSource,
         @NotNull DBCInvalidatePhase phase
     ) {
-        final List<ContextInvalidateResult> results = new ArrayList<>();
+        final List<ContextInvalidateResult> errors = new ArrayList<>();
 
         monitor.subTask("Invalidate network connection");
 
@@ -331,23 +310,20 @@ public class InvalidateJob extends DataSourceJob {
 
             try {
                 nh.invalidateHandler(monitor, dataSource, phase);
-                results.add(ContextInvalidateResult.newSuccess(dataSource));
             } catch (Exception e) {
-                results.add(ContextInvalidateResult.newError(dataSource, e));
+                errors.add(ContextInvalidateResult.newError(dataSource, e));
             }
         }
 
-        return results;
+        return errors;
     }
 
-    @NotNull
-    private static Collection<ContextInvalidateResult> invalidateInstances(
+    private static void invalidateInstances(
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBPDataSource dataSource,
-        @NotNull DBCInvalidatePhase phase
+        @NotNull DBCInvalidatePhase phase,
+        @NotNull Map<DBCExecutionContext, ContextInvalidateResult> results
     ) {
-        List<ContextInvalidateResult> results = new ArrayList<>();
-
         monitor.subTask("Invalidate connections of " + dataSource.getContainer().getName());
 
         for (DBSInstance instance : dataSource.getAvailableInstances()) {
@@ -355,20 +331,21 @@ public class InvalidateJob extends DataSourceJob {
                 log.debug("\tInvalidate context '" + context.getContextName()
                     + "' for " + dataSource.getContainer().getId() + " (" + phase + ")");
 
+                ContextInvalidateResult result;
                 final Object exclusiveLock = instance.getExclusiveLock().acquireExclusiveLock();
                 try {
                     context.invalidateContext(monitor, phase);
-                    results.add(ContextInvalidateResult.newSuccess(dataSource));
+                    result = ContextInvalidateResult.newSuccess(dataSource);
                 } catch (Exception e) {
                     log.debug("\tFailed: " + e.getMessage());
-                    results.add(ContextInvalidateResult.newError(dataSource, e));
+                    result = ContextInvalidateResult.newError(dataSource, e);
                 } finally {
                     instance.getExclusiveLock().releaseExclusiveLock(exclusiveLock);
                 }
+                // AFTER_INVALIDATE can be a no-op. Keep the first failure across all phases.
+                results.merge(context, result, (previous, current) -> previous.isError() ? previous : current);
             }
         }
-
-        return results;
     }
 
     public static void invalidateTransaction(

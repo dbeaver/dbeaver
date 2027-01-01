@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -272,18 +272,20 @@ public class DBExecUtils {
                         }
                         InvalidateJob.invalidateTransaction(monitor, dataSource, executionContext);
                     } else {
-                        // Do not recover if connection was canceled
+                        int retriesRemaining = tryCount - i - 1;
+                        if (retriesRemaining == 0) {
+                            break;
+                        }
+                        // Report a failed reconnect only on the last configured recovery attempt.
                         log.debug("Invalidate datasource '" + dataSource.getContainer().getName() + "' connections...");
                         InvalidateJob.invalidateDataSource(
                             monitor,
                             dataSource,
                             false,
-                            true,
+                            retriesRemaining == 1,
                             new DefaultInvalidationFeedbackHandler()
                         );
-                        if (i < tryCount - 1) {
-                            log.error("Operation failed. Retry count remains = " + (tryCount - i - 1), lastError);
-                        }
+                        log.error("Operation failed. Retry count remains = " + retriesRemaining, lastError);
                     }
                 }
 
