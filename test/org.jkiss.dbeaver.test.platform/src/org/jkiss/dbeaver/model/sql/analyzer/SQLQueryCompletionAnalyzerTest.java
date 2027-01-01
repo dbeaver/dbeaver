@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
+import org.jkiss.dbeaver.model.sql.analyzer.builder.Builder.Consumer;
 import org.jkiss.dbeaver.model.sql.analyzer.builder.TableAttributeContainerBuilder;
 import org.jkiss.dbeaver.model.sql.analyzer.builder.request.RequestBuilder;
 import org.jkiss.dbeaver.model.sql.analyzer.builder.request.RequestResult;
@@ -50,8 +51,6 @@ import org.mockito.Mockito;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
-
-import static org.jkiss.dbeaver.model.sql.analyzer.builder.Builder.Consumer.empty;
 
 public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
     @Test
@@ -185,7 +184,7 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
                 return List.of("builtin_alias");
             }
         };
-        RequestResult request = RequestBuilder.schemas(schemas -> schemas.schema("APP", empty()))
+        RequestResult request = RequestBuilder.schemas(schemas -> schemas.schema("APP", Consumer.empty()))
             .dialect(dialect).prepare();
         var query = request.prepareQuery("CREATE TABLE t (col app.builtin_ali)");
         var model = query.model();
@@ -429,12 +428,12 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
     public void testTableNamesCompletion() throws DBException {
         final RequestResult request = RequestBuilder
             .tables(s -> {
-                s.table("Table1", empty());
-                s.table("Table2", empty());
-                s.table("Table3", empty());
-                s.table("Tbl4", empty());
-                s.table("Tbl5", empty());
-                s.table("Tbl6", empty());
+                s.table("Table1", Consumer.empty());
+                s.table("Table2", Consumer.empty());
+                s.table("Table3", Consumer.empty());
+                s.table("Tbl4", Consumer.empty());
+                s.table("Tbl5", Consumer.empty());
+                s.table("Tbl6", Consumer.empty());
             })
             .prepare();
 
@@ -465,14 +464,14 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
         final RequestResult request = RequestBuilder
             .schemas(d -> {
                 d.schema("Schema1", s -> {
-                    s.table("Table1", empty());
-                    s.table("Table2", empty());
-                    s.table("Table3", empty());
+                    s.table("Table1", Consumer.empty());
+                    s.table("Table2", Consumer.empty());
+                    s.table("Table3", Consumer.empty());
                 });
                 d.schema("Schema2", s -> {
-                    s.table("Table4", empty());
-                    s.table("Table5", empty());
-                    s.table("Table6", empty());
+                    s.table("Table4", Consumer.empty());
+                    s.table("Table5", Consumer.empty());
+                    s.table("Table6", Consumer.empty());
                 });
             })
             .prepare();
@@ -499,21 +498,21 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
             .databases(x -> {
                 x.database("Database1", d -> {
                     d.schema("Schema1", s -> {
-                        s.table("Table1", empty());
-                        s.table("Table2", empty());
-                        s.table("Table3", empty());
+                        s.table("Table1", Consumer.empty());
+                        s.table("Table2", Consumer.empty());
+                        s.table("Table3", Consumer.empty());
                     });
                 });
                 x.database("Database2", d -> {
                     d.schema("Schema2", s -> {
-                        s.table("Table4", empty());
-                        s.table("Table5", empty());
-                        s.table("Table6", empty());
+                        s.table("Table4", Consumer.empty());
+                        s.table("Table5", Consumer.empty());
+                        s.table("Table6", Consumer.empty());
                     });
                 });
                 x.database("Database3", d -> {
                     d.schema("a.schema", s -> {
-                        s.table("a.table", empty());
+                        s.table("a.table", Consumer.empty());
                     });
                 });
             })
@@ -928,9 +927,9 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
     @Test
     public void testPro3830PartialTableName() throws DBException {
         RequestResult request = RequestBuilder.tables(s -> {
-            s.table("y", empty());
-            s.table("yy", empty());
-            s.table("xx", empty());
+            s.table("y", Consumer.empty());
+            s.table("yy", Consumer.empty());
+            s.table("xx", Consumer.empty());
         }).prepare();
 
         Set<String> proposals = request.requestNewStrings("select * from y|");
