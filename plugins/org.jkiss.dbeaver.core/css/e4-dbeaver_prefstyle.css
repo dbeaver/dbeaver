@@ -39,7 +39,7 @@ Text.readOnlyConnectionUrl {
     background-color: #fbfbfb;
 }
 
-CTabFolder, .EditorStack, .MPartStack {
+CTabFolder, CTabFolder.MArea, .EditorStack, .MPartStack {
     swt-tab-renderer: url('bundleclass://org.jkiss.dbeaver.core/org.jkiss.dbeaver.ui.e4.DBeaverCTabFolderRenderer');
 }
 

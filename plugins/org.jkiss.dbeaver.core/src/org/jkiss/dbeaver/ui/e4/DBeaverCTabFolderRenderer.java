@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -37,6 +37,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.ui.CompositeBorderPainter;
 import org.jkiss.dbeaver.ui.UIColors;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
@@ -53,6 +54,7 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     private static final Log log = Log.getLog(DBeaverCTabFolderRenderer.class);
 
     private static final Rectangle EMPTY_CLOSE_RECT = new Rectangle(0, 0, 0, 0);
+    private static final int INACTIVE_TAB_TINT_PERCENT = 5;
 
     private static final FieldReflection<CTabRendering, Color> selectedTabHighlightColorField;
     private static final FieldReflection<CTabRendering, Color[]> selectedTabFillColorsField;
@@ -70,6 +72,14 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
 
     @Nullable
     private Color unselectedTabColor;
+
+    @Nullable
+    private Color tabOutline;
+
+    @Nullable
+    private Color outerKeyline;
+
+    private boolean customTabBackground;
 
     static {
         selectedTabHighlightColorField = FieldReflection.of(CTabRendering.class, "selectedTabHighlightColor");
@@ -115,6 +125,18 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
         super.setUnselectedTabsColor(color);
     }
 
+    @Override
+    public void setTabOutline(@Nullable Color color) {
+        tabOutline = color;
+        super.setTabOutline(color);
+    }
+
+    @Override
+    public void setDrawCustomTabContentBackground(boolean customTabBackground) {
+        this.customTabBackground = customTabBackground;
+        super.setDrawCustomTabContentBackground(customTabBackground);
+    }
+
     private boolean isWorkbenchStack() {
         return parent.getData(AbstractPartRenderer.OWNING_ME) instanceof MPartStack;
     }
@@ -127,10 +149,10 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
 
     @Override
     public void setOuterKeyline(@Nullable Color color) {
-        if (isWorkbenchStack()) {
-            super.setOuterKeyline(color);
-        } else {
-            super.setOuterKeyline(parent.getParent().getBackground());
+        boolean workbenchStack = isWorkbenchStack();
+        outerKeyline = workbenchStack ? color : parent.getParent().getBackground();
+        super.setOuterKeyline(outerKeyline);
+        if (!workbenchStack) {
             // Eclipse interprets a white outer keyline as an inactive stack and hides the divider.
             setActive(true);
         }
@@ -148,22 +170,13 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
 
     @Override
     protected void draw(int part, int state, @NotNull Rectangle bounds, @NotNull GC gc) {
-        if (!isWorkbenchStack()) {
-            if (part == PART_BACKGROUND) {
-                gc.setBackground(parent.getParent().getBackground());
-                gc.fillRectangle(bounds);
-                return;
-            }
-            if (part >= 0 && (state & (SWT.SELECTED | SWT.HOT)) == 0) {
-                // Eclipse normally uses the inactive tab color for the entire header.
-                gc.setBackground(unselectedTabColor != null ? unselectedTabColor : parent.getBackground());
-                gc.fillRectangle(bounds);
-            }
-            if (!CSSUtils.isDatabaseColored(parent)) {
-                super.draw(part, state, bounds, gc);
-                return;
-            }
-        } else if (part == PART_HEADER) {
+        boolean workbenchStack = isWorkbenchStack();
+        if (part == PART_BACKGROUND && !workbenchStack) {
+            gc.setBackground(parent.getParent().getBackground());
+            gc.fillRectangle(bounds);
+            return;
+        }
+        if (part == PART_HEADER && workbenchStack) {
             grayscaleImages.entrySet().removeIf(entry -> {
                 if (!entry.getKey().isDisposed()) {
                     return false;
@@ -172,7 +185,41 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
                 return true;
             });
         }
-        drawPart(part, state, bounds, gc);
+        if (part < 0 || part >= parent.getItemCount()) {
+            super.draw(part, state, bounds, gc);
+            return;
+        }
+
+        Color inactive = unselectedTabColor != null ? unselectedTabColor : parent.getBackground();
+        Color header = workbenchStack ? parent.getBackground() : parent.getParent().getBackground();
+        if (workbenchStack && customTabBackground) {
+            header = inactive;
+        }
+        if ((state & (SWT.SELECTED | SWT.HOT)) == 0) {
+            // Give tabs that blend into the header enough contrast to see their corners.
+            gc.setBackground(inactive.equals(header)
+                ? UIUtils.getSharedColor(UIUtils.blend(parent.getForeground().getRGB(), header.getRGB(), INACTIVE_TAB_TINT_PERCENT))
+                : inactive);
+            gc.fillRectangle(bounds);
+        }
+        drawTab(part, state, bounds, gc, workbenchStack);
+        roundTabCorners(state, bounds, gc, header);
+    }
+
+    private void roundTabCorners(int state, @NotNull Rectangle bounds, @NotNull GC gc, @NotNull Color header) {
+        int radius = Math.min(UIStyles.SMALL_ROUND_ARC_SIZE, Math.min(bounds.width / 2, bounds.height));
+        if (radius <= 0 || parent.getSingle() || parent.getTabPosition() != SWT.TOP) {
+            return;
+        }
+        // CTabRendering resets the clip, so round the corners after Eclipse paints the tab.
+        boolean selected = (state & SWT.SELECTED) != 0;
+        Color outline = selected ? (tabOutline != null ? tabOutline : UIStyles.COLOR_BLACK) : null;
+        // Eclipse draws the outline one pixel outside the item and can share the folder's top border.
+        int left = selected ? bounds.x - 1 : bounds.x;
+        int right = bounds.x + bounds.width;
+        int top = outline != null && outline.equals(outerKeyline) ? bounds.y - 1 : bounds.y;
+        CompositeBorderPainter.paintRoundedCorner(gc, left, top, SWT.TOP | SWT.LEFT, radius * 2, header, outline);
+        CompositeBorderPainter.paintRoundedCorner(gc, right, top, SWT.TOP | SWT.RIGHT, radius * 2, header, outline);
     }
 
     private boolean isEditorUninitialized(@NotNull MPart part) {
@@ -184,8 +231,8 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
         return DBeaverEditorPartUtils.isEditorUninitialized(part);
     }
 
-    private void drawPart(int part, int state, @NotNull Rectangle bounds, @NotNull GC gc) {
-        if (part >= 0 && part < parent.getItemCount()) {
+    private void drawTab(int part, int state, @NotNull Rectangle bounds, @NotNull GC gc, boolean workbenchStack) {
+        if (workbenchStack || CSSUtils.isDatabaseColored(parent)) {
             CTabItem item = parent.getItem(part);
             Color color = getConnectionColor(item);
 
@@ -243,9 +290,6 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
 
                 return;
             }
-        }
-
-        if (part >= 0 && part < parent.getItemCount()) {
             drawTabContent(part, state, bounds, gc);
             drawTabSeparator(state, bounds, gc);
         } else {
@@ -302,9 +346,9 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
             ? separatorColor
             : gc.getDevice().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
         gc.setLineWidth(1);
-        boolean onBottom = parent.getTabPosition() == SWT.BOTTOM;
         int x = bounds.x + bounds.width - 1;
-        gc.drawLine(x, bounds.y - (onBottom ? 1 : 0), x, bounds.y + bounds.height - (onBottom ? 1 : 0));
+        int inset = Math.min(UIStyles.SMALL_ROUND_ARC_SIZE, bounds.height);
+        gc.drawLine(x, bounds.y + inset, x, bounds.y + bounds.height);
         gc.setLineWidth(oldLineWidth);
         gc.setForeground(oldForeground);
     }
