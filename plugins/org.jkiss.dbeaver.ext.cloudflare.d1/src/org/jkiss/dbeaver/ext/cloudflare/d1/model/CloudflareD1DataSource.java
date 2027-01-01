@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,7 +30,6 @@ import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.exec.DBCException;
-import org.jkiss.dbeaver.model.exec.DBCInvalidatePhase;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
@@ -106,7 +105,7 @@ public class CloudflareD1DataSource extends SQLiteDataSource {
         if (name != null) {
             for (JDBCExecutionContext context : this.getDefaultInstance().getAllContexts()) {
                 if (context instanceof CloudflareD1ExecutionContext d1 && name.equals(d1.getDefaultCatalogCached())) {
-                    context.invalidateContext(monitor, DBCInvalidatePhase.BEFORE_INVALIDATE);
+                    d1.closeCatalogConnection();
                 }
             }
         }
