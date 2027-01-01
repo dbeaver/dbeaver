@@ -15,7 +15,31 @@
     <name>DBeaver CE Standalone</name>
 
     <build>
+        <!-- Tycho reads p2 instructions next to the product without expanding Maven properties. -->
+        <resources>
+            <resource>
+                <directory>${project.basedir}</directory>
+                <includes>
+                    <include>*.p2.inf</include>
+                </includes>
+                <filtering>true</filtering>
+            </resource>
+            <resource>
+                <directory>${project.basedir}</directory>
+                <includes>
+                    <include>*.product</include>
+                    <include>icons/**</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
+            <plugin>
+                <groupId>org.eclipse.tycho</groupId>
+                <artifactId>tycho-p2-publisher-plugin</artifactId>
+                <configuration>
+                    <productsDirectory>${project.build.outputDirectory}</productsDirectory>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.eclipse.tycho</groupId>
                 <artifactId>tycho-p2-director-plugin</artifactId>
