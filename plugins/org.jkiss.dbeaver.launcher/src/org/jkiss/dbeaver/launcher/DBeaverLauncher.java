@@ -2105,14 +2105,14 @@ public class DBeaverLauncher {
         }
     }
 
-    private URL getConfigurationLocation() {
+    private URL getConfigurationLocation(Properties baseConfiguration) {
         if (configurationLocation != null)
             return configurationLocation;
         configurationLocation = buildLocation(PROP_CONFIG_AREA, null, ""); //$NON-NLS-1$
         if (configurationLocation == null) {
             configurationLocation = buildLocation(PROP_CONFIG_AREA_DEFAULT, null, ""); //$NON-NLS-1$
             if (configurationLocation == null) {
-                configurationLocation = buildProductURL(getDataDirectory());
+                configurationLocation = buildProductURL(getDataDirectory(), baseConfiguration);
                 if (configurationLocation == null) {
                     configurationLocation = buildURL(computeDefaultConfigurationLocation(), true);
                 }
@@ -2126,13 +2126,14 @@ public class DBeaverLauncher {
     }
 
     // Explicit -configuration and osgi.configuration.area.default take precedence over this default.
-    URL buildProductURL(Path dataDirectory) {
+    URL buildProductURL(Path dataDirectory, Properties baseConfiguration) {
         try {
             URL installationUrl = new URL(getInstallLocation(), CONFIG_DIR);
             Path install = LauncherUtils.toFile(getInstallLocation()).toPath();
             boolean writable = checkConfigurationLocation(installationUrl);
             if (writable && !protectBase && (Boolean.getBoolean(PROP_CONFIG_AREA + READ_ONLY_AREA_SUFFIX)
                 || "false".equalsIgnoreCase(System.getProperty(PROP_CONFIG_CASCADED))
+                || isCascadingDisabled(baseConfiguration)
                 || !Files.isDirectory(install.resolve(PROFILE_REGISTRY)))) {
                 return installationUrl;
             }
@@ -2306,6 +2307,10 @@ public class DBeaverLauncher {
         }
     }
 
+    private static boolean isCascadingDisabled(Properties configuration) {
+        return configuration != null && "false".equalsIgnoreCase(configuration.getProperty(PROP_CONFIG_CASCADED));
+    }
+
     private void processConfiguration() {
         // if the configuration area is not already defined, discover the config area by
         // trying to find a base config area.  This is either defined in a system property or
@@ -2355,11 +2360,12 @@ public class DBeaverLauncher {
         // on the command line or was the one in the install dir.
         // if the config or parent we are about to read is the same as the base config we read above,
         // just reuse the base
+        URL location = getConfigurationLocation(baseConfiguration);
         Properties configuration = baseConfiguration;
-        if (configuration == null || !getConfigurationLocation().equals(baseConfigurationLocation))
-            configuration = loadConfiguration(getConfigurationLocation());
+        if (configuration == null || !location.equals(baseConfigurationLocation))
+            configuration = loadConfiguration(location);
 
-        if (configuration != null && "false".equalsIgnoreCase(configuration.getProperty(PROP_CONFIG_CASCADED))) { //$NON-NLS-1$
+        if (isCascadingDisabled(configuration)) {
             System.clearProperty(PROP_SHARED_CONFIG_AREA);
             configuration.remove(PROP_SHARED_CONFIG_AREA);
             mergeWithSystemProperties(configuration, null);
@@ -2375,7 +2381,7 @@ public class DBeaverLauncher {
                 }
             // if the parent location is different from the config location, read it too.
             if (sharedConfigURL != null) {
-                if (sharedConfigURL.equals(getConfigurationLocation())) {
+                if (sharedConfigURL.equals(location)) {
                     //After all we are not in a shared configuration setup.
                     // - remove the property to show that we do not have a parent
                     // - merge configuration with the system properties
@@ -2389,7 +2395,7 @@ public class DBeaverLauncher {
                         sharedConfiguration = loadConfiguration(sharedConfigURL);
                     }
                     long sharedConfigTimestamp = getCurrentConfigIniBaseTimestamp(sharedConfigURL);
-                    long lastKnownBaseTimestamp = getLastKnownConfigIniBaseTimestamp();
+                    long lastKnownBaseTimestamp = getLastKnownConfigIniBaseTimestamp(location);
                     if (debug)
                         System.out.println("Timestamps found: \n\t config.ini in the base: " + sharedConfigTimestamp + "\n\t remembered " + lastKnownBaseTimestamp); //$NON-NLS-1$ //$NON-NLS-2$
 
@@ -2438,12 +2444,12 @@ public class DBeaverLauncher {
     }
 
     //Get the timestamp that has been remembered. The BASE_TIMESTAMP_FILE_CONFIGINI is written at provisioning time by fwkAdmin.
-    private long getLastKnownConfigIniBaseTimestamp() {
+    private long getLastKnownConfigIniBaseTimestamp(URL location) {
         if (debug)
-            System.out.println("Loading timestamp file from:\n\t " + getConfigurationLocation() + "   " + BASE_TIMESTAMP_FILE_CONFIGINI); //$NON-NLS-1$ //$NON-NLS-2$
+            System.out.println("Loading timestamp file from:\n\t " + location + "   " + BASE_TIMESTAMP_FILE_CONFIGINI); //$NON-NLS-1$ //$NON-NLS-2$
         Properties result;
         try {
-            result = load(getConfigurationLocation(), BASE_TIMESTAMP_FILE_CONFIGINI);
+            result = load(location, BASE_TIMESTAMP_FILE_CONFIGINI);
         } catch (IOException e) {
             if (debug)
                 System.out.println("\tNo timestamp file found"); //$NON-NLS-1$

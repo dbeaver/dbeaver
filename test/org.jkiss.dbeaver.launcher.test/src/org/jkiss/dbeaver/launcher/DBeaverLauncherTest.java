@@ -105,21 +105,25 @@ class DBeaverLauncherTest {
         Files.createDirectories(install.resolve("p2/org.eclipse.equinox.p2.engine/profileRegistry"));
         Path base = Files.createDirectories(install.resolve("configuration"));
         String version = "26.3.3-202701180100";
-        Assertions.assertEquals(base, configuration(install, version, Map.of("osgi.configuration.area.readOnly", "true")));
-        Assertions.assertEquals(base, configuration(install, version, Map.of("osgi.configuration.cascaded", "false")));
+        Assertions.assertEquals(base, configuration(install, version, Map.of("osgi.configuration.area.readOnly", "true"), null));
+        Assertions.assertEquals(base, configuration(install, version, Map.of("osgi.configuration.cascaded", "false"), null));
+        Properties baseConfiguration = new Properties();
+        baseConfiguration.setProperty("osgi.configuration.cascaded", "false");
+        Assertions.assertEquals(base, configuration(install, version, Map.of(), baseConfiguration));
         Assertions.assertFalse(Files.exists(directory.resolve("data")));
     }
 
     @NotNull
     private Path configuration(@NotNull Path install, @NotNull String version) throws IOException {
-        return configuration(install, version, Map.of());
+        return configuration(install, version, Map.of(), null);
     }
 
     @NotNull
     private Path configuration(
         @NotNull Path install,
         @NotNull String version,
-        @NotNull Map<String, String> overrides
+        @NotNull Map<String, String> overrides,
+        @Nullable Properties baseConfiguration
     ) throws IOException {
         Files.writeString(install.resolve(".eclipseproduct"), "id=org.jkiss.dbeaver.product\nsnapshot=" + version);
         String previous = System.setProperty("osgi.install.area", install.toUri().toString());
@@ -128,7 +132,7 @@ class DBeaverLauncherTest {
         String readOnly = System.clearProperty("osgi.configuration.area.readOnly");
         try {
             overrides.forEach(System::setProperty);
-            return LauncherUtils.toFile(new DBeaverLauncher().buildProductURL(directory.resolve("data"))).toPath();
+            return LauncherUtils.toFile(new DBeaverLauncher().buildProductURL(directory.resolve("data"), baseConfiguration)).toPath();
         } finally {
             restoreProperty("osgi.configuration.area.readOnly", readOnly);
             restoreProperty("osgi.configuration.cascaded", cascaded);
