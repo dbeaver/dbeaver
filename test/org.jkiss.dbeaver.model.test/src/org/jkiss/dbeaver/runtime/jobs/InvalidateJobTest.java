@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,12 +17,16 @@
 package org.jkiss.dbeaver.runtime.jobs;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPExclusiveResource;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.exec.DBCInvalidatePhase;
 import org.jkiss.dbeaver.model.impl.SimpleExclusiveLock;
 import org.jkiss.dbeaver.model.net.DBWNetworkHandler;
+import org.jkiss.dbeaver.model.struct.DBSInstance;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -37,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -48,6 +53,70 @@ import static org.mockito.Mockito.when;
 
 public class InvalidateJobTest extends DBeaverUnitTest {
     private static final String TASK_INVALIDATE = "dsInvalidate";
+
+    @Test
+    public void reportsFailedReconnectEvenWhenTunnelAndFinalPhaseSucceed() throws DBException {
+        TestDataSource source = createDataSource("project", "a");
+        DBCExecutionContext context = mock(DBCExecutionContext.class);
+        configureContexts(source, context);
+        DBException failure = new DBException("Reconnect failed");
+        doThrow(failure).when(context).invalidateContext(monitor, DBCInvalidatePhase.INVALIDATE);
+        var feedback = mock(InvalidateJob.InvalidationFeedbackHandler.class);
+        when(feedback.confirmInvalidate(any())).thenReturn(true);
+
+        var results = InvalidateJob.invalidateDataSource(monitor, source.dataSource(), false, true, feedback);
+
+        verify(context).invalidateContext(monitor, DBCInvalidatePhase.AFTER_INVALIDATE);
+        assertEquals(1, results.size());
+        assertSame(failure, results.getFirst().getException());
+        verify(feedback).onInvalidateFailure(source.container(), results);
+        verify(feedback, never()).onInvalidateSuccess(any(), any());
+    }
+
+    @Test
+    public void countsEachContextOnceAcrossPhases() throws DBException {
+        TestDataSource source = createDataSource("project", "a");
+        DBCExecutionContext main = mock(DBCExecutionContext.class);
+        DBCExecutionContext metadata = mock(DBCExecutionContext.class);
+        configureContexts(source, main, metadata);
+        DBException failure = new DBException("Metadata reconnect failed");
+        doThrow(failure).when(metadata).invalidateContext(monitor, DBCInvalidatePhase.INVALIDATE);
+
+        var results = InvalidateJob.invalidateDataSource(monitor, source.dataSource(), true, false, null);
+
+        assertEquals(2, results.size());
+        assertEquals(1, InvalidateJob.getSucceededCount(results));
+        assertSame(failure, results.getLast().getException());
+        verify(source.container(), never()).disconnect(any());
+    }
+
+    @Test
+    public void keepsNetworkFailureThroughFinalPhase() throws DBException {
+        TestDataSource source = createDataSource("project", "a");
+        DBCExecutionContext context = mock(DBCExecutionContext.class);
+        DBWNetworkHandler handler = configureContexts(source, context);
+        DBException failure = new DBException("Tunnel failed");
+        doThrow(failure).when(handler).invalidateHandler(monitor, source.dataSource(), DBCInvalidatePhase.INVALIDATE);
+
+        var results = InvalidateJob.invalidateDataSource(monitor, source.dataSource(), false, false, null);
+
+        assertEquals(1, results.size());
+        assertSame(failure, results.getFirst().getException());
+        verify(context, never()).invalidateContext(any(), eq(DBCInvalidatePhase.INVALIDATE));
+    }
+
+    @NotNull
+    private DBWNetworkHandler configureContexts(@NotNull TestDataSource source, @NotNull DBCExecutionContext... contexts) {
+        DBWNetworkHandler handler = mock(DBWNetworkHandler.class);
+        when(handler.getDependentDataSources()).thenReturn(new DBPDataSourceContainer[0]);
+        when(source.container().getActiveNetworkHandlers()).thenReturn(new DBWNetworkHandler[] {handler});
+        when(source.container().getDataSource()).thenReturn(source.dataSource());
+        DBSInstance instance = mock(DBSInstance.class);
+        when(instance.getExclusiveLock()).thenReturn(new SimpleExclusiveLock());
+        when(instance.getAllContexts()).thenReturn(contexts);
+        doReturn(List.of(instance)).when(source.dataSource()).getAvailableInstances();
+        return handler;
+    }
 
     @Test
     public void acquiresSharedLocksInTheSameOrderFromEitherDataSource() {

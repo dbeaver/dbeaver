@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -438,6 +438,10 @@ public class OracleDataSource extends JDBCDataSource implements DBPObjectStatist
         if (JDBCUtils.matchesSQLException(error, exception -> exception.getErrorCode() == OracleConstants.EC_INVALID_USERNAME_PASSWORD
             || exception.getErrorCode() == OracleConstants.EC_INVALID_OLD_PASSWORD)) {
             return ErrorType.AUTHENTICATION_FAILED;
+        }
+        // A dropped SSH forward can surface as ORA-12541 with SQL state 66000 instead of a connection SQL state.
+        if (JDBCUtils.matchesSQLException(error, exception -> exception.getErrorCode() == OracleConstants.EC_NO_LISTENER)) {
+            return ErrorType.CONNECTION_LOST;
         }
         if (JDBCUtils.matchesSQLException(error, exception -> exception.getErrorCode() == OracleConstants.EC_NO_RESULTSET_AVAILABLE)) {
             return ErrorType.RESULT_SET_MISSING;
