@@ -28,5 +28,9 @@
     <artifactId>org.jkiss.dbeaver.model.ai.test</artifactId>
     <version>1.0.4-SNAPSHOT</version>
     <packaging>eclipse-test-plugin</packaging>
+    <properties>
+        <!-- Initialize Mockito with this bundle's inline mock maker before ordinary tests. -->
+        <test.applicationOrder>-1</test.applicationOrder>
+    </properties>
 
 </project>

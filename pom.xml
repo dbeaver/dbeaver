@@ -118,6 +118,13 @@
 
     <profiles>
         <profile>
+            <id>aggregate-tests</id>
+            <modules>
+                <module>../dbeaver-common/root</module>
+                <module>tools/maven/tycho-test-app-aggegator</module>
+            </modules>
+        </profile>
+        <profile>
             <id>eclipse-babel</id>
             <modules>
                 <!-- Make the plugin's parent POM available to reactor plugin resolution. -->

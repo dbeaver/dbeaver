@@ -51,6 +51,36 @@
         <module>org.jkiss.dbeaver.data.transfer.test</module>
     </modules>
 
+    <profiles>
+        <profile>
+            <id>aggregate-tests</id>
+            <properties>
+                <test.applicationId>dbeaver-ce</test.applicationId>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.eclipse.tycho</groupId>
+                        <artifactId>tycho-surefire-plugin</artifactId>
+                        <configuration>
+                            <skipTests>true</skipTests>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.jkiss.dbeaver</groupId>
+                        <artifactId>tycho-test-app-aggegator</artifactId>
+                        <version>1.0.0-SNAPSHOT</version>
+                        <executions>
+                            <execution>
+                                <goals><goal>test</goal></goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
     <build>
         <plugins>
             <plugin>

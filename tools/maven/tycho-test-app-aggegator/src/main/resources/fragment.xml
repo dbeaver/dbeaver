@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.2"?>
+<fragment>
+    <extension point="org.eclipse.core.runtime.applications" id="org.jkiss.dbeaver.tycho.test.application">
+        <application visible="false" thread="main">
+            <run class="org.jkiss.dbeaver.tools.tycho.SharedTestApplication"/>
+        </application>
+    </extension>
+</fragment>

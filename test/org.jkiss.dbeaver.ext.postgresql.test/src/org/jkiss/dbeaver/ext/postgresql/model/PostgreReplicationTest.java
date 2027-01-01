@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -64,6 +64,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InOrder;
+import org.mockito.MockMakers;
 import org.mockito.Mockito;
 
 import java.sql.Array;
@@ -138,7 +139,8 @@ public class PostgreReplicationTest extends DBeaverUnitTest {
 
     @Test
     public void publicationLoadsAllTablesFromCatalogAfterSave() throws Exception {
-        PostgreDatabase owner = Mockito.mock(PostgreDatabase.class);
+        // Exercise the real package-private findTable lookup through the mocked schema.
+        PostgreDatabase owner = Mockito.mock(PostgreDatabase.class, Mockito.withSettings().mockMaker(MockMakers.SUBCLASS));
         Mockito.when(owner.getDataSource()).thenReturn(dataSource);
         Mockito.when(owner.isInstanceConnected()).thenReturn(true);
         PostgreExecutionContext context = Mockito.mock(PostgreExecutionContext.class);

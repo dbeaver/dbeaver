@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,6 +32,7 @@ import org.jkiss.utils.IOUtils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockMakers;
 import org.mockito.Mockito;
 
 import java.lang.reflect.Method;
@@ -56,7 +57,8 @@ public class CDataLicenseParserTest extends DBeaverUnitTest {
 
     @NotNull
     private static CDataDriverDescriptor mockDriver() {
-        return Mockito.mock(CDataDriverDescriptor.class, Mockito.withSettings().useConstructor(
+        // Keep the package-private activation target check on the real driver.
+        return Mockito.mock(CDataDriverDescriptor.class, Mockito.withSettings().mockMaker(MockMakers.SUBCLASS).useConstructor(
             DataSourceProviderRegistry.getInstance().getDataSourceProvider("generic"), "test-cdata-license",
             new CDataDriverInfo("postgresql", "postgresql", "Test driver", 2026,
                 CDataDriverTier.PROFESSIONAL, "https://example.org", "postgresql", null)));

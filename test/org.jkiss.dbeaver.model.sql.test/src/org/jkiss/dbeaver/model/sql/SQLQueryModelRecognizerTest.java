@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -77,6 +77,7 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
 import org.mockito.Mockito;
 
 import java.lang.reflect.Proxy;
@@ -202,7 +203,8 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
     @Test
     void structuralLookupUsesOnlyCompleteCapturedNames() throws Exception {
         var monitor = new VoidProgressMonitor();
-        var connection = Mockito.mock(SQLQueryConnectionContext.class);
+        // The final findRealObjects methods must delegate to findRealObjectsImpl.
+        var connection = Mockito.mock(SQLQueryConnectionContext.class, Mockito.withSettings().mockMaker(MockMakers.SUBCLASS));
         var context = Mockito.mock(SQLQueryRowsSourceContext.class);
         Mockito.when(context.getConnectionInfo()).thenReturn(connection);
         var statistics = Mockito.mock(SQLQueryRecognitionContext.class);
@@ -509,9 +511,15 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
     void unresolvedTypeBindsOnlySchemaPrefix() throws Exception {
         var monitor = new VoidProgressMonitor();
         var schema = Mockito.mock(DBSSchema.class);
-        var connection = Mockito.mock(SQLQueryConnectionContext.class, invocation ->
-            invocation.getMethod().getName().equals("findRealObjectsImpl") && invocation.getArgument(1).equals(List.of("APP"))
-                ? List.of(schema) : Mockito.RETURNS_DEFAULTS.answer(invocation));
+        var connection = Mockito.mock(SQLQueryConnectionContext.class, Mockito.withSettings()
+            .mockMaker(MockMakers.SUBCLASS)
+            .defaultAnswer(invocation -> {
+                if (invocation.getMethod().getName().equals("findRealObjectsImpl")
+                    && invocation.getArgument(1).equals(List.of("APP"))) {
+                    return List.of(schema);
+                }
+                return Mockito.RETURNS_DEFAULTS.answer(invocation);
+            }));
         var context = Mockito.mock(SQLQueryRowsSourceContext.class);
         Mockito.when(context.getConnectionInfo()).thenReturn(connection);
         var statistics = Mockito.mock(SQLQueryRecognitionContext.class);

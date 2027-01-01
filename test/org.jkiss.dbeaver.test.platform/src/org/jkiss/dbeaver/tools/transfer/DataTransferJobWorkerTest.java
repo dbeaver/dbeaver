@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -34,7 +34,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-public class DataTransferJobTest {
+public class DataTransferJobWorkerTest {
     @Test
     public void restoresLogWriterAfterWorkerFailure() throws Exception {
         DataTransferSettings settings = Mockito.mock(DataTransferSettings.class);
