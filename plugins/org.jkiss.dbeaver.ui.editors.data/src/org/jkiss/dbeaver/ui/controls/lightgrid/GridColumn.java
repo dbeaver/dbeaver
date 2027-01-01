@@ -49,6 +49,11 @@ public class GridColumn implements IGridColumn {
     private static final int rightMargin = 6;
     private static final int imageSpacing = 3;
     private static final int insideMargin = 3;
+    // Upper bound on rows measured by automatic column sizing. Measuring every
+    // fetched row makes the initial layout of a large result set freeze the UI,
+    // so automatic sizing samples rows instead; an explicit fit (double-click
+    // on the column resizer) still measures all rows.
+    private static final int MAX_AUTO_PACK_ROWS = 1000;
 
     private final LightGrid grid;
     private final Object element;
@@ -269,11 +274,27 @@ public class GridColumn implements IGridColumn {
     void pack(@NotNull GC gc, boolean reflect) {
         int newWidth = computeHeaderWidth(gc);
         if (CommonUtils.isEmpty(children)) {
-            // Include all fetched rows, so values below the viewport do not get truncated on scrolling.
             int maxValueWidth = 0;
             int itemCount = grid.getItemCount();
-            for (int i = 0; i < itemCount; i++) {
-                maxValueWidth = Math.max(maxValueWidth, computeCellWidth(gc, grid.getRow(i)));
+            if (reflect || itemCount <= MAX_AUTO_PACK_ROWS) {
+                // Include all fetched rows, so values below the viewport do not get truncated on scrolling.
+                for (int i = 0; i < itemCount; i++) {
+                    maxValueWidth = Math.max(maxValueWidth, computeCellWidth(gc, grid.getRow(i)));
+                }
+            } else {
+                // Automatic sizing of a large result set: measuring every fetched row
+                // freezes the UI during the initial layout. Measure the visible rows
+                // plus an evenly spaced sample of the whole result set, so wide values
+                // below the viewport still widen the column without a full scan.
+                int stride = (itemCount + MAX_AUTO_PACK_ROWS - 1) / MAX_AUTO_PACK_ROWS;
+                for (int i = 0; i < itemCount; i += stride) {
+                    maxValueWidth = Math.max(maxValueWidth, computeCellWidth(gc, grid.getRow(i)));
+                }
+                int topIndex = Math.max(0, grid.getTopIndex());
+                int bottomIndex = Math.min(itemCount - 1, grid.getBottomIndex());
+                for (int i = topIndex; i <= bottomIndex; i++) {
+                    maxValueWidth = Math.max(maxValueWidth, computeCellWidth(gc, grid.getRow(i)));
+                }
             }
             newWidth = Math.max(newWidth, maxValueWidth);
             // Respect hints
