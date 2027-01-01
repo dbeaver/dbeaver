@@ -21,15 +21,19 @@ import org.jkiss.code.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Properties;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class DBeaverLauncherTest {
     @TempDir
     Path directory;
@@ -100,24 +104,34 @@ class DBeaverLauncherTest {
         Path install = directory.resolve("product");
         Files.createDirectories(install.resolve("p2/org.eclipse.equinox.p2.engine/profileRegistry"));
         Path base = Files.createDirectories(install.resolve("configuration"));
-        for (String property : new String[] {"osgi.configuration.area.readOnly", "osgi.configuration.cascaded"}) {
-            String previous = System.setProperty(property, property.endsWith("readOnly") ? "true" : "false");
-            try {
-                Assertions.assertEquals(base, configuration(install, "26.3.3-202701180100"));
-            } finally {
-                restoreProperty(property, previous);
-            }
-        }
+        String version = "26.3.3-202701180100";
+        Assertions.assertEquals(base, configuration(install, version, Map.of("osgi.configuration.area.readOnly", "true")));
+        Assertions.assertEquals(base, configuration(install, version, Map.of("osgi.configuration.cascaded", "false")));
         Assertions.assertFalse(Files.exists(directory.resolve("data")));
     }
 
     @NotNull
     private Path configuration(@NotNull Path install, @NotNull String version) throws IOException {
+        return configuration(install, version, Map.of());
+    }
+
+    @NotNull
+    private Path configuration(
+        @NotNull Path install,
+        @NotNull String version,
+        @NotNull Map<String, String> overrides
+    ) throws IOException {
         Files.writeString(install.resolve(".eclipseproduct"), "id=org.jkiss.dbeaver.product\nsnapshot=" + version);
         String previous = System.setProperty("osgi.install.area", install.toUri().toString());
+        // Tycho disables cascading for its own runtime. Only apply overrides from the installation under test.
+        String cascaded = System.clearProperty("osgi.configuration.cascaded");
+        String readOnly = System.clearProperty("osgi.configuration.area.readOnly");
         try {
+            overrides.forEach(System::setProperty);
             return LauncherUtils.toFile(new DBeaverLauncher().buildProductURL(directory.resolve("data"))).toPath();
         } finally {
+            restoreProperty("osgi.configuration.area.readOnly", readOnly);
+            restoreProperty("osgi.configuration.cascaded", cascaded);
             restoreProperty("osgi.install.area", previous);
         }
     }
