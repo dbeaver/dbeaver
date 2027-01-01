@@ -62,8 +62,7 @@ public class SharedTestApplication implements IApplication {
                 result = code;
             }
         }
-        System.getLogger(SharedTestApplication.class.getName()).log(
-            System.Logger.Level.INFO, timingSummary(work.getFileName().toString(), timings));
+        Files.writeString(work.resolve("timings.txt"), timingSummary(work.getFileName().toString(), timings));
         return result;
     }
 

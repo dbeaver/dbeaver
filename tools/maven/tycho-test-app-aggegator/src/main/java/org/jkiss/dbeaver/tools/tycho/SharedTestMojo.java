@@ -304,13 +304,19 @@ public class SharedTestMojo extends AbstractMojo {
             .filter(BundleStartLevel::isAutoStart)
             .sorted(Comparator.comparingInt(BundleStartLevel::getLevel))
             .map(BundleStartLevel::getId).toList());
+        Path timings = work.resolve("timings.txt");
+        Files.deleteIfExists(timings);
         try (var input = process.getOutputStream()) {
             input.write(1);
         }
         if (timeout > 0 && !process.waitFor(timeout, TimeUnit.SECONDS)) {
             throw new MojoFailureException(applicationId + " exceeded the test timeout of " + timeout + " seconds");
         }
-        if (process.waitFor() != 0) {
+        int exitCode = process.waitFor();
+        if (Files.isRegularFile(timings)) {
+            getLog().info(Files.readString(timings));
+        }
+        if (exitCode != 0) {
             throw new MojoFailureException(applicationId + " tests failed. Check each test module's target/surefire-reports");
         }
     }
