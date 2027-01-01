@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -40,16 +40,15 @@ public class WorkbenchInitializerUpdateCheck implements IWorkbenchWindowInitiali
         );
 
         DBPApplication application = DBWorkbench.getPlatform().getApplication();
-        if (isAutoupdateDisabled(application)) {
+        if (application.isDistributed() || ApplicationPolicyService.getInstance().isInstallUpdateDisabled()) {
             return;
         }
-        new DBeaverVersionChecker(false).schedule();
-    }
-
-    private boolean isAutoupdateDisabled(@NotNull DBPApplication application) {
-        return application.isDistributed()
-            || ApplicationPolicyService.getInstance().isInstallUpdateDisabled()
-            || isUpdateJobDisabledByService();
+        if (application.isPrimaryInstance() && !application.isHeadlessMode()) {
+            ExtensionMigration.checkOnce();
+        }
+        if (!isUpdateJobDisabledByService()) {
+            new DBeaverVersionChecker(false).schedule();
+        }
     }
 
     private boolean isUpdateJobDisabledByService() {
