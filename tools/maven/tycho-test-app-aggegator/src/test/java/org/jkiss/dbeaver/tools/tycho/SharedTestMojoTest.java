@@ -29,11 +29,25 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
 
 class SharedTestMojoTest {
+    @Test
+    void showsSlowestTestBundlesFirst() {
+        String summary = SharedTestApplication.timingSummary("dbeaver-ce", Map.of(
+            "last.test", 391_000_000L,
+            "slow.test", 65_125_000_000L
+        ));
+        Assertions.assertEquals(List.of(
+            "dbeaver-ce test bundle timings (including Surefire setup):",
+            "65.125 s  slow.test",
+            "0.391 s  last.test"
+        ), summary.lines().map(String::strip).toList());
+    }
+
     @Test
     void testPlanUsesModuleOutputsAndTopLevelTestClasses(@TempDir @NotNull Path directory) throws Exception {
         var module = new MavenProject();

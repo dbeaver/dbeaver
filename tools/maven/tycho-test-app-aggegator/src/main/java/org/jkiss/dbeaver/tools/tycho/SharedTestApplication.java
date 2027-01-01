@@ -23,7 +23,11 @@ import org.jkiss.code.NotNull;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
+import java.util.stream.Collectors;
 
 /**
  * Runs as a fragment of Tycho's booter. Each invocation gets its own Surefire provider,
@@ -41,6 +45,7 @@ public class SharedTestApplication implements IApplication {
             throw new IllegalStateException("Empty test plan");
         }
         int result = 0;
+        var timings = new LinkedHashMap<String, Long>();
         for (String file : plans) {
             if (stopped) {
                 return 1;
@@ -49,12 +54,25 @@ public class SharedTestApplication implements IApplication {
             try (var input = Files.newInputStream(Path.of(file))) {
                 properties.load(input);
             }
+            String bundle = properties.getProperty("testpluginname");
+            long start = System.nanoTime();
             int code = OsgiSurefireBooter.run(new String[0], properties);
+            timings.put(bundle, System.nanoTime() - start);
             if (code != 0) {
                 result = code;
             }
         }
+        System.getLogger(SharedTestApplication.class.getName()).log(
+            System.Logger.Level.INFO, timingSummary(work.getFileName().toString(), timings));
         return result;
+    }
+
+    @NotNull
+    static String timingSummary(@NotNull String applicationId, @NotNull Map<String, Long> elapsedNanos) {
+        return elapsedNanos.entrySet().stream()
+            .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+            .map(entry -> String.format(Locale.ROOT, "%9.3f s  %s", entry.getValue() / 1_000_000_000.0, entry.getKey()))
+            .collect(Collectors.joining("\n", applicationId + " test bundle timings (including Surefire setup):\n", ""));
     }
 
     @Override
