@@ -8,7 +8,6 @@ Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Release-Date: 20270118
 Bundle-ActivationPolicy: lazy
 Require-Bundle: org.jkiss.dbeaver.ui,
- org.jkiss.dbeaver.ui.forms,
  org.jkiss.dbeaver.ui.navigator,
  org.jkiss.dbeaver.model.ai,
  org.jkiss.dbeaver.ui.ai,
