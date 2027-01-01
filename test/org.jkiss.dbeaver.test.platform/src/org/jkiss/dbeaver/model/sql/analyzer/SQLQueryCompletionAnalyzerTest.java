@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,7 +16,6 @@
  */
 package org.jkiss.dbeaver.model.sql.analyzer;
 
-import org.eclipse.core.runtime.Platform;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -28,6 +27,7 @@ import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
+import org.jkiss.dbeaver.model.sql.analyzer.builder.Builder.Consumer;
 import org.jkiss.dbeaver.model.sql.analyzer.builder.TableAttributeContainerBuilder;
 import org.jkiss.dbeaver.model.sql.analyzer.builder.request.RequestBuilder;
 import org.jkiss.dbeaver.model.sql.analyzer.builder.request.RequestResult;
@@ -43,7 +43,6 @@ import org.jkiss.dbeaver.model.struct.DBSNamespace;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -53,47 +52,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
-import static org.jkiss.dbeaver.model.sql.analyzer.builder.Builder.Consumer.empty;
-
 public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
-    private static RequestResult modelDataRequest;
-
-    @BeforeEach
-    public void init() throws DBException {
-        if (Platform.isRunning()) {
-            modelDataRequest = RequestBuilder
-                .tables(t -> {
-
-                    t.table("table1", f -> {
-                        f.attribute("attribute1");
-                        f.attribute("attribute2");
-                        f.attribute("attribute3");
-                    });
-                    t.table("table2", f -> {
-                        f.attribute("attribute1");
-                        f.attribute("attribute2");
-                        f.attribute("attribute3");
-                    });
-                    t.table("table3", f -> {
-                        f.attribute("attribute1");
-                        f.attribute("attribute2");
-                        f.attribute("attribute3");
-                    });
-                    t.table("tableNaMeA", f -> {
-                        f.attribute("attribute-a");
-                        f.attribute("attribute-A");
-                        f.attribute("attribute-Aa");
-                    });
-                    t.table("tableNaMeB", f -> {
-                        f.attribute("attribute-a");
-                        f.attribute("attribute-A");
-                        f.attribute("attribute-Aa");
-                    });
-                })
-                .prepare();
-        }
-    }
-    
     @Test
     public void testKeywordCompletion() throws DBException {
         final RequestResult request = RequestBuilder
@@ -177,11 +136,12 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
         Mockito.when(type.getDataSource()).thenReturn(builder.getDataSource());
 
         RequestResult request = builder.prepare();
-        var model = request.prepareQuery("CREATE TABLE t (col custom_ty)").model();
+        var query = request.prepareQuery("CREATE TABLE t (col custom_ty)");
+        var model = query.model();
         Assertions.assertNotNull(model.getQueryModel());
         Assertions.assertTrue(model.getAllSymbols().stream().anyMatch(entry ->
             entry.getRawName().equals("custom_ty") && entry.getOrigin() != null), model.getAllSymbols().toString());
-        var proposals = request.requestNewProposals("CREATE TABLE t (col custom_ty|)");
+        var proposals = request.requestNewProposals(query, query.text().indexOf(')'));
         Assertions.assertTrue(proposals.stream().anyMatch(p ->
             p.getItemKind() == SQLQueryCompletionItemKind.TYPE
                 && p.getReplacementString().equalsIgnoreCase("custom_type")), proposals.toString());
@@ -224,9 +184,10 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
                 return List.of("builtin_alias");
             }
         };
-        RequestResult request = RequestBuilder.schemas(schemas -> schemas.schema("APP", empty()))
+        RequestResult request = RequestBuilder.schemas(schemas -> schemas.schema("APP", Consumer.empty()))
             .dialect(dialect).prepare();
-        var model = request.prepareQuery("CREATE TABLE t (col app.builtin_ali)").model();
+        var query = request.prepareQuery("CREATE TABLE t (col app.builtin_ali)");
+        var model = query.model();
         var typeName = model.getAllSymbols().stream()
             .filter(entry -> entry.getRawName().equals("builtin_ali"))
             .findFirst().orElseThrow();
@@ -234,7 +195,7 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
             () -> model.getAllSymbols().stream().map(entry -> entry.getRawName() + ": " + entry.getOrigin()).toList().toString());
         Assertions.assertEquals(SQLQuerySymbolOrigin.DbObjectFilterMode.TYPE, origin.getFilterMode());
 
-        var proposals = request.requestNewProposals("CREATE TABLE t (col app.builtin_ali|)");
+        var proposals = request.requestNewProposals(query, query.text().indexOf(')'));
         Assertions.assertTrue(proposals.stream().noneMatch(p -> p.getItemKind() == SQLQueryCompletionItemKind.TYPE
             && p.getReplacementString().contains("builtin_alias")), proposals.toString());
     }
@@ -251,18 +212,22 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
                     CREATE TEMP TABLE replaced (id TEXT);
                 END;
                 SELECT id FROM removed;
-                SELECT id FROM repl|;
+                SELECT id FROM repl;
+                SELECT id FROM reta;
+                SELECT id FROM rem;
+                SELECT  FROM replaced;
                 SELECT id FROM retained;
             END;
             """;
         RequestResult request = RequestBuilder.empty().dialect(BasicSQLDialect.INSTANCE).prepare();
-        Set<String> proposals = request.requestNewStrings(sql);
+        var query = request.prepareQuery(sql);
+        Set<String> proposals = request.requestNewStrings(query, sql.indexOf("repl;") + "repl".length());
         Assertions.assertTrue(proposals.stream().anyMatch(s -> s.equalsIgnoreCase("replaced")), proposals.toString());
-        Set<String> retained = request.requestNewStrings(sql.replace("repl|", "reta|"));
+        Set<String> retained = request.requestNewStrings(query, sql.indexOf("reta;") + "reta".length());
         Assertions.assertTrue(retained.stream().anyMatch(s -> s.equalsIgnoreCase("retained")), retained.toString());
-        Set<String> removed = request.requestNewStrings(sql.replace("repl|", "rem|"));
+        Set<String> removed = request.requestNewStrings(query, sql.indexOf("rem;") + "rem".length());
         Assertions.assertTrue(removed.stream().noneMatch(s -> s.equalsIgnoreCase("removed")), removed.toString());
-        Set<String> columns = request.requestNewStrings(sql.replace("SELECT id FROM repl|", "SELECT | FROM replaced"));
+        Set<String> columns = request.requestNewStrings(query, sql.indexOf("SELECT  FROM replaced") + "SELECT ".length());
         Assertions.assertTrue(columns.stream().anyMatch(s -> s.equalsIgnoreCase("id")), columns.toString());
     }
 
@@ -463,12 +428,12 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
     public void testTableNamesCompletion() throws DBException {
         final RequestResult request = RequestBuilder
             .tables(s -> {
-                s.table("Table1", empty());
-                s.table("Table2", empty());
-                s.table("Table3", empty());
-                s.table("Tbl4", empty());
-                s.table("Tbl5", empty());
-                s.table("Tbl6", empty());
+                s.table("Table1", Consumer.empty());
+                s.table("Table2", Consumer.empty());
+                s.table("Table3", Consumer.empty());
+                s.table("Tbl4", Consumer.empty());
+                s.table("Tbl5", Consumer.empty());
+                s.table("Tbl6", Consumer.empty());
             })
             .prepare();
 
@@ -499,14 +464,14 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
         final RequestResult request = RequestBuilder
             .schemas(d -> {
                 d.schema("Schema1", s -> {
-                    s.table("Table1", empty());
-                    s.table("Table2", empty());
-                    s.table("Table3", empty());
+                    s.table("Table1", Consumer.empty());
+                    s.table("Table2", Consumer.empty());
+                    s.table("Table3", Consumer.empty());
                 });
                 d.schema("Schema2", s -> {
-                    s.table("Table4", empty());
-                    s.table("Table5", empty());
-                    s.table("Table6", empty());
+                    s.table("Table4", Consumer.empty());
+                    s.table("Table5", Consumer.empty());
+                    s.table("Table6", Consumer.empty());
                 });
             })
             .prepare();
@@ -533,21 +498,21 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
             .databases(x -> {
                 x.database("Database1", d -> {
                     d.schema("Schema1", s -> {
-                        s.table("Table1", empty());
-                        s.table("Table2", empty());
-                        s.table("Table3", empty());
+                        s.table("Table1", Consumer.empty());
+                        s.table("Table2", Consumer.empty());
+                        s.table("Table3", Consumer.empty());
                     });
                 });
                 x.database("Database2", d -> {
                     d.schema("Schema2", s -> {
-                        s.table("Table4", empty());
-                        s.table("Table5", empty());
-                        s.table("Table6", empty());
+                        s.table("Table4", Consumer.empty());
+                        s.table("Table5", Consumer.empty());
+                        s.table("Table6", Consumer.empty());
                     });
                 });
                 x.database("Database3", d -> {
                     d.schema("a.schema", s -> {
-                        s.table("a.table", empty());
+                        s.table("a.table", Consumer.empty());
                     });
                 });
             })
@@ -708,14 +673,17 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
 
         String trailingComma = "UPDATE first_table a JOIN second_table b ON a.id = b.id "
             + "SET a.id = 1, b.id = 2,";
-        Set<String> targetProposals = request.requestNewStrings(trailingComma + "|   WHERE a.id = 3");
+        var threeSpaces = request.prepareQuery(trailingComma + "   WHERE a.id = 3");
+        int afterComma = trailingComma.length();
+        Set<String> targetProposals = request.requestNewStrings(threeSpaces, afterComma);
         Assertions.assertTrue(targetProposals.contains("a.first_only"), targetProposals.toString());
         Assertions.assertTrue(targetProposals.contains("b.second_only"), targetProposals.toString());
-        Assertions.assertEquals(targetProposals, request.requestNewStrings(trailingComma + " |  WHERE a.id = 3"));
-        Set<String> keywordProposals = request.requestNewStrings(trailingComma + " | WHERE a.id = 3");
+        Assertions.assertEquals(targetProposals, request.requestNewStrings(threeSpaces, afterComma + 1));
+        var twoSpaces = request.prepareQuery(trailingComma + "  WHERE a.id = 3");
+        Set<String> keywordProposals = request.requestNewStrings(twoSpaces, afterComma + 1);
         Assertions.assertTrue(keywordProposals.contains("WHERE"), keywordProposals.toString());
         Assertions.assertTrue(keywordProposals.contains("a.first_only"), keywordProposals.toString());
-        Set<String> atWhere = request.requestNewStrings(trailingComma + "  |WHERE a.id = 3");
+        Set<String> atWhere = request.requestNewStrings(twoSpaces, afterComma + 2);
         Assertions.assertTrue(atWhere.contains("WHERE"), atWhere.toString());
         Assertions.assertFalse(atWhere.contains("a.first_only"), atWhere.toString());
 
@@ -742,8 +710,10 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
         Assertions.assertEquals(updateEqualsSpace, updateEquals);
         Assertions.assertTrue(updateEquals.contains("amount"));
         Assertions.assertTrue(updateEquals.contains("CAST"));
-        Set<String> updateBeforeWhere = request.requestNewStrings("UPDATE tbl SET id=|  WHERE id=1");
-        Set<String> updateBeforeWhereSpace = request.requestNewStrings("UPDATE tbl SET id= | WHERE id=1");
+        var update = request.prepareQuery("UPDATE tbl SET id=  WHERE id=1");
+        int afterEquals = update.text().indexOf('=') + 1;
+        Set<String> updateBeforeWhere = request.requestNewStrings(update, afterEquals);
+        Set<String> updateBeforeWhereSpace = request.requestNewStrings(update, afterEquals + 1);
         Assertions.assertEquals(updateBeforeWhereSpace, updateBeforeWhere);
         Assertions.assertTrue(updateBeforeWhereSpace.contains("amount"));
         Set<String> selectComma = request.requestNewStrings("SELECT id,| FROM tbl");
@@ -772,8 +742,29 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
         Assertions.assertFalse(semicolon.contains("SELECT"));
     }
     
+    @NotNull
+    private static RequestResult prepareAliasRequest() throws DBException {
+        return RequestBuilder.tables(tables -> {
+            for (String name : List.of("table1", "table2", "table3")) {
+                tables.table(name, table -> {
+                    table.attribute("attribute1");
+                    table.attribute("attribute2");
+                    table.attribute("attribute3");
+                });
+            }
+            for (String name : List.of("tableNaMeA", "tableNaMeB")) {
+                tables.table(name, table -> {
+                    table.attribute("attribute-a");
+                    table.attribute("attribute-A");
+                    table.attribute("attribute-Aa");
+                });
+            }
+        }).prepare();
+    }
+
     @Test
     public void testCompleteTablesWithAliasesPositive() throws DBException {
+        RequestResult modelDataRequest = prepareAliasRequest();
         Set<String> proposals = modelDataRequest
             .requestNewStrings("SELECT * FROM table1 a, table2 b WHERE |");
         
@@ -838,6 +829,7 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
     
     @Test
     public void testCompleteTablesWithAliasesQuotedPositive() throws DBException {
+        RequestResult modelDataRequest = prepareAliasRequest();
         Set<String> proposals = modelDataRequest
             .requestNewStrings("SELECT * FROM tableNaMeA a, tableNaMeB b WHERE |");
         // alias from a and b
@@ -863,7 +855,7 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
 
     @Test
     public void testCompleteTablesByAliaseNegative() throws DBException {
-        Set<String> proposals = modelDataRequest
+        Set<String> proposals = prepareAliasRequest()
             .requestNewStrings("SELECT * FROM table1 a, table2 b WHERE c.|");
         Assertions.assertTrue(proposals.isEmpty());
     }
@@ -935,9 +927,9 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
     @Test
     public void testPro3830PartialTableName() throws DBException {
         RequestResult request = RequestBuilder.tables(s -> {
-            s.table("y", empty());
-            s.table("yy", empty());
-            s.table("xx", empty());
+            s.table("y", Consumer.empty());
+            s.table("yy", Consumer.empty());
+            s.table("xx", Consumer.empty());
         }).prepare();
 
         Set<String> proposals = request.requestNewStrings("select * from y|");

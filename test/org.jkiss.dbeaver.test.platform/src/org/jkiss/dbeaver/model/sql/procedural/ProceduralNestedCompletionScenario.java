@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -125,14 +125,7 @@ final class ProceduralNestedCompletionScenario {
         @NotNull String whileBodyKeyword
     ) {
         String original = program(prefix, temporaryTable, suffix, whileBodyKeyword);
-        StringBuilder expanded = new StringBuilder(original);
-        List<Integer> originalPositions = queryPositions(original);
-        for (int i = originalPositions.size() - 1; i >= 0; i--) {
-            int select = originalPositions.get(i);
-            expanded.replace(select + "SELECT ".length(), original.indexOf(FROM, select),
-                String.join(", ", VARIABLES) + ", s.id, o.order_id");
-        }
-        String probe = expanded.toString();
+        String probe = original.replaceAll("SELECT [^;]+ FROM ", "SELECT " + String.join(", ", VARIABLES) + " FROM ");
         SQLQueryModel model = test.recognize(probe);
         Map<String, SQLQuerySymbolEntry> declarations = model.getAllSymbols().stream()
             .filter(entry -> entry.getDefinition() instanceof SQLQueryLocalVariableInfo)
@@ -179,7 +172,8 @@ final class ProceduralNestedCompletionScenario {
 
     @NotNull
     private static String query(@NotNull String variables) {
-        return "SELECT " + (variables.isEmpty() ? "" : variables + ", ") + "s.id, o.order_id" + FROM;
+        // The join already references both columns. Only project the variables whose scope we test.
+        return "SELECT " + variables + FROM;
     }
 
     @NotNull

@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -33,54 +33,54 @@ import java.util.Objects;
  *   DECLARE counter_value int;
  *   DECLARE threshold_value int;
  *   [[temporaryTable]]
- *   SELECT counter_value, threshold_value, s.id, o.order_id
+ *   SELECT counter_value, threshold_value
  *     FROM scratch s JOIN tab o ON s.id = o.order_id;                  -- P0
  *   WHILE 1 = 1 [[whileBodyKeyword]]
  *     IF 1 = 1 THEN
  *       BEGIN
  *         DECLARE first_branch int;
- *         SELECT first_branch, s.id, o.order_id
+ *         SELECT first_branch
  *           FROM scratch s JOIN tab o ON s.id = o.order_id;           -- P1
  *         LOOP
  *           BEGIN
  *             DECLARE first_loop_value int;
- *             SELECT first_branch, first_loop_value, s.id, o.order_id
+ *             SELECT first_branch, first_loop_value
  *               FROM scratch s JOIN tab o ON s.id = o.order_id;       -- P2
  *           END;
  *         END LOOP;
  *       END;
  *     ELSE
- *       SELECT counter_value, s.id, o.order_id
+ *       SELECT counter_value
  *         FROM scratch s JOIN tab o ON s.id = o.order_id;             -- P3
  *     END IF;
- *     SELECT counter_value, s.id, o.order_id
+ *     SELECT counter_value
  *       FROM scratch s JOIN tab o ON s.id = o.order_id;               -- P4
  *   END WHILE;
- *   SELECT counter_value, s.id, o.order_id
+ *   SELECT counter_value
  *     FROM scratch s JOIN tab o ON s.id = o.order_id;                 -- P5
  *   IF 1 = 1 THEN
  *     BEGIN
  *       DECLARE second_branch int;
  *       IF 1 = 1 THEN
- *         SELECT second_branch, s.id, o.order_id
+ *         SELECT second_branch
  *           FROM scratch s JOIN tab o ON s.id = o.order_id;           -- P6
  *         LOOP
  *           BEGIN
  *             DECLARE second_loop_value int;
- *             SELECT second_branch, second_loop_value, s.id, o.order_id
+ *             SELECT second_branch, second_loop_value
  *               FROM scratch s JOIN tab o ON s.id = o.order_id;       -- P7
  *           END;
  *         END LOOP;
  *       ELSE
- *         SELECT second_branch, s.id, o.order_id
+ *         SELECT second_branch
  *           FROM scratch s JOIN tab o ON s.id = o.order_id;           -- P8
  *       END IF;
  *     END;
  *   ELSE
- *     SELECT counter_value, s.id, o.order_id
+ *     SELECT counter_value
  *       FROM scratch s JOIN tab o ON s.id = o.order_id;               -- P9
  *   END IF;
- *   SELECT counter_value, threshold_value, s.id, o.order_id
+ *   SELECT counter_value, threshold_value
  *     FROM scratch s JOIN tab o ON s.id = o.order_id;                 -- P10
  * [[suffix]]
  * }</pre>
@@ -90,7 +90,7 @@ import java.util.Objects;
  * and variable proposals, including names excluded by lexical scope. A separate, short
  * {@code SELECT | FROM tab} verifies database column metadata once. The intact model checks all
  * eleven embedded SQL statements, the first IF and WHILE model kinds, and positive variable bindings;
- * the two focused tests below also probe negative bindings using a different SQL program.
+ * the two focused binding tests project all six variables at each site to check excluded names too.
  * These are structured-parser fixtures, not executable server programs. T-SQL and Firebird use
  * their native control-flow forms in their respective dialect-family tests instead.
  */

@@ -12,4 +12,8 @@
     <artifactId>org.jkiss.dbeaver.model.datadam.test</artifactId>
     <version>1.0.4-SNAPSHOT</version>
     <packaging>eclipse-test-plugin</packaging>
+    <properties>
+        <!-- Mockito selects the mock maker once, using the first test bundle's class loader. -->
+        <test.applicationOrder>-1</test.applicationOrder>
+    </properties>
 </project>

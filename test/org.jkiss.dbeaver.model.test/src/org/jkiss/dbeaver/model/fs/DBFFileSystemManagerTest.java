@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -226,7 +226,10 @@ class DBFFileSystemManagerTest {
 
     @NotNull
     private static DBFVirtualFileSystem directFileSystem(@NotNull String name) {
-        var fs = Mockito.mock(DBFVirtualFileSystem.class, Mockito.withSettings().extraInterfaces(DBFVirtualFileSystemRoot.class));
+        // Both interfaces supply a default close() method.
+        var fs = Mockito.mock(DBFVirtualFileSystem.class, Mockito.withSettings()
+            .mockMaker(MockMakers.SUBCLASS)
+            .extraInterfaces(DBFVirtualFileSystemRoot.class));
         var root = (DBFVirtualFileSystemRoot) fs;
         Mockito.when(fs.getId()).thenReturn("account");
         Mockito.when(fs.getProviderId()).thenReturn("drive");
