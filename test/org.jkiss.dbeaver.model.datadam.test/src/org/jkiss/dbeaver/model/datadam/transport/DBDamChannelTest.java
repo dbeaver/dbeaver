@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -77,6 +77,9 @@ import java.util.function.Supplier;
 
 @Timeout(20)
 public class DBDamChannelTest extends DBeaverUnitTest {
+    private static final Duration RETRY_DELAY = Duration.ofMillis(10);
+    private static final Duration MESSAGE_TIMEOUT = Duration.ofSeconds(1);
+    private static final String CONNECT_JOB = "Connect client Dam message channel";
     private static final UUID ACCOUNT_ID = UUID.fromString("961f685b-84a7-488e-b649-25604ab160c0");
     private static final URI ENDPOINT = URI.create("wss://external.example/ws");
     private static final DDRemoteDamHandshakeRequest HELLO = new DDRemoteDamHandshakeRequest(
@@ -95,7 +98,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         var jobs = new JobChangeAdapter() {
             @Override
             public void scheduled(@NotNull IJobChangeEvent event) {
-                if (event.getJob().getName().equals("Connect client Dam message channel") && event.getDelay() > 0) {
+                if (event.getJob().getName().equals(CONNECT_JOB) && event.getDelay() > 0) {
                     retries.add(event);
                 }
             }
@@ -189,7 +192,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         Clients clients = new Clients();
         Events events = new Events();
         try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", REGISTRATION, clients,
-            Duration.ofMillis(400), Duration.ofMillis(10))) {
+            Duration.ofMillis(400), RETRY_DELAY)) {
             channel.observeState(events);
             channel.start();
             Peer peer = ready(clients, events, "desktop-session");
@@ -557,7 +560,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
                 throw new DBException(DAM_SECRET.value());
             }
             return new DDRemoteDamRegistrationRequest.Hello(hello, DAM_SECRET);
-        }, clients, Duration.ofSeconds(90), Duration.ofMillis(10))) {
+        }, clients, Duration.ofSeconds(90), RETRY_DELAY)) {
             channel.observeState(status -> states.add(status.state()));
             Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, take(states));
 
@@ -583,8 +586,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     void sendsHelloBeforeMessagesAndWaitsForReady() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
-        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", REGISTRATION, clients,
-            () -> "zh-TW", Duration.ofSeconds(90), Duration.ofMillis(10))) {
+        try (var channel = channelWithMessageTimeout(clients)) {
             channel.observeState(events);
             fails(channel.send(MESSAGE));
             channel.start();
@@ -882,7 +884,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
                 : new DDRemoteDamRegistrationRequest.Hello(newHello, newSecret);
         };
         try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", provider, clients,
-            Duration.ofSeconds(90), Duration.ofMillis(10))) {
+            Duration.ofSeconds(90), RETRY_DELAY)) {
             channel.observeState(events);
             channel.startAfterSignIn();
             Peer first = clients.next();
@@ -956,26 +958,26 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         Clients clients = new Clients();
         Events events = new Events();
         AtomicInteger calls = new AtomicInteger();
-        CountDownLatch lookingUp = new CountDownLatch(1);
+        BlockingQueue<Job> lookups = new LinkedBlockingQueue<>();
         CompletableFuture<String> oldToken = new CompletableFuture<>();
         try (var channel = channel(clients, resource -> {
             if (calls.incrementAndGet() == 1) {
-                lookingUp.countDown();
+                lookups.add(Job.getJobManager().currentJob());
                 return oldToken.join();
             }
             return "current-token";
         })) {
             channel.observeState(events);
             channel.start();
-            Assertions.assertTrue(lookingUp.await(3, TimeUnit.SECONDS));
+            final Job firstLookup = take(lookups);
             channel.pause();
             channel.start();
             Peer current = ready(clients, events, "current");
             Assertions.assertEquals("Bearer current-token", current.headers.get("Authorization"));
 
             oldToken.complete("old-token");
-
-            clients.expectNoAttempt();
+            Assertions.assertTrue(firstLookup.join(3_000, null));
+            Assertions.assertTrue(clients.attempts.isEmpty());
             Assertions.assertEquals(2, calls.get());
             Mockito.verify(current.client, Mockito.never()).close();
         } finally {
@@ -1039,14 +1041,14 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     void unavailableAuthorizationSuspendsUntilExplicitStart() throws Exception {
         Clients clients = new Clients();
         AtomicReference<String> token = new AtomicReference<>();
-        CountDownLatch lookedUp = new CountDownLatch(1);
+        BlockingQueue<Job> lookups = new LinkedBlockingQueue<>();
         try (var channel = channel(clients, resource -> {
-            String value = token.get();
-            lookedUp.countDown();
-            return value;
+            lookups.add(Job.getJobManager().currentJob());
+            return token.get();
         })) {
             channel.start();
-            Assertions.assertTrue(lookedUp.await(3, TimeUnit.SECONDS));
+            Assertions.assertTrue(take(lookups).join(3_000, null));
+            Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
             clients.expectNoAttempt();
             token.set("new-token");
             channel.start();
@@ -1196,8 +1198,12 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Peer failed = clients.next();
             failed.handshake.completeExceptionally(new IOException("Offline"));
             Mockito.verify(failed.client, Mockito.timeout(3_000)).close();
+            Job retry = Arrays.stream(Job.getJobManager().find(null))
+                .filter(job -> CONNECT_JOB.equals(job.getName()) && job.getState() == Job.SLEEPING)
+                .findFirst().orElseThrow();
             channel.pause();
-            clients.expectNoAttempt();
+            Assertions.assertEquals(Job.NONE, retry.getState());
+            Assertions.assertTrue(clients.attempts.isEmpty());
             channel.start();
             ready(clients, events, "resumed");
         }
@@ -1246,13 +1252,13 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     void readyDeadlineClosesHandshakeAndRetriesWithoutDisconnectEvent() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
-        try (var channel = channel(clients, resource -> "token")) {
+        try (var channel = channelWithMessageTimeout(clients)) {
             channel.observeState(events);
             channel.start();
             Peer silent = clients.next();
             silent.open();
             silent.nextSent();
-            Mockito.verify(silent.socket, Mockito.timeout(12_000).atLeastOnce()).abort();
+            Mockito.verify(silent.socket, Mockito.timeout(3_000).atLeastOnce()).abort();
             Assertions.assertTrue(events.connected.isEmpty());
             Assertions.assertTrue(events.disconnected.isEmpty());
             ready(clients, events, "after-timeout");
@@ -1539,7 +1545,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     void stalledSendHasADeadlineAndDoesNotRetainQueuedMessages() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
-        try (var channel = channel(clients, resource -> "token")) {
+        try (var channel = channelWithMessageTimeout(clients)) {
             channel.observeState(events);
             channel.start();
             Peer peer = ready(clients, events, "stalled-send");
@@ -1547,7 +1553,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             CompletionStage<Void> first = channel.send(MESSAGE);
             peer.nextSent();
             CompletionStage<Void> second = channel.send(MESSAGE);
-            Assertions.assertThrows(ExecutionException.class, () -> first.toCompletableFuture().get(12, TimeUnit.SECONDS));
+            fails(first);
             fails(second);
             Assertions.assertEquals("stalled-send", take(events.disconnected).damSessionId());
             resumed(clients, events, "stalled-send");
@@ -1691,7 +1697,13 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         @NotNull DBDamChannel.TokenProvider tokens
     ) throws DBException {
         return new DBDamChannel(ENDPOINT, HELLO, tokens, REGISTRATION, clients,
-            Duration.ofSeconds(90), Duration.ofMillis(10));
+            Duration.ofSeconds(90), RETRY_DELAY);
+    }
+
+    @NotNull
+    private static DBDamChannel channelWithMessageTimeout(@NotNull Clients clients) throws DBException {
+        return new DBDamChannel(ENDPOINT, HELLO, resource -> "token", REGISTRATION, clients,
+            () -> "zh-TW", Duration.ofSeconds(90), RETRY_DELAY, MESSAGE_TIMEOUT);
     }
 
     @NotNull
@@ -1842,7 +1854,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         }
 
         private void expectNoAttempt() throws InterruptedException {
-            Assertions.assertNull(attempts.poll(1_500, TimeUnit.MILLISECONDS));
+            // Allow several retry intervals for the connection job to reach the mock client.
+            Assertions.assertNull(attempts.poll(RETRY_DELAY.toMillis() * 10, TimeUnit.MILLISECONDS));
         }
     }
 

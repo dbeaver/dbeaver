@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -59,9 +59,17 @@ import static org.mockito.Mockito.when;
 
 public class RequestResult {
     private final DBPDataSource dataSource;
+    private final SQLCompletionContext context;
 
     public RequestResult(@NotNull DBPDataSource dataSource) {
         this.dataSource = dataSource;
+        DBCExecutionContext executionContext = mock(DBCExecutionContext.class);
+        when(executionContext.getDataSource()).thenReturn(dataSource);
+        SQLSyntaxManager syntaxManager = new SQLSyntaxManager();
+        syntaxManager.init(dataSource.getSQLDialect(), dataSource.getContainer().getPreferenceStore());
+        SQLRuleManager ruleManager = new SQLRuleManager(syntaxManager);
+        ruleManager.loadRules(dataSource, false);
+        this.context = new CompletionContext(dataSource, syntaxManager, ruleManager, executionContext);
     }
 
     @NotNull
@@ -94,10 +102,20 @@ public class RequestResult {
         return proposalStrings(r);
     }
 
+    @NotNull
+    public Set<String> requestNewStrings(@NotNull PreparedQuery query, int offset) throws DBException {
+        return proposalStrings(completeAt(query, offset));
+    }
+
     /** Semantic proposals for a caret in one query, including their item kinds. */
     @NotNull
     public List<? extends SQLQueryCompletionProposal> requestNewProposals(@NotNull String sql) throws DBException {
         return this.requestNewInternal(sql, true).getSecond();
+    }
+
+    @NotNull
+    public List<? extends SQLQueryCompletionProposal> requestNewProposals(@NotNull PreparedQuery query, int offset) throws DBException {
+        return completeAt(query, offset).getSecond();
     }
 
     /** An unchanged query model can serve completion at multiple offsets without being parsed again. */
@@ -110,26 +128,21 @@ public class RequestResult {
 
     @NotNull
     public PreparedQuery prepareQuery(@NotNull String text) {
-        SQLCompletionRequest request = this.prepareCompletionRequest(text + "|", true);
+        SQLCompletionRequest request = this.prepareCompletionRequest(text, text.length(), true);
         return this.recognizeQuery(request, new VoidProgressMonitor());
     }
 
     @NotNull
-    public List<? extends SQLQueryCompletionProposal> requestNewProposals(@NotNull PreparedQuery query, int offset) throws DBException {
+    private Pair<SQLCompletionRequest, List<? extends SQLQueryCompletionProposal>> completeAt(
+        @NotNull PreparedQuery query,
+        int offset
+    ) throws DBException {
         if (offset < 0 || offset > query.text().length()) {
             throw new IllegalArgumentException("Completion offset is outside the prepared query");
         }
-        String marked = query.text().substring(0, offset) + "|" + query.text().substring(offset);
-        SQLCompletionRequest request = this.prepareCompletionRequest(marked, true);
+        SQLCompletionRequest request = this.prepareCompletionRequest(query.text(), offset, true);
         Assertions.assertEquals(query.text(), request.getActiveQuery().getText());
-        SQLQueryCompletionAnalyzer analyzer = getSqlQueryCompletionAnalyzer(query.text(), query.model(), request,
-            request.getContext().getDataSource().getSQLDialect());
-        try {
-            analyzer.run(new VoidProgressMonitor());
-        } catch (InvocationTargetException | InterruptedException e) {
-            throw new DBException("Error while preparing completion proposals", e);
-        }
-        return analyzer.getResult();
+        return complete(request, query.model(), new VoidProgressMonitor());
     }
 
     /** Semantic proposals for a caret in a script, preserving the active statement's document offset. */
@@ -241,10 +254,17 @@ public class RequestResult {
         boolean simpleMode
     ) throws DBException {
         final SQLCompletionRequest request = prepareCompletionRequest(sql, simpleMode);
-        final String queryText = request.getActiveQuery().getText();
         final DBRProgressMonitor monitor = new VoidProgressMonitor();
+        return complete(request, this.recognizeQuery(request, monitor).model(), monitor);
+    }
 
-        SQLQueryModel queryModel = this.recognizeQuery(request, monitor).model();
+    @NotNull
+    private static Pair<SQLCompletionRequest, List<? extends SQLQueryCompletionProposal>> complete(
+        @NotNull SQLCompletionRequest request,
+        @NotNull SQLQueryModel queryModel,
+        @NotNull DBRProgressMonitor monitor
+    ) throws DBException {
+        String queryText = request.getActiveQuery().getText();
         SQLDialect dialect = request.getContext().getDataSource().getSQLDialect();
         final SQLQueryCompletionAnalyzer analyzer = getSqlQueryCompletionAnalyzer(queryText, queryModel, request, dialect);
         try {
@@ -308,44 +328,16 @@ public class RequestResult {
 
     @NotNull
     private SQLCompletionRequest prepareCompletionRequest(@NotNull String sql, boolean simpleMode) {
-        final DBCExecutionContext executionContext = mock(DBCExecutionContext.class);
-        when(executionContext.getDataSource()).thenReturn(dataSource);
-
-        final SQLSyntaxManager syntaxManager = new SQLSyntaxManager();
-        syntaxManager.init(dataSource.getSQLDialect(), dataSource.getContainer().getPreferenceStore());
-
-        final SQLRuleManager ruleManager = new SQLRuleManager(syntaxManager);
-        ruleManager.loadRules(dataSource, false);
-
-        final Pair<String, Integer> cursor = getCursorFromQuery(sql);
-
-        final Document document = new Document();
-        document.set(cursor.getFirst());
-
-        final SQLCompletionContext context = new CompletionContext(
-            dataSource,
-            syntaxManager,
-            ruleManager,
-            executionContext
-        );
-
-        final SQLCompletionRequest request = new SQLCompletionRequest(
-            context,
-            document,
-            cursor.getSecond(),
-            new SQLQuery(context.getDataSource(), cursor.getFirst()),
-            simpleMode
-        );
-        return request;
-    }
-
-    @NotNull
-    private static Pair<String, Integer> getCursorFromQuery(@NotNull String sql) {
         final int cursor = sql.indexOf('|');
         if (cursor < 0) {
             throw new IllegalArgumentException("Can't locate cursor in query");
         }
-        return new Pair<>(sql.substring(0, cursor) + sql.substring(cursor + 1), cursor);
+        return prepareCompletionRequest(sql.substring(0, cursor) + sql.substring(cursor + 1), cursor, simpleMode);
+    }
+
+    @NotNull
+    private SQLCompletionRequest prepareCompletionRequest(@NotNull String text, int offset, boolean simpleMode) {
+        return new SQLCompletionRequest(context, new Document(text), offset, new SQLQuery(dataSource, text), simpleMode);
     }
 
     private static class CompletionContext implements SQLCompletionContext {

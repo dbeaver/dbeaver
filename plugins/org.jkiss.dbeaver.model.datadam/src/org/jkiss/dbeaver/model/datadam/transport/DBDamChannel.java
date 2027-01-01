@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -75,8 +75,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private static final int MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
     private static final int MAX_PENDING_MESSAGES = 64;
     private static final long CONNECT_TIMEOUT_MILLIS = 30_000;
-    private static final long READY_TIMEOUT_MILLIS = 10_000;
-    private static final long SEND_TIMEOUT_MILLIS = 10_000;
+    private static final Duration MESSAGE_TIMEOUT = Duration.ofSeconds(10);
     private static final long CLOSE_TIMEOUT_MILLIS = 1_000;
     private static final Duration HEARTBEAT_TIMEOUT = Duration.ofSeconds(90);
     private static final long RETRY_MILLIS = 5_000;
@@ -96,6 +95,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private final Supplier<String> uiLanguageTag;
     private final Duration heartbeatTimeout;
     private final long retryDelayMillis;
+    private final long messageTimeoutMillis;
     private final List<Registration<DDRemoteDamMessageListener>> messageListeners = new ArrayList<>();
     private final List<StateObservation> stateObservers = new ArrayList<>();
     private final ChannelJob delivery = new ChannelJob("Deliver Desktop messages", this::deliver);
@@ -175,7 +175,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @NotNull Duration retryDelay
     ) throws DBException {
         this(endpoint, hello, tokens, registrations, clients, DBDamChannel::getWorkbenchLanguageTag,
-            heartbeatTimeout, retryDelay);
+            heartbeatTimeout, retryDelay, MESSAGE_TIMEOUT);
     }
 
     DBDamChannel(
@@ -186,7 +186,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @NotNull Supplier<BaseWebSocketClient> clients,
         @NotNull Supplier<String> uiLanguageTag,
         @NotNull Duration heartbeatTimeout,
-        @NotNull Duration retryDelay
+        @NotNull Duration retryDelay,
+        @NotNull Duration messageTimeout
     ) throws DBException {
         DDEndpoints.requireSecureWebSocketTransport(endpoint);
         this.endpoint = endpoint;
@@ -198,6 +199,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         this.uiLanguageTag = uiLanguageTag;
         this.heartbeatTimeout = heartbeatTimeout;
         this.retryDelayMillis = retryDelay.toMillis();
+        this.messageTimeoutMillis = messageTimeout.toMillis();
         if (DDRemoteDamProtocol.encodeHandshakeRequest(hello).getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
             throw new DBException("Desktop hello exceeds the message size limit");
         }
@@ -606,7 +608,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             }
             attempt.socket = socket;
             monitor.opened();
-            attempt.readyDeadline.schedule(READY_TIMEOUT_MILLIS);
+            attempt.readyDeadline.schedule(messageTimeoutMillis);
             attempt.lastActivityNanos = System.nanoTime();
             if (heartbeatTimeout.isPositive()) {
                 attempt.idleCheck.schedule(Math.max(1, heartbeatTimeout.toMillis()));
@@ -648,7 +650,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                     throw new DBException("Desktop socket is unavailable");
                 }
                 sentBytes = outgoing.frame.bytes();
-                outgoing.frame.send(socket).get(SEND_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+                outgoing.frame.send(socket).get(messageTimeoutMillis, TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 finish(attempt, true);
                 Thread.currentThread().interrupt();
