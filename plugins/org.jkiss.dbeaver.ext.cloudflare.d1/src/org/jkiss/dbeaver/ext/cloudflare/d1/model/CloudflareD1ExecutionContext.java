@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.cloudflare.d1.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.cloudflare.d1.CloudflareD1ConnectionSettings;
 import org.jkiss.dbeaver.ext.generic.model.GenericCatalog;
 import org.jkiss.dbeaver.ext.generic.model.GenericExecutionContext;
 import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
@@ -39,6 +40,7 @@ final class CloudflareD1ExecutionContext extends GenericExecutionContext {
     private static final String URL_PREFIX = "jdbc:dbeaver:d1://";
     private final String databaseId;
     private String catalogName;
+    private String databaseScope;
 
     CloudflareD1ExecutionContext(@NotNull JDBCRemoteInstance instance, @NotNull String purpose) {
         super(instance, purpose);
@@ -58,7 +60,13 @@ final class CloudflareD1ExecutionContext extends GenericExecutionContext {
             configuration.setDatabaseName(this.databaseId);
             configuration.setUrl(URL_PREFIX + this.databaseId);
         }
+        databaseScope = configuration.getProperty(CloudflareD1ConnectionSettings.DATABASE_IDS);
         return configuration;
+    }
+
+    void closeCatalogConnection() {
+        // Keep the editor context registered so it can open a new connection on demand.
+        disconnect(false);
     }
 
     @Nullable
@@ -109,6 +117,13 @@ final class CloudflareD1ExecutionContext extends GenericExecutionContext {
             throw new DBCException("This context belongs to another D1 database");
         }
         GenericCatalog previous = this.getDefaultCatalog();
+        // The JDBC driver reads the database filter at connect time. Apply changes only to the context switching catalogs.
+        var configuration = getDataSource().getContainer().getActualConnectionConfiguration();
+        if (databaseId == null && isConnected() &&
+            !Objects.equals(databaseScope, configuration.getProperty(CloudflareD1ConnectionSettings.DATABASE_IDS))) {
+            closeCatalogConnection();
+            connect(monitor, null, null, null, false);
+        }
         try (JDBCSession session = openSession(monitor, DBCExecutionPurpose.UTIL, "Select D1 database")) {
             session.setCatalog(catalog.getName());
             this.catalogName = catalog.getName();

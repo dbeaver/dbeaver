@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,8 @@
  */
 package org.jkiss.dbeaver.ext.cloudflare.d1.model;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.cloudflare.d1.CloudflareD1ConnectionSettings;
 import org.jkiss.dbeaver.ext.cloudflare.d1.internal.CloudflareD1ModelMessages;
@@ -24,10 +26,12 @@ import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.sqlite.model.SQLiteTable;
 import org.jkiss.dbeaver.ext.sqlite.model.SQLiteTableForeignKey;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
+import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
 import org.jkiss.dbeaver.model.qm.QMUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -41,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.osgi.framework.FrameworkUtil;
 
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 
@@ -120,6 +125,69 @@ public class CloudflareD1CatalogTest {
         var original = new DBPConnectionConfiguration();
         original.setDatabaseName("configured-id");
         Assertions.assertEquals("first-id", pinned.prepareConfiguration(original).getDatabaseName());
+    }
+
+    @Test
+    void changingScopeReopensOnlyTheContextSelectingTheNewCatalog() throws Exception {
+        var monitor = new VoidProgressMonitor();
+        var configuration = new DBPConnectionConfiguration();
+        CloudflareD1ConnectionSettings.save(configuration, "initial-id", true, "");
+        var container = Mockito.mock(DBPDataSourceContainer.class, Mockito.RETURNS_DEEP_STUBS);
+        Mockito.when(container.getConnectionConfiguration()).thenReturn(configuration);
+        Mockito.when(container.getActualConnectionConfiguration()).thenReturn(configuration);
+        var source = Mockito.mock(CatalogDataSource.class, Mockito.CALLS_REAL_METHODS);
+        Mockito.doReturn(container).when(source).getContainer();
+        Mockito.doReturn("D1").when(source).getName();
+        Mockito.doReturn(true).when(source).closeConnection(Mockito.any(), Mockito.anyString(), Mockito.anyBoolean());
+        var instance = new JDBCRemoteInstance(source) {};
+        var main = new CloudflareD1ExecutionContext(instance, "Main");
+        var editor = new CloudflareD1ExecutionContext(instance, "Editor");
+        var created = Mockito.mock(CloudflareD1Catalog.class);
+        Mockito.when(created.getDataSource()).thenReturn(source);
+        Mockito.when(created.getName()).thenReturn("created");
+        Mockito.doReturn(created).when(source).getCatalog("created");
+        try {
+            main.connect(monitor);
+            editor.connect(monitor);
+            Connection original = main.getConnection(monitor);
+            Connection other = editor.getConnection(monitor);
+            CloudflareD1ConnectionSettings.save(configuration, "initial-id", true, "created-id");
+
+            main.setDefaultCatalog(monitor, created, null);
+
+            Connection replacement = main.getConnection(monitor);
+            Assertions.assertNotSame(original, replacement);
+            Mockito.verify(replacement).setCatalog("created");
+            Assertions.assertSame(other, editor.getConnection(monitor));
+            Assertions.assertEquals(2, instance.getAllContexts().length);
+
+            main.setDefaultCatalog(monitor, created, null);
+            Assertions.assertSame(replacement, main.getConnection(monitor));
+        } finally {
+            instance.shutdown(monitor);
+        }
+    }
+
+    public static class CatalogDataSource extends CloudflareD1DataSource {
+        private CatalogDataSource(@NotNull DBRProgressMonitor monitor, @NotNull DBPDataSourceContainer container) throws DBException {
+            super(monitor, container, new CloudflareD1MetaModel());
+        }
+
+        @NotNull
+        @Override
+        protected Connection openConnection(
+            @NotNull DBRProgressMonitor monitor, @Nullable JDBCExecutionContext context, @NotNull String purpose
+        ) throws DBCException {
+            var d1 = Assertions.assertInstanceOf(CloudflareD1ExecutionContext.class, context);
+            d1.prepareConfiguration(getContainer().getActualConnectionConfiguration());
+            Connection connection = Mockito.mock(Connection.class);
+            try {
+                Mockito.when(connection.getAutoCommit()).thenReturn(true);
+            } catch (SQLException e) {
+                throw new DBCException(e, d1);
+            }
+            return connection;
+        }
     }
 
     @Test
