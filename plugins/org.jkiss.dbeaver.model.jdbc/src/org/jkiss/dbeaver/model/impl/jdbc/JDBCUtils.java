@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -461,53 +461,58 @@ public class JDBCUtils {
         return value == null ? null : value.trim();
     }
 
-    public static boolean isConnectionAlive(DBPDataSource dataSource, Connection connection) {
-        try {
-            if (connection == null || connection.isClosed()) {
-                return false;
-            }
-        } catch (SQLException e) {
-            log.debug(e);
+    public static boolean isConnectionAlive(@NotNull DBPDataSource dataSource, @Nullable Connection connection) {
+        if (connection == null) {
             return false;
         }
 
-        // Check for active tasks. Do not run ping if there is active task
-        for (DBPDataSourceTask task : dataSource.getContainer().getTasks()) {
-            if (task.isActiveTask()) {
+        DBPDataSourceContainer container = dataSource.getContainer();
+        int timeout = container.getPreferenceStore().getInt(ModelPreferences.CONNECTION_VALIDATION_TIMEOUT);
+        boolean[] valid = {false};
+        // Even isClosed() can block behind driver I/O. Allow two extra seconds for the driver timeout to fire.
+        boolean finished = RuntimeUtils.runTask(monitor -> {
+            try {
+                valid[0] = !connection.isClosed() && (hasActiveTasks(container) || pingConnection(dataSource, connection, timeout));
+            } catch (SQLException | RuntimeException e) {
+                log.debug("Connection validation failed", e);
+            }
+        }, "Ping connection " + container.getName(), timeout + 2000L, true);
+        if (!finished) {
+            // A query started during the ping may be holding the driver lock. Leave it alone until the next check.
+            return hasActiveTasks(container);
+        }
+        return valid[0];
+    }
+
+    private static boolean hasActiveTasks(@NotNull DBPDataSourceContainer container) {
+        return container.getTasks().stream().anyMatch(DBPDataSourceTask::isActiveTask);
+    }
+
+    private static boolean pingConnection(
+        @NotNull DBPDataSource dataSource,
+        @NotNull Connection connection,
+        int timeout
+    ) throws SQLException {
+        String testSQL = dataSource.getSQLDialect().getTestSQL();
+        if (!CommonUtils.isEmpty(testSQL)) {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(testSQL);
                 return true;
             }
         }
-
-        // Run ping query
-        final String testSQL = dataSource.getSQLDialect().getTestSQL();
-        int invalidateTimeout = dataSource.getContainer().getPreferenceStore().getInt(ModelPreferences.CONNECTION_VALIDATION_TIMEOUT);
-
-        // Invalidate in non-blocking task.
-        // Timeout is CONNECTION_VALIDATION_TIMEOUT + 2 seconds
-        // isValid is true by default. Otherwise it may cause issues with long-running queries
-        final boolean[] isValid = new boolean[] { true };
-        RuntimeUtils.runTask(monitor -> {
-            try {
-                if (!CommonUtils.isEmpty(testSQL)) {
-                    // Execute test SQL
-                    try (Statement dbStat = connection.createStatement()) {
-                        dbStat.execute(testSQL);
-                    }
-                } else {
-                    try {
-                        // isValid takes seconds, the preference is in milliseconds (rounded up, at least 1 s)
-                        isValid[0] = connection.isValid(Math.max(1, (int) ((invalidateTimeout + 999L) / 1000)));
-                    } catch (Throwable e) {
-                        // isValid may be unsupported by driver
-                        // Let's try to read table list
-                        connection.getMetaData().getTables(null, null, "DBEAVERFAKETABLENAMEFORPING", null);
-                    }
-                }
-            } catch (SQLException e) {
-                isValid[0] = false;
+        try {
+            // isValid takes seconds, the preference is in milliseconds (rounded up, at least 1 s).
+            return connection.isValid(Math.max(1, (int) ((timeout + 999L) / 1000)));
+        } catch (SQLException e) {
+            if (!isFeatureNotSupportedError(dataSource, e)) {
+                throw e;
             }
-        }, "Ping connection " + dataSource.getContainer().getName(), invalidateTimeout + 2000, true);
-        return isValid[0];
+        } catch (AbstractMethodError | UnsupportedOperationException e) {
+            // Older JDBC drivers may not implement isValid.
+        }
+        try (ResultSet ignored = connection.getMetaData().getTables(null, null, "DBEAVERFAKETABLENAMEFORPING", null)) {
+            return true;
+        }
     }
 
     public static void scrollResultSet(ResultSet dbResult, long offset, boolean forceFetch) throws SQLException {
