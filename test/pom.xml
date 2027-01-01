@@ -54,6 +54,8 @@
     <profiles>
         <profile>
             <id>aggregate-tests</id>
+            <!-- Keep activation in sync with the plugin modules in ../pom.xml. -->
+            <activation><property><name>!test</name></property></activation>
             <properties>
                 <test.applicationId>dbeaver-ce</test.applicationId>
             </properties>

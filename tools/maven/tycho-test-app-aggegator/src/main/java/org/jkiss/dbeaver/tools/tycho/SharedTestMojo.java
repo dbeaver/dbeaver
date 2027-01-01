@@ -92,7 +92,7 @@ public class SharedTestMojo extends AbstractMojo {
             return;
         }
         if (test != null) {
-            throw new MojoExecutionException("Use the default Tycho test profile for -Dtest");
+            throw new MojoExecutionException("Remove -Paggregate-tests when selecting tests with -Dtest");
         }
         List<MavenProject> modules = session.getProjects().stream()
             .filter(p -> applicationId.equals(p.getProperties().getProperty("test.applicationId")))

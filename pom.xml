@@ -119,6 +119,8 @@
     <profiles>
         <profile>
             <id>aggregate-tests</id>
+            <!-- Use -P-aggregate-tests for isolated runs. A -Dtest filter also selects Tycho Surefire. -->
+            <activation><property><name>!test</name></property></activation>
             <modules>
                 <module>../dbeaver-common/root</module>
                 <module>tools/maven/tycho-test-app-aggegator</module>
