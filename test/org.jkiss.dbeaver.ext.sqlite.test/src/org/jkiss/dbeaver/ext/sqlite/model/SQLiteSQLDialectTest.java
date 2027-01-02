@@ -16,11 +16,15 @@
  */
 package org.jkiss.dbeaver.ext.sqlite.model;
 
+import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBValueFormatting;
+import org.jkiss.dbeaver.model.data.DBDDisplayFormat;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 
 public class SQLiteSQLDialectTest extends DBeaverUnitTest {
 
@@ -43,5 +47,14 @@ public class SQLiteSQLDialectTest extends DBeaverUnitTest {
         Assertions.assertEquals("'NaN'", dialect.escapeScriptValue(mockAttribute, Float.POSITIVE_INFINITY - Float.POSITIVE_INFINITY, ""));
         Assertions.assertEquals("'NaN'", dialect.escapeScriptValue(mockAttribute, Double.NaN, ""));
         Assertions.assertEquals("'NaN'", dialect.escapeScriptValue(mockAttribute, Double.NEGATIVE_INFINITY * 0, ""));
+    }
+
+    @Test
+    public void formatBinaryValueAsBlobLiteral() {
+        final SQLiteSQLDialect dialect = new SQLiteSQLDialect();
+        DBPDataSource dataSource = Mockito.mock(DBPDataSource.class);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(dialect);
+        byte[] value = {0x00, 0x7F, 0x13, (byte) 0x8C};
+        Assertions.assertEquals("x'007F138C'", DBValueFormatting.formatBinaryString(dataSource, value, DBDDisplayFormat.NATIVE));
     }
 }
