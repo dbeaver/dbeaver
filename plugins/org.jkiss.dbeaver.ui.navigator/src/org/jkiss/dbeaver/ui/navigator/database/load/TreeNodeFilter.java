@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ui.navigator.database.load;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.viewers.IToolTipProvider;
+import org.eclipse.swt.widgets.Shell;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
@@ -31,7 +32,7 @@ import org.jkiss.dbeaver.ui.navigator.actions.NavigatorHandlerFilterConfig;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorTree;
 
 /**
- * A special node shown when a filter is applied to a parent node
+ * Filter settings of a filtered parent node, used by {@link TreeNodeFilterSearch}
  */
 public class TreeNodeFilter extends ContextMenuTreeNodeSpecial implements IToolTipProvider {
     
@@ -86,13 +87,17 @@ public class TreeNodeFilter extends ContextMenuTreeNodeSpecial implements IToolT
     }
 
     public void configureFilters(@NotNull DatabaseNavigatorTree navigatorTree) {
+        configureFilters(navigatorTree.getShell(), getParent());
+    }
+
+    public static void configureFilters(@NotNull Shell shell, @NotNull DBNNode node) {
         // Managers cannot filter some nodes (databases specifically)
-        if (getParent() instanceof DBNDatabaseNode dbNode && canNodeBeFilteredByUser(dbNode)) {
-            NavigatorHandlerFilterConfig.configureFilters(navigatorTree.getShell(), dbNode);
+        if (node instanceof DBNDatabaseNode dbNode && canNodeBeFilteredByUser(dbNode)) {
+            NavigatorHandlerFilterConfig.configureFilters(shell, dbNode);
         }
     }
 
-    private boolean canNodeBeFilteredByUser(@NotNull DBNDatabaseNode dbNode) {
+    private static boolean canNodeBeFilteredByUser(@NotNull DBNDatabaseNode dbNode) {
         UIServiceFilterConfig serviceFilterConfig = DBWorkbench.findService(UIServiceFilterConfig.class);
         return serviceFilterConfig == null || serviceFilterConfig.canBeFilteredByUser(dbNode);
     }

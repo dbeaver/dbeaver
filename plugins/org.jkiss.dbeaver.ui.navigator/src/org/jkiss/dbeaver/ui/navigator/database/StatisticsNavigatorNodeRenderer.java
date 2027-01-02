@@ -70,7 +70,6 @@ import java.util.Map;
 public class StatisticsNavigatorNodeRenderer extends DefaultNavigatorNodeRenderer {
     private static final Log log = Log.getLog(StatisticsNavigatorNodeRenderer.class);
 
-    private static final int ELEMENT_MARGIN = 3;
     private static final int PERCENT_FILL_WIDTH = 50;
 
     // Disabled because of performance and a couple of glitches
@@ -104,6 +103,8 @@ public class StatisticsNavigatorNodeRenderer extends DefaultNavigatorNodeRendere
 
         Rectangle client = getClientArea(tree);
         Rectangle item = getItemBounds(client, (TreeItem) event.item);
+        // Filter icon is drawn by the default renderer at the right edge, keep it free
+        excludeFilterIcon(node, tree, (TreeItem) event.item, client, item);
 
         boolean hovering = (event.detail & SWT.HOT) != 0;
 
@@ -318,28 +319,28 @@ public class StatisticsNavigatorNodeRenderer extends DefaultNavigatorNodeRendere
         bounds.width -= extent.x;
     }
 
-    @NotNull
-    private static Rectangle getClientArea(@NotNull Tree tree) {
-        Rectangle client = tree.getClientArea();
-        client.x += ELEMENT_MARGIN;
-        client.width -= ELEMENT_MARGIN * 2;
-        return client;
-    }
-
-    @NotNull
-    private static Rectangle getItemBounds(@NotNull Rectangle client, @NotNull TreeItem item) {
-        Rectangle bounds = item.getBounds();
-        return new Rectangle(
-            client.x + bounds.x + bounds.width,
-            bounds.y,
-            client.width - bounds.x - bounds.width,
-            bounds.height
-        );
+    private static void excludeFilterIcon(
+        @NotNull DBNNode node,
+        @NotNull Tree tree,
+        @NotNull TreeItem treeItem,
+        @NotNull Rectangle client,
+        @NotNull Rectangle item
+    ) {
+        Rectangle filterIcon = getFilterIconBounds(node, tree, treeItem);
+        if (filterIcon != null) {
+            int width = filterIcon.width + ELEMENT_MARGIN;
+            client.width -= width;
+            item.width -= width;
+        }
     }
 
     @Nullable
     @Override
     public String getToolTipText(@NotNull DBNNode node, @NotNull Tree tree, @NotNull Event event) {
+        String filterToolTip = super.getToolTipText(node, tree, event);
+        if (filterToolTip != null) {
+            return filterToolTip;
+        }
         if (node instanceof DBNDatabaseNode dbNode) {
             if (isOverObjectStatistics(dbNode, tree, event)) {
                 DBSObject object = dbNode.getObject();
@@ -372,6 +373,7 @@ public class StatisticsNavigatorNodeRenderer extends DefaultNavigatorNodeRendere
 
     @Override
     public void performAction(DBNNode node, Tree tree, Event event, boolean defaultAction) {
+        super.performAction(node, tree, event, defaultAction);
         if (DBWorkbench.getPlatform().getPreferenceStore().getBoolean(NavigatorPreferences.NAVIGATOR_SHOW_NODE_ACTIONS)) {
             // Detect active action
             INavigatorNodeActionHandler overActionButton = getActionButton(node, tree, event);
@@ -384,7 +386,10 @@ public class StatisticsNavigatorNodeRenderer extends DefaultNavigatorNodeRendere
     @Nullable
     @Override
     public Cursor getCursor(@NotNull DBNNode node, @NotNull Tree tree, @NotNull Event event) {
-        if (node instanceof DBNDataSource n && isOverActionButton(n, tree, event)) {
+        Cursor filterCursor = super.getCursor(node, tree, event);
+        if (filterCursor != null) {
+            return filterCursor;
+        } else if (node instanceof DBNDataSource n && isOverActionButton(n, tree, event)) {
             return tree.getDisplay().getSystemCursor(SWT.CURSOR_HAND);
         } else if (node instanceof DBNDatabaseNode n && isOverObjectStatistics(n, tree, event)) {
             return tree.getDisplay().getSystemCursor(SWT.CURSOR_HELP);
@@ -417,6 +422,7 @@ public class StatisticsNavigatorNodeRenderer extends DefaultNavigatorNodeRendere
         Rectangle client = getClientArea(tree);
         client.y = bounds.y;
         client.height = bounds.height;
+        excludeFilterIcon(node, tree, item, client, getItemBounds(client, item));
 
         for (int i = actions.size() - 1; i >= 0; i--) {
             INavigatorNodeActionHandler action = actions.get(i);
@@ -453,6 +459,7 @@ public class StatisticsNavigatorNodeRenderer extends DefaultNavigatorNodeRendere
 
         Rectangle client = getClientArea(tree);
         Rectangle item = getItemBounds(client, treeItem);
+        excludeFilterIcon(node, tree, treeItem, client, item);
 
         return event.x < item.x + item.width
             && event.x >= item.x + item.width - PERCENT_FILL_WIDTH

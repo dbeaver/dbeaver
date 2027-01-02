@@ -30,6 +30,7 @@ import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.ui.PlatformUI;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
@@ -112,6 +113,15 @@ public class DatabaseNavigatorLabelProvider extends ColumnLabelProvider implemen
 
     @Override
     public String getText(Object obj) {
+        String text = getTextForSearch(obj);
+        if (isFilteredElement(obj)) {
+            text += " (" + UINavigatorMessages.navigator_nodes_filtered_by_settings_text + ")";
+        }
+        return text;
+    }
+
+    @NotNull
+    String getTextForSearch(@Nullable Object obj) {
         String text = null;
         if (obj instanceof ILabelProvider labelProvider) {
             text = labelProvider.getText(obj);
@@ -126,13 +136,7 @@ public class DatabaseNavigatorLabelProvider extends ColumnLabelProvider implemen
         } else if (obj != null) {
             text = obj.toString();
         }
-        if (text == null) {
-            text = "?";
-        }
-        if (isFilteredElement(obj)) {
-            text += " (...)";
-        }
-        return text;
+        return text == null ? "?" : text;
     }
 
     @Override
@@ -206,21 +210,18 @@ public class DatabaseNavigatorLabelProvider extends ColumnLabelProvider implemen
         if (!DBWorkbench.getPlatform().getPreferenceStore().getBoolean(NavigatorPreferences.NAVIGATOR_SHOW_TOOLTIPS)) {
             return null;
         }
-        if (element instanceof DBNDataSource dbnDataSource) {
-            {
-                Tree treeControl = tree.getViewer().getTree();
-                Point cursorLocation = Display.getCurrent().getCursorLocation();
-                Point treeLocation = treeControl.toControl(cursorLocation);
-                    //treeControl.getShell().toDisplay(cursorLocation.x, cursorLocation.y);
-                Event event = new Event();
-                event.x = treeLocation.x;
-                event.y = treeLocation.y;
-                String tipText = tree.getItemRenderer().getToolTipText(dbnDataSource, treeControl, event);
-                if (tipText != null) {
-                    return tipText;
-                }
+        if (element instanceof DBNDatabaseNode databaseNode && (databaseNode instanceof DBNDataSource || databaseNode.isFiltered())) {
+            Tree treeControl = tree.getViewer().getTree();
+            Point treeLocation = treeControl.toControl(Display.getCurrent().getCursorLocation());
+            Event event = new Event();
+            event.x = treeLocation.x;
+            event.y = treeLocation.y;
+            String tipText = tree.getItemRenderer().getToolTipText(databaseNode, treeControl, event);
+            if (tipText != null) {
+                return tipText;
             }
-
+        }
+        if (element instanceof DBNDataSource dbnDataSource) {
             final DBPDataSourceContainer ds = dbnDataSource.getDataSourceContainer();
             if (ds != null) {
                 StringJoiner tooltip = new StringJoiner("\n");
