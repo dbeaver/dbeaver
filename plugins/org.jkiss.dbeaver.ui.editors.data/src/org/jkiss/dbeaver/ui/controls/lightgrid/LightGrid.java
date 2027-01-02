@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,6 +26,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPImage;
+import org.jkiss.dbeaver.ui.CompositeBorderPainter;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIElementFontStyle;
 import org.jkiss.dbeaver.ui.UIStyles;
@@ -2573,39 +2574,18 @@ public abstract class LightGrid extends Canvas {
         if (arc <= 0) {
             return;
         }
-        // Use the actual column edge, since clipping to the viewport would suggest the end of the data.
-        float radius = arc / 2f;
-        Path corners = new Path(gc.getDevice());
-        try {
-            if (columnHeadersVisible) {
-                corners.moveTo(radius, 0);
-                corners.addArc(0, 0, arc, arc, 90, 90);
-                corners.lineTo(0, 0);
-                corners.close();
-                if (!columns.isEmpty() && columnsEnd <= getDataEndX(area.width)) {
-                    corners.moveTo(columnsEnd, radius);
-                    corners.addArc(columnsEnd - arc, 0, arc, arc, 0, 90);
-                    corners.lineTo(columnsEnd, 0);
-                    corners.close();
-                }
+        Color background = getParent().getBackground();
+        if (columnHeadersVisible) {
+            CompositeBorderPainter.paintRoundedCorner(gc, 0, 0, SWT.TOP | SWT.LEFT, arc, background, null);
+            // Use the actual column edge, since clipping to the viewport would suggest the end of the data.
+            if (!columns.isEmpty() && columnsEnd <= getDataEndX(area.width)) {
+                CompositeBorderPainter.paintRoundedCorner(gc, columnsEnd, 0, SWT.TOP | SWT.RIGHT, arc, background, null);
             }
-            if (rowHeaderVisible && lastRowFullyVisible) {
-                if (rowHeaderOnRight) {
-                    corners.moveTo(area.width - radius, area.height);
-                    corners.addArc(area.width - arc, area.height - arc, arc, arc, 270, 90);
-                    corners.lineTo(area.width, area.height);
-                } else {
-                    corners.moveTo(0, area.height - radius);
-                    corners.addArc(0, area.height - arc, arc, arc, 180, 90);
-                    corners.lineTo(0, area.height);
-                }
-                corners.close();
-            }
-            gc.setAntialias(SWT.ON);
-            gc.setBackground(getParent().getBackground());
-            gc.fillPath(corners);
-        } finally {
-            corners.dispose();
+        }
+        if (rowHeaderVisible && lastRowFullyVisible) {
+            int side = rowHeaderOnRight ? SWT.RIGHT : SWT.LEFT;
+            int x = rowHeaderOnRight ? area.width : 0;
+            CompositeBorderPainter.paintRoundedCorner(gc, x, area.height, SWT.BOTTOM | side, arc, background, null);
         }
     }
 
