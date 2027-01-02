@@ -51,6 +51,7 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.properties.*;
 import org.jkiss.dbeaver.ui.*;
+import org.jkiss.dbeaver.ui.controls.CustomCheckboxCellEditor;
 import org.jkiss.dbeaver.ui.controls.ObjectViewerRenderer;
 import org.jkiss.dbeaver.ui.controls.bool.BooleanMode;
 import org.jkiss.dbeaver.ui.controls.bool.BooleanStyleDecorator;
@@ -1437,6 +1438,14 @@ public class PropertyTreeViewer extends TreeViewer {
         @Override
         public void editorValueChanged(boolean oldValidState, boolean newValidState)
         {
+            // A checkbox has no "editing in progress" state: apply its value at once, so property
+            // change listeners (e.g. SQL previews) see it without waiting for the editor to lose focus
+            if (newValidState && columnIndex != 0 && cellEditor instanceof CustomCheckboxCellEditor &&
+                cellEditor == curCellEditor && isValueChanged()
+            ) {
+                prop.propertySource.setPropertyValue(null, prop.property.getId(), cellEditor.getValue());
+                handlePropertyChange(prop);
+            }
         }
     }
 }

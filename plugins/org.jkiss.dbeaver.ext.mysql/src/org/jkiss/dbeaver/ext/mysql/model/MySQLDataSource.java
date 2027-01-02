@@ -1255,6 +1255,10 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         return !isMariaDB() && isServerVersionAtLeast(8, 0);
     }
 
+    public boolean supportsHistogramAutoUpdate() {
+        return !isMariaDB() && isServerVersionAtLeast(8, 4);
+    }
+
     public boolean supportsUserManagement() {
         return CommonUtils.getBoolean(getContainer().getDriver().getDriverParameter("supports-users"), true);
     }

@@ -77,6 +77,7 @@ public class MySQLConstants {
     public static final String META_TABLE_STATISTICS = INFO_SCHEMA_NAME + ".STATISTICS";
     public static final String META_TABLE_PARTITIONS = INFO_SCHEMA_NAME + ".PARTITIONS";
     public static final String META_TABLE_VIEWS = INFO_SCHEMA_NAME + ".VIEWS";
+    public static final String META_TABLE_COLUMN_STATISTICS = INFO_SCHEMA_NAME + ".COLUMN_STATISTICS";
 
     public static final String COL_ENGINE_NAME = "ENGINE";
     public static final String COL_ENGINE_SUPPORT = "SUPPORT";
@@ -120,6 +121,8 @@ public class MySQLConstants {
     public static final String COL_CHECK_CLAUSE = "CHECK_CLAUSE";
     
     public static final String COL_COLUMN_NAME = "COLUMN_NAME";
+    public static final String COL_HISTOGRAM = "HISTOGRAM";
+    public static final String VAR_HISTOGRAM_GENERATION_MAX_MEM_SIZE = "histogram_generation_max_mem_size";
     public static final String COL_COLUMN_KEY = "COLUMN_KEY";
     public static final String COL_DATA_TYPE = "DATA_TYPE";
     public static final String COL_CHARACTER_MAXIMUM_LENGTH = "CHARACTER_MAXIMUM_LENGTH";
