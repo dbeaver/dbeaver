@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -35,9 +35,9 @@ import org.jkiss.dbeaver.model.rm.RMConstants;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.registry.DataSourceDescriptor;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
-import org.jkiss.dbeaver.ui.internal.UIConnectionMessages;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.actions.AbstractDataSourceHandler;
+import org.jkiss.dbeaver.ui.internal.UINavigatorMessages;
 import org.jkiss.dbeaver.ui.navigator.NavigatorUtils;
 
 import java.util.Map;
@@ -85,7 +85,7 @@ public class DataSourceReadonlyHandler extends AbstractDataSourceHandler impleme
             element.setChecked(isReadonly);
         } else {
             element.setChecked(false);
-            element.setTooltip(UIConnectionMessages.dialog_connection_wizard_final_checkbox_connection_readonly);
+            element.setTooltip(UINavigatorMessages.navigator_provider_element_tooltip_datasource_read_only);
             element.setIcon(DBeaverIcons.getImageDescriptor(DBIcon.TREE_UNLOCKED));
         }
     }

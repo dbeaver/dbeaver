@@ -14,7 +14,38 @@
     </extension>
 
     <extension point="org.jkiss.dbeaver.resourceHandler">
-        <handler type="notebook" class="org.jkiss.dbeaver.ui.editors.notebook.NotebookResourceHandler"/>
+        <handler type="notebook" class="org.jkiss.dbeaver.ui.editors.notebook.NotebookResourceHandler"
+                 lazyFolder="true" folderTypeName="notebook_folder"/>
+    </extension>
+
+    <extension point="org.eclipse.ui.commands">
+        <command id="org.jkiss.dbeaver.notebook.create" name="%newNotebook" categoryId="org.jkiss.dbeaver.core.navigator"/>
+    </extension>
+
+    <extension point="org.eclipse.ui.handlers">
+        <handler commandId="org.jkiss.dbeaver.notebook.create" class="org.jkiss.dbeaver.ui.editors.notebook.CreateNotebookHandler">
+            <enabledWhen>
+                <with variable="selection">
+                    <count value="1"/>
+                    <iterate operator="and">
+                        <and>
+                            <adapt type="org.eclipse.core.resources.IFolder">
+                                <test property="org.jkiss.dbeaver.core.resource.type" value="notebook_folder"/>
+                            </adapt>
+                            <test property="org.jkiss.dbeaver.core.object.projectResourceEditable"/>
+                        </and>
+                    </iterate>
+                </with>
+            </enabledWhen>
+        </handler>
+    </extension>
+
+    <extension point="org.eclipse.ui.menus">
+        <menuContribution allPopups="false" locationURI="popup:org.eclipse.ui.popup.any?after=create">
+            <command commandId="org.jkiss.dbeaver.notebook.create" icon="icons/notebook.svg">
+                <visibleWhen checkEnabled="true"/>
+            </command>
+        </menuContribution>
     </extension>
 
     <extension point="org.eclipse.ui.editors">
