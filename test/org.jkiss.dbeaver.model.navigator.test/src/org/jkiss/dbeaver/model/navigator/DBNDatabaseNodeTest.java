@@ -16,9 +16,15 @@
  */
 package org.jkiss.dbeaver.model.navigator;
 
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPObjectWithLongId;
 import org.jkiss.dbeaver.model.DBPUniqueObject;
+import org.jkiss.dbeaver.model.app.DBPPlatform;
+import org.jkiss.dbeaver.model.app.DBPWorkspace;
+import org.jkiss.dbeaver.model.navigator.meta.DBXTreeItem;
+import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -47,5 +53,33 @@ public class DBNDatabaseNodeTest {
         Mockito.when(((DBPObjectWithLongId) object).getObjectId()).thenReturn(42L);
 
         Assertions.assertEquals("table_42", node.getNodeId());
+    }
+
+    @Test
+    public void isolatedNavigatorIgnoresFiltersWithoutChangingTheSessionNavigator() {
+        DBPPlatform platform = Mockito.mock(DBPPlatform.class);
+        DBPWorkspace workspace = Mockito.mock(DBPWorkspace.class);
+        DBNModel session = new DBNModel(platform, workspace);
+        DBNModel isolated = new DBNModel(platform, workspace) {
+            @Override
+            protected boolean isObjectFilteringEnabled() {
+                return false;
+            }
+        };
+        DBPDataSourceContainer connection = Mockito.mock(DBPDataSourceContainer.class);
+        DBSObjectFilter filter = new DBSObjectFilter();
+        filter.addExclude("users");
+        Mockito.when(connection.getObjectFilter(DBSEntity.class, null, false)).thenReturn(filter);
+        DBXTreeItem meta = Mockito.mock(DBXTreeItem.class);
+        DBNDatabaseNode parent = Mockito.mock(DBNDatabaseNode.class);
+        Mockito.when(parent.getDataSourceContainer()).thenReturn(connection);
+        Mockito.doReturn(DBSEntity.class).when(parent).getChildrenOrFolderClass(meta);
+        Mockito.when(parent.getNodeFilter(meta, false)).thenCallRealMethod();
+        Mockito.when(parent.getModel()).thenReturn(session, isolated, session);
+
+        Assertions.assertSame(filter, parent.getNodeFilter(meta, false));
+        Assertions.assertNull(parent.getNodeFilter(meta, false));
+        Assertions.assertSame(filter, parent.getNodeFilter(meta, false));
+        Assertions.assertFalse(filter.matches("users"));
     }
 }

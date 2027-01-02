@@ -127,7 +127,7 @@ public abstract class DBNDatabaseNode extends DBNNode implements DBNLazyNode, DB
             } else {
                 DBPDataSource dataSource = object.getDataSource();
                 if (object instanceof DBSEntity && dataSource != null &&
-                    dataSource.getContainer().getNavigatorSettings().isMergeEntities()
+                    getBrowseSettings(dataSource.getContainer()).isMergeEntities()
                 ) {
                     objectName = DBUtils.getObjectFullName(object, DBPEvaluationContext.UI);
                 } else {
@@ -446,7 +446,7 @@ public abstract class DBNDatabaseNode extends DBNNode implements DBNLazyNode, DB
             return;
         }
         DBPDataSourceContainer container = getDataSourceContainer();
-        DBNBrowseSettings navSettings = container.getNavigatorSettings();
+        DBNBrowseSettings navSettings = getBrowseSettings(container);
         final boolean showSystem = navSettings.isShowSystemObjects();
         final boolean showOnlyEntities = navSettings.isShowOnlyEntities();
         final boolean hideFolders = navSettings.isHideFolders();
@@ -607,16 +607,18 @@ public abstract class DBNDatabaseNode extends DBNNode implements DBNLazyNode, DB
         if (nodeChildClass == null) {
             return false;
         }
-        // Extra check for DBSDataType, DBSSequence, DBSPackage - in some databases they are entities but we don't wont them (PG, Oracle)
-        return
-            (DBSObjectContainer.class.isAssignableFrom(nodeChildClass) &&
-                !DBSPackage.class.isAssignableFrom(nodeChildClass)) ||
+        return isEntityOrContainer(nodeChildClass) ||
+            DBSEntityAttribute.class.isAssignableFrom(nodeChildClass) ||
+            DBSInstance.class.isAssignableFrom(nodeChildClass);
+    }
+
+    public static boolean isEntityOrContainer(@NotNull Class<?> nodeChildClass) {
+        // Some drivers also implement DBSEntity for data types, sequences and packages.
+        return !DBSPackage.class.isAssignableFrom(nodeChildClass) &&
+            (DBSObjectContainer.class.isAssignableFrom(nodeChildClass) ||
                 (DBSEntity.class.isAssignableFrom(nodeChildClass) &&
                     !DBSDataType.class.isAssignableFrom(nodeChildClass) &&
-                    !DBSSequence.class.isAssignableFrom(nodeChildClass) &&
-                    !DBSPackage.class.isAssignableFrom(nodeChildClass)) ||
-                DBSEntityAttribute.class.isAssignableFrom(nodeChildClass) ||
-                DBSInstance.class.isAssignableFrom(nodeChildClass);
+                    !DBSSequence.class.isAssignableFrom(nodeChildClass)));
     }
 
     /**
@@ -827,7 +829,17 @@ public abstract class DBNDatabaseNode extends DBNNode implements DBNLazyNode, DB
         throw new IllegalStateException("No datasource is associated with database node " + this);
     }
 
+    @NotNull
+    private DBNBrowseSettings getBrowseSettings(@NotNull DBPDataSourceContainer connection) {
+        DBNModel model = getModel();
+        return model == null ? connection.getNavigatorSettings() : model.getBrowseSettings(connection);
+    }
+
     public DBSObjectFilter getNodeFilter(DBXTreeItem meta, boolean firstMatch) {
+        DBNModel model = getModel();
+        if (model != null && !model.isObjectFilteringEnabled()) {
+            return null;
+        }
         DBPDataSourceContainer dataSource = getDataSourceContainer();
         Class<?> childrenClass = this.getChildrenOrFolderClass(meta);
         if (childrenClass != null) {
