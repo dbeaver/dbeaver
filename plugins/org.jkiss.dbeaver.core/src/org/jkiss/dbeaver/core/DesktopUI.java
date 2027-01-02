@@ -58,6 +58,7 @@ import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI;
 import org.jkiss.dbeaver.runtime.ui.console.ConsoleUserInterface;
 import org.jkiss.dbeaver.ui.*;
 import org.jkiss.dbeaver.ui.actions.datasource.DataSourceInvalidateHandler;
+import org.jkiss.dbeaver.ui.controls.findandreplace.FindReplaceHistorySupport;
 import org.jkiss.dbeaver.ui.dialogs.*;
 import org.jkiss.dbeaver.ui.dialogs.connection.PasswordChangeDialog;
 import org.jkiss.dbeaver.ui.dialogs.driver.DriverEditHelpers;
@@ -113,7 +114,10 @@ public class DesktopUI extends ConsoleUserInterface {
             @Override
             protected IStatus run(@NotNull DBRProgressMonitor monitor) {
                 if (PlatformUI.isWorkbenchRunning() && !PlatformUI.getWorkbench().isStarting()) {
-                    UIUtils.asyncExec(() -> contextListener = WorkbenchContextListener.registerInWorkbench());
+                    UIUtils.asyncExec(() -> {
+                        contextListener = WorkbenchContextListener.registerInWorkbench();
+                        FindReplaceHistorySupport.install(PlatformUI.getWorkbench().getDisplay());
+                    });
                 } else {
                     schedule(50);
                 }

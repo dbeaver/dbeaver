@@ -27,4 +27,6 @@ public abstract class UIPreferences {
     public static final String UI_USE_EMBEDDED_AUTH = "ui.use.redirect.auth"; //$NON-NLS-1$
     public static final String SWT_BROWSER_DEFAULT_TYPE_PROPERTY = "org.eclipse.swt.browser.DefaultType"; //$NON-NLS-1$
 
+    public static final String FIND_REPLACE_HISTORY_SIZE = "ui.find.replace.history.size"; //$NON-NLS-1$
+
 }
