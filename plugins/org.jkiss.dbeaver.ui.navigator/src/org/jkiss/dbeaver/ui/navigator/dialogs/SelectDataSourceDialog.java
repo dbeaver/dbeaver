@@ -42,6 +42,7 @@ import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorContentProvider;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorTree;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorTreeFilter;
 import org.jkiss.dbeaver.ui.navigator.database.load.TreeNodeChildrenLoading;
+import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -68,6 +69,8 @@ public class SelectDataSourceDialog extends AbstractPopupPanel {
     @Nullable
     private final Predicate<DBPProject> projectFilter;
     @Nullable
+    private final String filterNotification;
+    @Nullable
     private final Predicate<DBPDataSourceContainer> dataSourceFilter;
     private DBPDataSourceContainer dataSource;
     private List<DBPDataSourceContainer> selectedDataSources = List.of();
@@ -92,7 +95,7 @@ public class SelectDataSourceDialog extends AbstractPopupPanel {
         @Nullable DBPDataSourceContainer selection,
         boolean allowAllProjects
     ) {
-        this(parentShell, project, selection, allowAllProjects, false, null, null);
+        this(parentShell, project, selection, allowAllProjects, false, null, null, null);
     }
 
     private SelectDataSourceDialog(
@@ -102,7 +105,8 @@ public class SelectDataSourceDialog extends AbstractPopupPanel {
         boolean allowAllProjects,
         boolean multiSelection,
         @Nullable Predicate<DBPProject> projectFilter,
-        @Nullable Predicate<DBPDataSourceContainer> dataSourceFilter
+        @Nullable Predicate<DBPDataSourceContainer> dataSourceFilter,
+        @Nullable String filterNotification
     ) {
         super(parentShell, UINavigatorMessages.dialog_select_datasource_title);
         this.project = project != null ? project : DBWorkbench.getPlatform().getWorkspace().getActiveProject();
@@ -111,6 +115,26 @@ public class SelectDataSourceDialog extends AbstractPopupPanel {
         this.multiSelection = multiSelection;
         this.projectFilter = projectFilter;
         this.dataSourceFilter = dataSourceFilter;
+        this.filterNotification = filterNotification;
+    }
+
+    @NotNull
+    public static SelectDataSourceDialog forSingleConnection(
+        @NotNull Shell parentShell,
+        @NotNull DBPProject project,
+        @NotNull Predicate<DBPDataSourceContainer> dataSourceFilter,
+        @Nullable String filterNotification
+    ) {
+        return new SelectDataSourceDialog(
+            parentShell,
+            project,
+            null,
+            false,
+            false,
+            null,
+            dataSourceFilter,
+            filterNotification
+        );
     }
 
     @NotNull
@@ -119,7 +143,16 @@ public class SelectDataSourceDialog extends AbstractPopupPanel {
         @NotNull Predicate<DBPProject> projectFilter,
         @NotNull Predicate<DBPDataSourceContainer> dataSourceFilter
     ) {
-        return new SelectDataSourceDialog(parentShell, null, null, true, true, projectFilter, dataSourceFilter);
+        return new SelectDataSourceDialog(
+            parentShell,
+            null,
+            null,
+            true,
+            true,
+            projectFilter,
+            dataSourceFilter,
+            null
+        );
     }
 
     @Override
@@ -137,6 +170,10 @@ public class SelectDataSourceDialog extends AbstractPopupPanel {
         Composite group = super.createDialogArea(parent);
         GridData gd = new GridData(GridData.FILL_BOTH);
         group.setLayoutData(gd);
+
+        if (CommonUtils.isNotEmpty(this.filterNotification)) {
+            UIUtils.createLabel(group, this.filterNotification);
+        }
 
         rootNode = DBWorkbench.getPlatform().getNavigatorModel().getRoot();
         projectNode = null;
