@@ -593,6 +593,7 @@
                     <file type="license" path="licenses/external/pg.txt"/>
 
                     <parameter name="serverType" value="redshift"/>
+                    <parameter name="read-only-views" value="true"/>
                     <property name="loginTimeout" value="20"/>
                     <property name="connectTimeout" value="20"/>
                     <property name="@dbeaver-default-resultset.maxrows.sql" value="true"/>

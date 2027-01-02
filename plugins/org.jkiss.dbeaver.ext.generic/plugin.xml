@@ -623,6 +623,7 @@
                     <file type="license" path="licenses/external/asl-2.0.txt"/>
                     <file type="jar" path="drivers/derby" bundle="drivers.derby"/>
 
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="create-url-param" value=";create=true"/>
                     <parameter name="shutdown-url-param" value=";shutdown=true"/>
                     <parameter name="query-get-active-db" value="SELECT CURRENT SCHEMA FROM SYSIBM.SYSDUMMY1"/>
@@ -652,6 +653,7 @@
                     <file type="license" path="licenses/external/asl-2.0.txt"/>
                     <file type="jar" path="drivers/derby" bundle="drivers.derby"/>
 
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="query-get-active-db" value="SELECT CURRENT SCHEMA FROM SYSIBM.SYSDUMMY1"/>
                     <parameter name="query-set-active-db" value="SET CURRENT SCHEMA = ?"/>
                     <parameter name="supports-scroll" value="true"/>
@@ -1045,6 +1047,7 @@
                     category="Hadoop"
                     categories="hadoop">
 
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="query-get-active-db" value="select current_database()"/>
                     <parameter name="query-set-active-db" value="use ?"/>
                     <parameter name="string-escape-char" value="\"/>
@@ -1176,6 +1179,7 @@
                     <file type="jar" path="maven:/com.facebook.presto:presto-jdbc:RELEASE"/>
                     <file type="license" path="licenses/external/asl-2.0.txt"/>
 
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="use-search-string-escape" value="true"/>
                     <parameter name="supports-ddl-transactions" value="false"/>
                     <parameter name="alter-table-add-column" value="true"/>
@@ -1199,6 +1203,7 @@
                         categories="sql,federated,bigdata,hadoop">
                     <file type="jar" path="maven:/io.prestosql:presto-jdbc:RELEASE"/>
 
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="use-search-string-escape" value="true"/>
                     <parameter name="krb5.show-service" value="true"/>
                     <parameter name="krb5.show-ssl-jks" value="true"/>
@@ -1220,6 +1225,7 @@
                     <file type="jar" path="maven:/io.trino:trino-jdbc:RELEASE" bundle="!drivers.trino"/>
                     <file type="license" path="licenses/external/asl-2.0.txt"/>
                     <file type="jar" path="drivers/trino" bundle="drivers.trino"/>
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="read-only-meta-data" value="true"/>
                     <parameter name="use-search-string-escape" value="true"/>
                     <parameter name="krb5.show-service" value="true"/>

@@ -22,6 +22,7 @@ package org.jkiss.dbeaver.model.connection;
 public class DBPDriverConstants {
     public static final String PARAM_SUPPORTS_TRANSACTIONS = "supports-transactions";
     public static final String PARAM_SUPPORTS_READ_ONLY_MODE = "supports-read-only-mode";
+    public static final String PARAM_READ_ONLY_VIEWS = "read-only-views";
     public static final String PARAM_SUPPORTS_CATALOG_SELECTION = "supports-catalog-selection";
     public static final String PARAM_SUPPORTS_SCHEMA_SELECTION = "supports-schema-selection";
     public static final String PARAM_CONNECTION_VALIDATOR = "connection-validator";

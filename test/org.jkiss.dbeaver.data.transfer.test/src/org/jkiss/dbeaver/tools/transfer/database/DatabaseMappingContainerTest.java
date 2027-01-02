@@ -29,9 +29,12 @@ import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
+import org.jkiss.dbeaver.model.struct.DBSEntityType;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
+import org.jkiss.dbeaver.model.struct.rdb.DBSSequence;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
+import org.jkiss.dbeaver.model.struct.rdb.DBSView;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -64,6 +67,52 @@ public class DatabaseMappingContainerTest extends DBeaverUnitTest {
         );
 
         Assertions.assertFalse(container.isSourceNameQuoted());
+    }
+
+    @Test
+    public void targetSuggestionsRequireInsertSupportAndExcludeSequences() {
+        DBSDataManipulator target = Mockito.mock(DBSDataManipulator.class, Mockito.withSettings().extraInterfaces(DBSTable.class));
+        DBSTable table = (DBSTable) target;
+        Mockito.when(table.getEntityType()).thenReturn(DBSEntityType.TABLE);
+        Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(target));
+        Mockito.when(target.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT)).thenReturn(true);
+        Assertions.assertTrue(DatabaseTransferUtils.isSuggestedTargetTable(target));
+        Mockito.when(table.getEntityType()).thenReturn(DBSEntityType.VIEW);
+        Assertions.assertTrue(DatabaseTransferUtils.isSuggestedTargetTable(target));
+        Mockito.when(table.getEntityType()).thenReturn(DBSEntityType.SEQUENCE);
+        Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(target));
+
+        DBSDataManipulator sequence = Mockito.mock(DBSDataManipulator.class, Mockito.withSettings().extraInterfaces(DBSSequence.class));
+        Mockito.when(sequence.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT)).thenReturn(true);
+        Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(sequence));
+        Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(Mockito.mock(DBSObject.class)));
+    }
+
+    @Test
+    public void savedMappingResolvesViewEvenWhenNotSuggested() throws Exception {
+        DBSDataManipulator view = Mockito.mock(
+            DBSDataManipulator.class, Mockito.withSettings().extraInterfaces(DBSTable.class, DBSView.class)
+        );
+        Mockito.when(((DBSView) view).isInsertSupported()).thenReturn(true);
+        Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(view));
+        Mockito.when(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT)).thenReturn(true);
+        Assertions.assertTrue(DatabaseTransferUtils.isSuggestedTargetTable(view));
+        Mockito.when(((DBSView) view).isInsertSupported()).thenReturn(false);
+        Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(view));
+
+        DBSObjectContainer targetContainer = Mockito.mock(DBSObjectContainer.class);
+        Mockito.when(targetContainer.getChild(Mockito.any(), Mockito.eq("target_view"))).thenReturn(view);
+        DatabaseConsumerSettings settings = Mockito.mock(DatabaseConsumerSettings.class);
+        Mockito.when(settings.getContainer()).thenReturn(targetContainer);
+        DBSDataContainer source = mockSource("source", Mockito.mock(DBPDataSource.class));
+        DatabaseMappingContainer mapping = new DatabaseMappingContainer(settings, source);
+        mapping.loadSettings(Mockito.mock(DBRRunnableContext.class), Map.of(
+            "targetName", "target_view",
+            "mappingType", DatabaseMappingType.existing.name()
+        ));
+
+        Assertions.assertSame(view, mapping.getTarget());
+        Assertions.assertEquals(DatabaseMappingType.existing, mapping.getMappingType());
     }
 
     @Test

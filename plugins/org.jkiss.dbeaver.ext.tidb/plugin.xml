@@ -91,6 +91,7 @@
 
                     <property name="rewriteBatchedStatements" value="true"/>
 
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="serverType" value="tidb"/>
                     <property name="loginTimeout" value="20000"/>
                     <property name="connectTimeout" value="20000"/>
