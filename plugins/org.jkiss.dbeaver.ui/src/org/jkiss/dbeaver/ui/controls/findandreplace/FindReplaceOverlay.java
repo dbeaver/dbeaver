@@ -48,6 +48,7 @@ import org.eclipse.ui.internal.findandreplace.FindReplaceLogic;
 import org.eclipse.ui.internal.findandreplace.FindReplaceMessages;
 import org.eclipse.ui.internal.findandreplace.HistoryStore;
 import org.eclipse.ui.internal.findandreplace.SearchOptions;
+import org.eclipse.ui.internal.findandreplace.status.IFindReplaceStatus;
 import org.eclipse.ui.part.MultiPageEditorSite;
 import org.eclipse.ui.texteditor.*;
 import org.jkiss.code.NotNull;
@@ -391,11 +392,12 @@ public class FindReplaceOverlay {
         }
 
         private void performReplaceAll() {
+            AtomicReference<IFindReplaceStatus> status = new AtomicReference<>();
             BusyIndicator.showWhile(
                 this.containerControl.getShell() != null ? this.containerControl.getShell().getDisplay() : Display.getCurrent(),
-                this.findReplaceLogic::performReplaceAll
+                () -> status.set(this.findReplaceLogic.performReplaceAll())
             );
-            this.evaluateStatusAfterReplace();
+            this.evaluateStatusAfterReplace(status.get());
             this.replaceBar.storeHistory();
             this.searchBar.storeHistory();
         }
@@ -859,8 +861,7 @@ public class FindReplaceOverlay {
         protected void updateIncrementalSearch() {
             String text = this.searchBar.getText();
             if (CommonUtils.isNotEmpty(text)) { // don't try to find <empty string>; it works but selection behaves really weird, so don't
-                this.findReplaceLogic.setFindString(text);
-                this.evaluateStatusAfterFind();
+                this.evaluateStatusAfterFind(this.findReplaceLogic.setFindStringAndSearchIncrementally(text));
             } else {
                 if (this.findReplaceLogic.getTarget() instanceof IFindReplaceTargetExtension e) {
                     e.endSession();
@@ -1124,11 +1125,11 @@ public class FindReplaceOverlay {
         }
 
         private void performSingleReplace() {
-            if (this.findReplaceLogic.performSelectAndReplace()) {
-                this.findReplaceLogic.performSearch();
-                this.evaluateStatusAfterFind();
+            IFindReplaceStatus replaceStatus = this.findReplaceLogic.performSelectAndReplace();
+            if (replaceStatus.wasSuccessful()) {
+                this.evaluateStatusAfterFind(this.findReplaceLogic.performSearch());
             } else {
-                this.evaluateStatusAfterReplace();
+                this.evaluateStatusAfterReplace(replaceStatus);
             }
 
             this.replaceBar.storeHistory();
@@ -1138,9 +1139,9 @@ public class FindReplaceOverlay {
         private void performSearch(boolean forward) {
             boolean oldForwardSearchSetting = this.findReplaceLogic.isActive(SearchOptions.FORWARD);
             this.activateInFindReplacerIf(SearchOptions.FORWARD, forward);
-            this.findReplaceLogic.performSearch();
+            IFindReplaceStatus status = this.findReplaceLogic.performSearch();
             this.activateInFindReplacerIf(SearchOptions.FORWARD, oldForwardSearchSetting);
-            this.evaluateStatusAfterFind();
+            this.evaluateStatusAfterFind(status);
             this.searchBar.storeHistory();
         }
 
@@ -1159,16 +1160,16 @@ public class FindReplaceOverlay {
             this.searchBar.setSelection(0, this.searchBar.getText().length());
         }
 
-        private void evaluateStatusAfterFind() {
+        private void evaluateStatusAfterFind(@NotNull IFindReplaceStatus status) {
             this.resetErrorColoring();
-            if (!this.findReplaceLogic.getStatus().wasSuccessful()) {
+            if (!status.wasSuccessful()) {
                 this.applyErrorColor(this.searchBar);
             }
         }
 
-        private void evaluateStatusAfterReplace() {
+        private void evaluateStatusAfterReplace(@NotNull IFindReplaceStatus status) {
             this.resetErrorColoring();
-            if (!this.findReplaceLogic.getStatus().wasSuccessful()) {
+            if (!status.wasSuccessful()) {
                 this.applyErrorColor(this.replaceBar);
             }
         }
