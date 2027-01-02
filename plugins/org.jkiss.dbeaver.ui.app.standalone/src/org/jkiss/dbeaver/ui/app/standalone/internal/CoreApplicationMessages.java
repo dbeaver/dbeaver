@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -100,6 +100,8 @@ public class CoreApplicationMessages extends NLS {
     public static String dialog_version_update_no_notes;
     public static String dialog_version_update_press_more_info;
     public static String dialog_version_update_title;
+    public static String dialog_restore_extensions_title;
+    public static String dialog_restore_extensions_message;
     public static String dialog_version_update_critical_title;
     public static String dialog_version_update_critical_message;
     public static String dialog_version_update_view_details;
