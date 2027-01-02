@@ -24,9 +24,17 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
+import org.jkiss.dbeaver.model.impl.app.BaseApplicationImpl;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.utils.FileMutex;
+import org.jkiss.utils.SecurityUtils;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.UUID;
 
@@ -34,13 +42,16 @@ public final class DBDamSecretStore {
     private static final String SECRET_ID = "datadam.desktop.dam-secret";
     private static final String REGISTRATION_ID = "datadam.desktop.dam-registration.";
     private static final int SECRET_BYTES = 32;
+    private static final Duration LOCK_TIMEOUT = Duration.ofSeconds(2);
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private final DDSecretStorage storage;
+    private final DDSecretStorage sharedStorage;
+    private final Path directory;
 
-    DBDamSecretStore(@NotNull DDSecretStorage storage) {
-        this.storage = storage;
+    DBDamSecretStore(@NotNull DDSecretStorage sharedStorage, @NotNull Path directory) {
+        this.sharedStorage = sharedStorage;
+        this.directory = directory;
     }
 
     @NotNull
@@ -63,7 +74,7 @@ public final class DBDamSecretStore {
             }
             id = UUID.randomUUID().toString();
         } else if (key != null) {
-            String saved = storage.getEncryptedSecretValue(key, original);
+            String saved = sharedStorage.getEncryptedSecretValue(key, original);
             if (saved != null) {
                 try {
                     id = UUID.fromString(saved).toString();
@@ -78,9 +89,9 @@ public final class DBDamSecretStore {
         var secret = new DDRemoteDamSecret(getOrCreate(id));
         if (registerNew) {
             // Persist before sending Hello: a lost response must not create another Dam on reconnect.
-            storage.setEncryptedSecretValue(key, original, id);
-            storage.flushChanges();
-            if (!id.equals(storage.getEncryptedSecretValue(key, original))) {
+            sharedStorage.setEncryptedSecretValue(key, original, id);
+            sharedStorage.flushChanges();
+            if (!id.equals(sharedStorage.getEncryptedSecretValue(key, original))) {
                 throw new DBException("Could not verify the saved DataDam registration");
             }
         }
@@ -114,28 +125,58 @@ public final class DBDamSecretStore {
         if (!DDRemoteDamHandshakeRequest.isValidClientDamId(clientDamId)) {
             throw new DBException("Invalid client Dam ID");
         }
-        String secret = storage.getEncryptedSecretValue(SECRET_ID, clientDamId);
-        boolean created = secret == null;
-        if (created) {
-            byte[] bytes = new byte[SECRET_BYTES];
-            RANDOM.nextBytes(bytes);
-            secret = ENCODER.encodeToString(bytes);
-            storage.setEncryptedSecretValue(SECRET_ID, clientDamId, secret);
-        } else {
-            try {
-                secret = new DDRemoteDamSecret(secret).value();
-            } catch (IllegalArgumentException e) {
-                throw new DBException("Invalid stored Dam secret", e);
+        String name = SecurityUtils.sha256Hex(clientDamId);
+        try (FileMutex ignored = lock(name)) {
+            DDSecretStorage storage = sharedStorage.forFile(directory.resolve(name));
+            String secret = readSecret(storage, clientDamId);
+            boolean needsWrite = secret == null;
+            if (needsWrite) {
+                String existing = readSecret(sharedStorage, clientDamId);
+                secret = existing == null ? generateSecret() : existing;
+                storage.setEncryptedSecretValue(SECRET_ID, clientDamId, secret);
             }
+            storage.flushChanges();
+            if (needsWrite && !secret.equals(storage.getEncryptedSecretValue(SECRET_ID, clientDamId))) {
+                throw new DBException("Could not verify the saved Dam secret");
+            }
+            return secret;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new DBException("Interrupted while locking Dam secret storage", e);
+        } catch (IOException e) {
+            throw new DBException("Cannot access Dam secret storage", e);
         }
-        storage.flushChanges();
-        if (created && !secret.equals(storage.getEncryptedSecretValue(SECRET_ID, clientDamId))) {
-            throw new DBException("Could not verify the saved Dam secret");
+    }
+
+    @NotNull
+    private FileMutex lock(@NotNull String name) throws IOException, InterruptedException {
+        Files.createDirectories(directory);
+        return FileMutex.tryLock(directory.resolve(name + ".lock"), LOCK_TIMEOUT);
+    }
+
+    @Nullable
+    private static String readSecret(@NotNull DDSecretStorage storage, @NotNull String clientDamId) throws DBException {
+        String secret = storage.getEncryptedSecretValue(SECRET_ID, clientDamId);
+        try {
+            return secret == null ? null : new DDRemoteDamSecret(secret).value();
+        } catch (IllegalArgumentException e) {
+            throw new DBException("Invalid stored Dam secret", e);
         }
-        return secret;
+    }
+
+    @NotNull
+    private static String generateSecret() {
+        byte[] bytes = new byte[SECRET_BYTES];
+        RANDOM.nextBytes(bytes);
+        return ENCODER.encodeToString(bytes);
     }
 
     private static final class Holder {
-        private static final DBDamSecretStore INSTANCE = new DBDamSecretStore(DDSecretStorage.INSTANCE);
+        private static final DBDamSecretStore INSTANCE = new DBDamSecretStore(
+            DDSecretStorage.INSTANCE,
+            DBWorkbench.getPlatform().getApplication().getGlobalDataPath()
+                .resolve(BaseApplicationImpl.SECURE_DATA_FOLDER)
+                .resolve("dam")
+        );
     }
 }

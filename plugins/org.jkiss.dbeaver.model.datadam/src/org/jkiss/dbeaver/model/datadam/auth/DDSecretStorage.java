@@ -20,13 +20,14 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.impl.app.SecurePreferencesSecretController;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
+import org.jkiss.dbeaver.model.impl.app.SecurePreferencesSecretController;
 import org.jkiss.dbeaver.model.secret.DBSSecretController;
 import org.jkiss.dbeaver.model.secret.DBSSecretObject;
 import org.jkiss.dbeaver.model.secret.DBSSecretValue;
 import org.jkiss.dbeaver.model.security.DBSecurityUtils;
 
+import java.nio.file.Path;
 import java.util.List;
 
 /** Selects an OS-backed provider for DataDam without changing the application's default controller. */
@@ -35,18 +36,35 @@ public final class DDSecretStorage implements DBSSecretController {
     private static final String NODE = "datadam";
     static final DDSecretStorage INSTANCE = new DDSecretStorage();
 
-    private final SecurePreferencesSecretController defaultController = SecurePreferencesSecretController.create(NODE, null);
+    private final SecurePreferencesSecretController defaultController;
 
     @Nullable
     private final SecurePreferencesSecretController nativeController;
 
     private DDSecretStorage() {
+        defaultController = SecurePreferencesSecretController.create(NODE, null);
         String nativeProviderId = DBSecurityUtils.findNativeOSProvider();
         nativeController = nativeProviderId == null ? null
             : SecurePreferencesSecretController.createWithoutEquinoxPrompts(NODE, nativeProviderId);
         if (nativeController == null) {
             log.debug("DataDam native secure storage provider not found; using the configured default provider");
         }
+    }
+
+    private DDSecretStorage(
+        @NotNull SecurePreferencesSecretController defaultController,
+        @Nullable SecurePreferencesSecretController nativeController
+    ) {
+        this.defaultController = defaultController;
+        this.nativeController = nativeController;
+    }
+
+    @NotNull
+    DDSecretStorage forFile(@NotNull Path file) {
+        return new DDSecretStorage(
+            defaultController.forFile(file),
+            nativeController == null ? null : nativeController.forFile(file)
+        );
     }
 
     @NotNull
