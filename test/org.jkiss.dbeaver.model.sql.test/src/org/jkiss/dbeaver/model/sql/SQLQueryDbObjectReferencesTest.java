@@ -64,7 +64,9 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
               AND EXISTS (SELECT 1 FROM app.orders) AND EXISTS (SELECT 1 FROM app.missing)
             """);
 
-        var entityReferences = model.collectDbObjectReferences(Set.of(DBSEntity.class));
+        List<String> unresolved = new ArrayList<>();
+        var entityReferences = model.collectDbObjectReferences(Set.of(DBSEntity.class), unresolved::add);
+        Assertions.assertEquals(List.of("app.missing"), unresolved);
         Assertions.assertEquals(2, entityReferences.length);
         Assertions.assertEquals(Set.of(orders, items), new HashSet<>(metadata.resolve(entityReferences)));
         Assertions.assertEquals(List.of(orderId), metadata.resolve(model.collectDbObjectReferences(Set.of(DBSTableColumn.class))));
@@ -181,6 +183,9 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
         SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, "SELECT id FROM orders");
         Assertions.assertNotNull(model);
         Assertions.assertEquals(0, model.collectDbObjectReferences(Set.of(DBSObject.class)).length);
+        List<String> unresolved = new ArrayList<>();
+        model.collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
+        Assertions.assertEquals(List.of("orders"), unresolved);
     }
 
     @Test

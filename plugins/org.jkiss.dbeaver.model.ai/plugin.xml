@@ -217,7 +217,7 @@
             class="org.jkiss.dbeaver.model.ai.functions.ExecuteDQLFunction"
             categoryId="execute.sql"
             defaultAllowMode="ASK"
-            description="Run a read-only SELECT. Returns text (CSV by default), capped at maxRows per query (default 10). Writes are rejected: use db_executeDML for rows, db_executeDDL for schema changes or db_executeDCL for privileges.">
+            description="Run a read-only SELECT. Returns text (CSV by default), capped at maxRows per query (default 10). Writes are rejected: use db_executeDML for rows or db_executeDDL for schema changes.">
             <parameter name="connectionId" required="false" type="string" description="Connection ID in the conversation."/>
             <parameter name="catalogName" required="false" type="string" description="Database name from db_listCatalogNames. Omit for the default."/>
             <parameter name="sqlQuery" required="true" type="string" description="Read-only SQL in the datasource dialect, e.g. SELECT id FROM sales.orders ORDER BY id."/>
@@ -273,10 +273,10 @@
             class="org.jkiss.dbeaver.model.ai.functions.ExecuteDCLFunction"
             categoryId="execute.sql"
             defaultAllowMode="ASK"
-            description="Change privileges or roles and return the number of statements executed. Verify the grantee and object scope first. Global privileges and role changes require datasource-wide scope. Check for partial changes before retrying.">
+            description="Set session authorization and return the number of statements executed. Requires datasource-wide scope. Check for partial changes before retrying.">
             <parameter name="connectionId" required="false" type="string" description="Connection ID in the conversation."/>
             <parameter name="catalogName" required="false" type="string" description="Database name from db_listCatalogNames. Omit for the default."/>
-            <parameter name="sqlQuery" required="true" type="string" description="GRANT or REVOKE in the datasource dialect, e.g. GRANT SELECT ON sales.orders TO analyst"/>
+            <parameter name="sqlQuery" required="true" type="string" description="SET SESSION AUTHORIZATION in the datasource dialect."/>
         </function>
 
     </extension>

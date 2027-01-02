@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -61,7 +61,7 @@ public class SQLServerProcedure extends AbstractProcedure<SQLServerDataSource, S
         loadInfo(dbResult);
     }
 
-    private void loadInfo(ResultSet dbResult) {
+    private void loadInfo(@NotNull ResultSet dbResult) {
         this.objectId = JDBCUtils.safeGetLong(dbResult, "object_id");
         this.name = JDBCUtils.safeGetString(dbResult, "name");
         this.objectType = SQLServerObjectType.P;
@@ -70,16 +70,9 @@ public class SQLServerProcedure extends AbstractProcedure<SQLServerDataSource, S
         } catch (IllegalArgumentException e) {
             log.debug("Bad procedure type", e);
         }
-        switch (objectType) {
-            case P:
-            case PC:
-            case X:
-                this.procedureType = DBSProcedureType.PROCEDURE;
-                break;
-            default:
-                this.procedureType = DBSProcedureType.FUNCTION;
-                break;
-        }
+        boolean procedure = objectType == SQLServerObjectType.P || objectType == SQLServerObjectType.PC
+            || objectType == SQLServerObjectType.X;
+        this.procedureType = procedure ? DBSProcedureType.PROCEDURE : DBSProcedureType.FUNCTION;
         this.description = JDBCUtils.safeGetString(dbResult, "description");
     }
 

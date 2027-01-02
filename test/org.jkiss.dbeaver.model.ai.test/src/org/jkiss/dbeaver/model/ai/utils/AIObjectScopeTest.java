@@ -16,8 +16,6 @@
  */
 package org.jkiss.dbeaver.model.ai.utils;
 
-import net.sf.jsqlparser.statement.Block;
-import net.sf.jsqlparser.statement.UnsupportedStatement;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSource;
@@ -33,7 +31,6 @@ import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
-import org.jkiss.dbeaver.model.sql.parser.SQLSemanticProcessor;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
@@ -128,6 +125,8 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
     public void sqlResolvesCteSourcesWithoutTreatingAliasesAsTables() throws DBException {
         verifyExportQuery("WITH recent AS (SELECT * FROM allowed) SELECT * FROM recent");
         Assertions.assertThrows(DBException.class, () -> verifyExportQuery("WITH recent AS (SELECT * FROM secret) SELECT * FROM recent"));
+        Assertions.assertThrows(DBException.class, () -> verifyExportQuery(
+            "WITH recent AS (SELECT * FROM secret), secret AS (SELECT 1 AS id) SELECT * FROM recent"));
     }
 
     @Test
@@ -205,54 +204,19 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void sqlSupportsShowTablesWithoutScopeRestrictions() {
-        Assertions.assertDoesNotThrow(() -> verifyExportQuery("SHOW TABLES"));
-        Assertions.assertDoesNotThrow(() -> verifyExportQuery("SHOW TABLES LIKE 'orders%'"));
-    }
-
-    @Test
     public void sqlAllowsDelimitersInsideQuotedIdentifiers() {
         Assertions.assertDoesNotThrow(() -> verifyExportQuery("SELECT * FROM \"allowed;name\""));
-    }
-
-    @Test
-    public void sqlRejectsShowTablesWithScopeRestrictions() {
-        for (AIDatabaseScope scope : List.of(AIDatabaseScope.CURRENT_DATABASE, AIDatabaseScope.CURRENT_SCHEMA, AIDatabaseScope.CUSTOM)) {
-            Mockito.when(databaseContext.getScope()).thenReturn(scope);
-            Assertions.assertThrows(DBException.class,
-                () -> verifyExportQuery("SHOW TABLES"));
-        }
-        Mockito.when(databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
-        Mockito.when(databaseContext.hasDataSourceCustomScope()).thenReturn(true);
-        Assertions.assertThrows(DBException.class,
-            () -> verifyExportQuery("SHOW TABLES"));
-    }
-
-    @Test
-    public void sqlChecksObjectsReferencedByShowTablesFilters() {
-        Assertions.assertThrows(DBException.class, () -> verifyExportQuery("SHOW TABLES WHERE EXISTS (SELECT 1 FROM secret)"));
-    }
-
-    @Test
-    public void sqlSupportsShowColumnsWithoutBypassingTableScope() throws DBException {
-        verifyExportQuery("SHOW COLUMNS FROM allowed");
-        Assertions.assertThrows(DBException.class,
-            () -> verifyExportQuery("SHOW COLUMNS FROM secret"));
-        Mockito.when(databaseContext.getScope()).thenReturn(AIDatabaseScope.CUSTOM);
-        Mockito.when(databaseContext.getCustomEntities()).thenReturn(List.of(allowed));
-        verifyExportQuery("SHOW COLUMNS FROM allowed");
     }
 
     @Test
     public void sqlRejectsUnsupportedStatementsBeforeResolvingObjects() throws DBException {
         for (AIDatabaseScope scope : AIDatabaseScope.values()) {
             Mockito.when(databaseContext.getScope()).thenReturn(scope);
-            for (String sql : List.of("SHOW FULL COLUMNS FROM secret", "SHOW FULL COLUMNS FROM allowed")) {
-                Assertions.assertInstanceOf(UnsupportedStatement.class,
-                    SQLSemanticProcessor.parseQueries(dataSource.getSQLDialect(), sql).getFirst());
+            for (String sql : List.of("SHOW TABLES", "SHOW TABLES LIKE 'orders%'", "SHOW COLUMNS FROM allowed",
+                "SHOW FULL COLUMNS FROM secret", "SHOW CREATE TABLE allowed", "SHOW TABLES WHERE EXISTS (SELECT 1 FROM secret)")) {
                 DBException failure = Assertions.assertThrows(DBException.class,
                     () -> verifyExportQuery(sql));
-                Assertions.assertTrue(failure.getMessage().contains("DQL"));
+                Assertions.assertTrue(failure.getMessage().contains("cannot be parsed"));
             }
         }
         Mockito.verify(root, Mockito.never()).getChild(Mockito.any(), Mockito.anyString());
@@ -261,10 +225,10 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
     @Test
     public void sqlRejectsUnsupportedStatementsInsideBlocks() throws DBException {
         String sql = "BEGIN SHOW FULL COLUMNS FROM secret; END";
-        Assertions.assertInstanceOf(Block.class, SQLSemanticProcessor.parseQueries(dataSource.getSQLDialect(), sql).getFirst());
         DBException failure = Assertions.assertThrows(DBException.class,
             () -> verifyExportQuery(sql));
-        Assertions.assertTrue(failure.getMessage().contains("DQL"));
+        Assertions.assertTrue(failure.getMessage().contains("cannot be parsed"));
+        Mockito.verify(root, Mockito.never()).getChild(Mockito.any(), Mockito.anyString());
     }
 
     @Test

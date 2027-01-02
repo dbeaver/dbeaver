@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,102 +16,118 @@
  */
 package org.jkiss.dbeaver.ext.mssql.model;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
+import org.jkiss.dbeaver.model.impl.struct.AbstractObjectType;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
-import org.jkiss.dbeaver.model.struct.DBSObjectType;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Object type
  */
-public enum SQLServerObjectType implements DBSObjectType {
+public final class SQLServerObjectType extends AbstractObjectType {
+    private static final Log log = Log.getLog(SQLServerObjectType.class);
+    private static final Registry<SQLServerObjectType> TYPES = new Registry<>(SQLServerObjectType[]::new);
 
-	AF ("AF", null, DBIcon.TREE_FUNCTION, "Aggregate function (CLR)"),
-	C ("C", SQLServerTableCheckConstraint.class, DBIcon.TREE_CONSTRAINT, "CHECK constraint"),
-	D ("D", null, DBIcon.TREE_CONSTRAINT, "DEFAULT (constraint or stand-alone)"),
-	F ("F", SQLServerTableForeignKey.class, DBIcon.TREE_CONSTRAINT, "FOREIGN KEY constraint"),
-	FN ("FN", SQLServerProcedure.class, DBIcon.TREE_FUNCTION, "SQL scalar function"),
-	FS ("FS", SQLServerProcedure.class, DBIcon.TREE_FUNCTION, "Assembly (CLR) scalar-function"),
-	FT ("FT", SQLServerProcedure.class, DBIcon.TREE_FUNCTION, "Assembly (CLR) table-valued function"),
-	IF ("IF", SQLServerProcedure.class, DBIcon.TREE_FUNCTION, "SQL inline table-valued function"),
-	IT ("IT", SQLServerTable.class, DBIcon.TREE_TABLE_SYSTEM, "Internal table"),
-	P ("P", SQLServerProcedure.class, DBIcon.TREE_PROCEDURE, "SQL Stored Procedure"),
-	PC ("PC", SQLServerProcedure.class, DBIcon.TREE_PROCEDURE, "Assembly (CLR) stored-procedure"),
-	PG ("PG", null, null, "Plan guide"),
-	PK ("PK", SQLServerTableUniqueKey.class, DBIcon.TREE_UNIQUE_KEY, "PRIMARY KEY constraint"),
-	R ("R", null, null, "Rule (old-style, stand-alone)"),
-	RF ("RF", null, DBIcon.TREE_PROCEDURE, "Replication-filter-procedure"),
-	S ("S", SQLServerTable.class, DBIcon.TREE_TABLE, "System base table"),
-	SN ("SN", SQLServerSynonym.class, DBIcon.TREE_SYNONYM, "Synonym"),
-	SQ ("SQ", null, null, "Service queue"),
-	TA ("TA", null, DBIcon.TREE_TRIGGER, "Assembly (CLR) DML trigger"),
-	TF ("TF", SQLServerProcedure.class, DBIcon.TREE_FUNCTION, "SQL table-valued-function"),
-	TR ("TR", SQLServerTableTrigger.class, DBIcon.TREE_TRIGGER, "SQL DML trigger"),
-	TT ("TT", null, DBIcon.TREE_DATA_TYPE, "Table type"),
-	U ("U", SQLServerTable.class, DBIcon.TREE_TABLE, "Table"),
-	UQ ("UQ", SQLServerTableUniqueKey.class, DBIcon.TREE_CONSTRAINT, "UNIQUE constraint"),
-	V ("V", SQLServerView.class, DBIcon.TREE_VIEW, "View"),
-    X("X", SQLServerProcedure.class, DBIcon.TREE_PROCEDURE, "Extended stored procedure"),
-    SCHEMA("SCHEMA", SQLServerSchema.class, DBIcon.TREE_SCHEMA, "Schema", false);
+    public static final SQLServerObjectType AF = new SQLServerObjectType("AF", DBSObject.class, DBIcon.TREE_FUNCTION,
+        "Aggregate function (CLR)");
+    public static final SQLServerObjectType C = new SQLServerObjectType("C", SQLServerTableCheckConstraint.class, DBIcon.TREE_CONSTRAINT,
+        "CHECK constraint");
+    public static final SQLServerObjectType D = new SQLServerObjectType("D", DBSObject.class, DBIcon.TREE_CONSTRAINT,
+        "DEFAULT (constraint or stand-alone)");
+    public static final SQLServerObjectType F = new SQLServerObjectType("F", SQLServerTableForeignKey.class, DBIcon.TREE_CONSTRAINT,
+        "FOREIGN KEY constraint");
+    public static final SQLServerObjectType FN = new SQLServerObjectType("FN", SQLServerProcedure.class, DBIcon.TREE_FUNCTION,
+        "SQL scalar function");
+    public static final SQLServerObjectType FS = new SQLServerObjectType("FS", SQLServerProcedure.class, DBIcon.TREE_FUNCTION,
+        "Assembly (CLR) scalar-function");
+    public static final SQLServerObjectType FT = new SQLServerObjectType("FT", SQLServerProcedure.class, DBIcon.TREE_FUNCTION,
+        "Assembly (CLR) table-valued function");
+    public static final SQLServerObjectType IF = new SQLServerObjectType("IF", SQLServerProcedure.class, DBIcon.TREE_FUNCTION,
+        "SQL inline table-valued function");
+    public static final SQLServerObjectType IT = new SQLServerObjectType("IT", SQLServerTable.class, DBIcon.TREE_TABLE_SYSTEM,
+        "Internal table");
+    public static final SQLServerObjectType P = new SQLServerObjectType("P", SQLServerProcedure.class, DBIcon.TREE_PROCEDURE,
+        "SQL Stored Procedure");
+    public static final SQLServerObjectType PC = new SQLServerObjectType("PC", SQLServerProcedure.class, DBIcon.TREE_PROCEDURE,
+        "Assembly (CLR) stored-procedure");
+    public static final SQLServerObjectType PG = new SQLServerObjectType("PG", DBSObject.class, null, "Plan guide");
+    public static final SQLServerObjectType PK = new SQLServerObjectType("PK", SQLServerTableUniqueKey.class, DBIcon.TREE_UNIQUE_KEY,
+        "PRIMARY KEY constraint");
+    public static final SQLServerObjectType R = new SQLServerObjectType("R", DBSObject.class, null, "Rule (old-style, stand-alone)");
+    public static final SQLServerObjectType RF = new SQLServerObjectType("RF", DBSObject.class, DBIcon.TREE_PROCEDURE,
+        "Replication-filter-procedure");
+    public static final SQLServerObjectType S = new SQLServerObjectType("S", SQLServerTable.class, DBIcon.TREE_TABLE, "System base table");
+    public static final SQLServerObjectType SN = new SQLServerObjectType("SN", SQLServerSynonym.class, DBIcon.TREE_SYNONYM, "Synonym");
+    public static final SQLServerObjectType SQ = new SQLServerObjectType("SQ", DBSObject.class, null, "Service queue");
+    public static final SQLServerObjectType TA = new SQLServerObjectType("TA", DBSObject.class, DBIcon.TREE_TRIGGER,
+        "Assembly (CLR) DML trigger");
+    public static final SQLServerObjectType TF = new SQLServerObjectType("TF", SQLServerProcedure.class, DBIcon.TREE_FUNCTION,
+        "SQL table-valued-function");
+    public static final SQLServerObjectType TR = new SQLServerObjectType("TR", SQLServerTableTrigger.class, DBIcon.TREE_TRIGGER,
+        "SQL DML trigger");
+    public static final SQLServerObjectType TT = new SQLServerObjectType("TT", DBSObject.class, DBIcon.TREE_DATA_TYPE, "Table type");
+    public static final SQLServerObjectType U = new SQLServerObjectType("U", SQLServerTable.class, DBIcon.TREE_TABLE, "Table");
+    public static final SQLServerObjectType UQ = new SQLServerObjectType("UQ", SQLServerTableUniqueKey.class, DBIcon.TREE_CONSTRAINT,
+        "UNIQUE constraint");
+    public static final SQLServerObjectType V = new SQLServerObjectType("V", SQLServerView.class, DBIcon.TREE_VIEW, "View");
+    public static final SQLServerObjectType X = new SQLServerObjectType("X", SQLServerProcedure.class, DBIcon.TREE_PROCEDURE,
+        "Extended stored procedure");
+    public static final SQLServerObjectType SCHEMA = new SQLServerObjectType("SCHEMA", SQLServerSchema.class, DBIcon.TREE_SCHEMA,
+        "Schema", false);
 
-
-    private final String type;
-    private final String description;
-    private final Class<? extends DBSObject> theClass;
-    private final DBPImage icon;
     private final boolean isRealType;
 
-    private static final Log log = Log.getLog(SQLServerObjectType.class);
-
-    SQLServerObjectType(String type, Class<? extends DBSObject> theClass, DBPImage icon, String description) {
-        this(type, theClass, icon, description, true);
+    private SQLServerObjectType(
+        @NotNull String id,
+        @NotNull Class<? extends DBSObject> theClass,
+        @Nullable DBPImage icon,
+        @NotNull String description
+    ) {
+        this(id, theClass, icon, description, true);
     }
 
-    SQLServerObjectType(String type, Class<? extends DBSObject> theClass, DBPImage icon, String description, boolean isRealType) {
-        this.type = type;
-        this.theClass = theClass;
-        this.icon = icon;
-        this.description = description;
+    private SQLServerObjectType(
+        @NotNull String id,
+        @NotNull Class<? extends DBSObject> theClass,
+        @Nullable DBPImage icon,
+        @NotNull String description,
+        boolean isRealType
+    ) {
+        super(id, description, description, icon, theClass);
         this.isRealType = isRealType;
+        TYPES.register(this);
     }
 
+    @NotNull
+    public static SQLServerObjectType valueOf(@NotNull String id) {
+        return TYPES.valueOf(id);
+    }
+
+    @NotNull
+    public static SQLServerObjectType[] values() {
+        return TYPES.values();
+    }
+
+    @NotNull
     @Override
-    public String getTypeName() {
-        return description;
+    public String toString() {
+        return name();
     }
 
-    @Override
-    public String getDescription() {
-        return description;
-    }
-
-    @Override
-    public DBPImage getImage() {
-        return icon;
-    }
-
-    @Override
-    public Class<? extends DBSObject> getTypeClass() {
-        return theClass;
-    }
-
+    @NotNull
     public String getTypeID() {
-        return type;
+        return name();
     }
 
     public boolean isRealType() {
         return isRealType;
-    }
-
-    @Override
-    public String toString() {
-        return type;
     }
 
     /**
@@ -124,12 +140,18 @@ public enum SQLServerObjectType implements DBSObjectType {
      * @return the found object, or {@code null} if not found or unsupported.
      * @throws DBException if an error occurs during the search.
      */
-    public DBSObject findObject(DBRProgressMonitor monitor, SQLServerSchema schema, String objectName) throws DBException {
+    @Nullable
+    public DBSObject findObject(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable SQLServerSchema schema,
+        @NotNull String objectName
+    ) throws DBException {
         if (schema == null) {
             log.debug("Null schema in table " + objectName + " search (" + name() + ")");
             return null;
         }
 
+        Class<? extends DBSObject> theClass = getTypeClass();
         if (SQLServerSchema.class.isAssignableFrom(theClass)) {
             return schema;
         } else if (SQLServerTableBase.class.isAssignableFrom(theClass)) {
@@ -145,13 +167,8 @@ public enum SQLServerObjectType implements DBSObjectType {
         }
     }
 
-    public static List<SQLServerObjectType> getTypesForClass(Class<?> theClass) {
-        List<SQLServerObjectType> result = new ArrayList<>();
-        for (SQLServerObjectType ot : SQLServerObjectType.values()) {
-            if (ot.theClass == theClass) {
-                result.add(ot);
-            }
-        }
-        return result;
+    @NotNull
+    public static List<SQLServerObjectType> getTypesForClass(@NotNull Class<?> theClass) {
+        return TYPES.getTypesForClass(theClass);
     }
 }

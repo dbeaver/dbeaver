@@ -16,37 +16,12 @@
  */
 package org.jkiss.dbeaver.model.ai.functions;
 
-import net.sf.jsqlparser.expression.Expression;
-import net.sf.jsqlparser.expression.Function;
-import net.sf.jsqlparser.parser.ASTNodeAccess;
-import net.sf.jsqlparser.parser.CCJSqlParser;
-import net.sf.jsqlparser.parser.CCJSqlParserConstants;
-import net.sf.jsqlparser.parser.Node;
-import net.sf.jsqlparser.parser.ParseException;
-import net.sf.jsqlparser.parser.SimpleNode;
-import net.sf.jsqlparser.parser.Token;
-import net.sf.jsqlparser.parser.TokenMgrException;
-import net.sf.jsqlparser.schema.Table;
-import net.sf.jsqlparser.statement.Statement;
-import net.sf.jsqlparser.statement.UnsupportedStatement;
-import net.sf.jsqlparser.statement.delete.Delete;
-import net.sf.jsqlparser.statement.insert.Insert;
-import net.sf.jsqlparser.statement.merge.Merge;
-import net.sf.jsqlparser.statement.select.ParenthesedSelect;
-import net.sf.jsqlparser.statement.select.PlainSelect;
-import net.sf.jsqlparser.statement.select.Select;
-import net.sf.jsqlparser.statement.select.TableFunction;
-import net.sf.jsqlparser.statement.select.TableStatement;
-import net.sf.jsqlparser.statement.select.WithItem;
-import net.sf.jsqlparser.statement.update.Update;
-import net.sf.jsqlparser.util.TablesNamesFinder;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourcePermission;
-import org.jkiss.dbeaver.model.DBPKeywordType;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
@@ -63,21 +38,25 @@ import org.jkiss.dbeaver.model.exec.DBCStatistics;
 import org.jkiss.dbeaver.model.exec.output.DBCOutputSeverity;
 import org.jkiss.dbeaver.model.exec.output.DBCOutputWriter;
 import org.jkiss.dbeaver.model.impl.DataSourceContextProvider;
+import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.dbeaver.model.sql.SQLScriptContext;
-import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
 import org.jkiss.dbeaver.model.sql.data.SQLQueryDataContainer;
 import org.jkiss.dbeaver.model.sql.exec.SQLScriptProcessor;
 import org.jkiss.dbeaver.model.sql.parser.SQLIdentifierDetector;
 import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
-import org.jkiss.dbeaver.model.sql.semantics.SQLObjectOperationRecognizer;
-import org.jkiss.dbeaver.model.struct.DBSDataType;
+import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryConnectionContext;
+import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryCallModel;
+import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
+import org.jkiss.dbeaver.model.stm.STMTreeNode;
+import org.jkiss.dbeaver.model.struct.DBSAlias;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
-import org.jkiss.dbeaver.model.struct.DBSEntityConstraint;
 import org.jkiss.dbeaver.model.struct.DBSEntityContainer;
 import org.jkiss.dbeaver.model.struct.DBSEntityElement;
+import org.jkiss.dbeaver.model.struct.DBSEntityType;
 import org.jkiss.dbeaver.model.struct.DBSInstance;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
@@ -87,8 +66,6 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedure;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureContainer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
-import org.jkiss.dbeaver.model.struct.rdb.DBSSequence;
-import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTrigger;
 import org.jkiss.dbeaver.tools.transfer.IDataTransferConsumer;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
@@ -96,17 +73,23 @@ import org.jkiss.dbeaver.tools.transfer.stream.StreamConsumerSettings;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferConsumer;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
-import org.jkiss.utils.function.ThrowableConsumer;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.*;
+import java.util.concurrent.CancellationException;
 
 public abstract class ExecuteSQLFunction implements AIFunction {
     private static final Log log = Log.getLog(ExecuteSQLFunction.class);
 
     public static final String SQL_PARAM = "sqlQuery";
+
+    private static final Map<DBSObjectType, DBSEntityType> ENTITY_TYPES = Map.of(
+        RelationalObjectType.TYPE_TABLE, DBSEntityType.TABLE,
+        RelationalObjectType.TYPE_VIEW, DBSEntityType.VIEW,
+        RelationalObjectType.TYPE_SEQUENCE, DBSEntityType.SEQUENCE
+    );
 
     private final SQLQueryCategory queryCategory;
 
@@ -121,38 +104,61 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     protected record ExecutionResult(@NotNull String output, @NotNull DBCStatistics statistics) {
     }
 
+    /** A query that the caller can correct and submit again. */
+    protected static final class RejectedQueryException extends DBException {
+        private static final long serialVersionUID = 1L;
+
+        public RejectedQueryException(@NotNull String message) {
+            super(message);
+        }
+    }
+
     @NotNull
     protected final AIFunctionType getResultType() {
         return AIFunctionType.INFORMATION;
     }
 
-    /** A semantic rejection is final; text fallback is only for statements the parser cannot represent. */
     protected final void verifyQuery(
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
         @NotNull SQLQuery query
     ) throws DBException {
-        SQLDialect dialect = executionContext.getDataSource().getSQLDialect();
-        rejectExecutableCommentMarkers(dialect, query.getText());
-        dialect.validateSQLToolStatement(query.getText(), queryCategory);
-        if (query.getStatement() == null || query.getParseError() != null || query.getStatement() instanceof UnsupportedStatement) {
-            verifyQueryText(context, executionContext, query.getText());
-        } else {
-            verifyStatement(context, executionContext, query);
+        DBPDataSource dataSource = executionContext.getDataSource();
+        try {
+            AIParsedQuery statement = AIParsedQuery.parse(dataSource, query.getText());
+            dataSource.getSQLDialect().validateSQLToolStatement(query.getText(), queryCategory);
+            if (dataSource.getContainer().isConnectionReadOnly()
+                && (statement.category() == SQLQueryCategory.DML || statement.category() == SQLQueryCategory.DDL)) {
+                throw new DBException("SQL execution is restricted by read-only connection settings");
+            }
+            if (statement.category() != queryCategory) {
+                throw new RejectedQueryException("This function only accepts " + queryCategory + " statements");
+            }
+            verifyStatement(context, executionContext, statement);
+        } catch (CancellationException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            log.warn("Unexpected error verifying an AI query for " + dataSource.getSQLDialect().getDialectName(), e);
+            throw e;
         }
     }
 
-    protected abstract void verifyStatement(
-        @NotNull AIFunctionContext context,
-        @NotNull DBCExecutionContext executionContext,
-        @NotNull SQLQuery query
-    ) throws DBException;
+    void verifyStatement(
+        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AIParsedQuery statement
+    ) throws DBException {
+        SQLQueryModel model = statement.recognize(context.getMonitor(), executionContext, useQueryMetadata());
+        if (model.getQueryModel() instanceof SQLQueryCallModel call) {
+            if (call.getObject() == null) {
+                throw AIParsedQuery.cannotVerify(statement.syntax().getDialect());
+            }
+            verifyRoutine(context, executionContext, call.getObject().getName().getNameString());
+        }
+        verifyStatementObjects(context, executionContext, model);
+    }
 
-    protected abstract void verifyQueryText(
-        @NotNull AIFunctionContext context,
-        @NotNull DBCExecutionContext executionContext,
-        @NotNull String queryText
-    ) throws DBException;
+    protected boolean useQueryMetadata() {
+        return true;
+    }
 
     @NotNull
     protected final ExecutionResult executeQueries(
@@ -209,22 +215,10 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @Nullable DataTransferProcessorDescriptor processor
     ) throws DBException {
         if (queries.isEmpty()) {
-            throw new DBException("No SQL statements to execute");
+            throw AIParsedQuery.cannotVerify(executionContext.getDataSource().getSQLDialect());
         }
         if (processor != null && queries.size() > 1 && !processor.isAppendable()) {
             throw new DBException("Format '" + processor.getAIFormatId() + "' supports only one statement per call");
-        }
-        DBPDataSource dataSource = executionContext.getDataSource();
-        if (dataSource.getContainer().isConnectionReadOnly()) {
-            SQLSyntaxManager syntaxManager = new SQLSyntaxManager(dataSource.getContainer().getPreferenceStore());
-            syntaxManager.init(dataSource.getSQLDialect(), dataSource.getContainer().getPreferenceStore());
-            for (SQLQuery query : queries) {
-                if (query.isMutatingStatement() || query.mayBeDDLStatement()
-                    && (!SQLObjectOperationRecognizer.recognizeAll(dataSource, dataSource.getSQLDialect(), syntaxManager, query).isEmpty()
-                        || query.getObjectOperation() != null)) {
-                    throw new DBException("SQL execution is restricted by read-only connection settings");
-                }
-            }
         }
         for (SQLQuery query : queries) {
             verifyQuery(context, executionContext, query);
@@ -241,8 +235,13 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     ) throws DBException {
         DBPDataSource dataSource = executionContext.getDataSource();
         rejectExecutableCommentMarkers(dataSource.getSQLDialect(), sql);
-        List<SQLQuery> queries = SQLScriptParser.parseScript(dataSource, sql).stream()
-            .filter(SQLQuery.class::isInstance).map(SQLQuery.class::cast).toList();
+        List<SQLQuery> queries = new ArrayList<>();
+        for (var element : SQLScriptParser.parseScript(dataSource, sql)) {
+            if (!(element instanceof SQLQuery query)) {
+                throw AIParsedQuery.cannotVerify(dataSource.getSQLDialect());
+            }
+            queries.add(query);
+        }
         verifyQueries(context, executionContext, queries, processor);
         SQLScriptContext scriptContext = new SQLScriptContext(null, () -> executionContext, null, new LogOutputWriter(), null);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -290,12 +289,6 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         return new AIFunctionResult(getResultType(), "Executed " + result.statistics().getStatementsCount() + " statement(s)");
     }
 
-    protected static void requireStatement(boolean accepted, @NotNull SQLQueryCategory category) throws DBException {
-        if (!accepted) {
-            throw new DBException("This function only accepts " + category + " statements");
-        }
-    }
-
     @NotNull
     private static AIDatabaseContext requireDatabaseContext(@NotNull AIFunctionContext context) throws DBException {
         AIDatabaseContext databaseContext = context.getContext();
@@ -335,49 +328,48 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             throw new DBException("Database object '" + name + "' not found");
         }
         checkObjectScope(context, object);
+        if (object instanceof DBSAlias) {
+            DBSObject target = SQLQueryConnectionContext.expandAliases(context.getMonitor(), object);
+            if (target == null) {
+                throw new DBException("Cannot resolve database object '" + name + "'");
+            }
+            checkObjectScope(context, target);
+        }
     }
 
     protected final void verifyDefinitionObject(
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
         @NotNull String name,
-        @NotNull String type,
+        @NotNull DBSObjectType type,
         boolean creation
     ) throws DBException {
-        DBSObjectContainer root = DBUtils.getAdapter(DBSObjectContainer.class, executionContext.getDataSource());
-        DBCExecutionContextDefaults<?, ?> defaults = executionContext.getContextDefaults();
-        boolean schemas = root != null && DBSSchema.class.isAssignableFrom(root.getPrimaryChildType(context.getMonitor()))
-            || defaults != null && (defaults.getDefaultSchema() != null || defaults.supportsSchemaChange());
-        if (type.equals("SCHEMA") && !schemas) {
-            type = "DATABASE";
+        if (type == RelationalObjectType.TYPE_SCHEMA) {
+            DBSObjectContainer root = DBUtils.getAdapter(DBSObjectContainer.class, executionContext.getDataSource());
+            DBCExecutionContextDefaults<?, ?> defaults = executionContext.getContextDefaults();
+            boolean schemas = root != null && DBSSchema.class.isAssignableFrom(root.getPrimaryChildType(context.getMonitor()))
+                || defaults != null && (defaults.getDefaultSchema() != null || defaults.supportsSchemaChange());
+            if (!schemas) {
+                type = RelationalObjectType.TYPE_CATALOG;
+            }
         }
-        if (!Set.of("OBJECT", "OTHER", "TABLE", "VIEW", "MATERIALIZED VIEW", "INDEX", "SEQUENCE", "FUNCTION", "PROCEDURE",
-            "ROUTINE", "TRIGGER", "TYPE", "DOMAIN", "SCHEMA", "DATABASE", "CATALOG", "SYNONYM", "COLUMN", "CONSTRAINT",
-            "COLLATION", "CHARACTER SET", "CHARACTER_SET", "TRANSLATION", "TRANSFORM", "ASSERTION").contains(type)
-            || creation && Set.of("DATABASE", "CATALOG").contains(type)) {
+        if (creation && type == RelationalObjectType.TYPE_CATALOG) {
             verifyDatasourceScope(context);
             return;
         }
-        if (creation && type.equals("SCHEMA") && requireDatabaseContext(context).getScope() == AIDatabaseScope.CURRENT_SCHEMA) {
+        if (creation && type == RelationalObjectType.TYPE_SCHEMA
+            && requireDatabaseContext(context).getScope() == AIDatabaseScope.CURRENT_SCHEMA) {
             throw new DBException("Creating a schema is outside the current-schema scope");
         }
         String[] parts = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect()).splitIdentifier(name);
-        if (parts.length == 0 || parts.length > (type.equals("COLUMN") ? 4 : 3)) {
+        if (parts.length == 0 || parts.length > 3) {
             throw new DBException("Cannot verify this qualified object name");
-        }
-        if (type.equals("COLUMN")) {
-            if (parts.length < 2) {
-                throw new DBException("Cannot determine the column's owning table");
-            }
-            parts = Arrays.copyOf(parts, parts.length - 1);
-            name = String.join(".", parts);
-            type = "TABLE";
         }
         DBSObject namespace = resolveNamespace(context, executionContext, parts, type, creation);
         if (namespace == null) {
             throw new DBException("Cannot determine an allowed namespace for '" + name + "'");
         }
-        if (!creation && Set.of("FUNCTION", "PROCEDURE", "ROUTINE").contains(type)) {
+        if (!creation && type == RelationalObjectType.TYPE_PROCEDURE) {
             Set<DBSObject> routines = findRoutines(context, executionContext, name);
             if (routines == null) {
                 verifyDatasourceScope(context);
@@ -390,7 +382,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
                 return;
             }
         }
-        DBSObject object = !creation && !Set.of("SCHEMA", "DATABASE", "CATALOG").contains(type)
+        DBSObject object = !creation && type != RelationalObjectType.TYPE_SCHEMA && type != RelationalObjectType.TYPE_CATALOG
             ? findDefinitionObject(context, executionContext, name, type, namespace) : null;
         if (object == null) {
             if (!coversNamespace(context, namespace)) {
@@ -455,34 +447,27 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
         @NotNull String name,
-        @NotNull String type,
+        @NotNull DBSObjectType type,
         @NotNull DBSObject namespace
     ) throws DBException {
         SQLIdentifierDetector identifiers = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect());
         String[] parts = identifiers.splitIdentifier(name);
-        String objectName = DBUtils.getUnQuotedNormalizedIdentifier(executionContext.getDataSource().getSQLDialect(), parts[parts.length - 1]);
-        boolean exactName = identifiers.isQuoted(parts[parts.length - 1]) || !coversNamespace(context, namespace);
-        Class<? extends DBSObject> objectClass = switch (type.replace(' ', '_')) {
-            case "TABLE", "VIEW", "MATERIALIZED_VIEW", "OBJECT" -> DBSEntity.class;
-            case "CONSTRAINT" -> DBSEntityConstraint.class;
-            case "SEQUENCE" -> DBSSequence.class;
-            case "FUNCTION", "PROCEDURE", "ROUTINE" -> DBSProcedure.class;
-            case "INDEX" -> DBSTableIndex.class;
-            case "TRIGGER" -> DBSTrigger.class;
-            case "TYPE", "DOMAIN" -> DBSDataType.class;
-            case "OTHER" -> DBSObject.class;
-            default -> null;
-        };
+        String identifier = parts[parts.length - 1];
+        String objectName = DBUtils.getUnQuotedNormalizedIdentifier(executionContext.getDataSource().getSQLDialect(), identifier);
+        boolean exactName = identifiers.isQuoted(identifier) || !coversNamespace(context, namespace);
+        // Drivers may expose views as tables or as separate entities.
+        Class<? extends DBSObject> objectClass = type == RelationalObjectType.TYPE_TABLE || type == RelationalObjectType.TYPE_VIEW
+            ? DBSEntity.class : type.getTypeClass();
         if (namespace instanceof DBSObjectContainer container) {
             DBSObject child = container.getChild(context.getMonitor(), objectName);
-            if (child != null && objectClass != null && objectClass.isInstance(child)) {
+            if (objectClass.isInstance(child)) {
                 return child;
             }
         }
         if (namespace instanceof DBSEntityContainer container) {
+            DBSEntityType entityType = ENTITY_TYPES.get(type);
             for (var mapping : ArrayUtils.safeArray(container.getNestedEntityTypes())) {
-                if (objectClass != null && objectClass.isAssignableFrom(mapping.getEntityClass())
-                    || mapping.getEntityType().getId().equalsIgnoreCase(type)) {
+                if (objectClass.isAssignableFrom(mapping.getEntityClass()) || entityType != null && mapping.getEntityType() == entityType) {
                     DBSObject child = DBUtils.findObject(container.getEntities(context.getMonitor(), mapping.getEntityType()),
                         objectName, !exactName);
                     if (child != null) {
@@ -497,8 +482,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
         if (assistant != null) {
             DBSObjectType[] types = Arrays.stream(assistant.getSupportedObjectTypes())
-                .filter(candidate -> objectClass != null ? objectClass.isAssignableFrom(candidate.getTypeClass())
-                    : candidate.getTypeName().equalsIgnoreCase(type)).toArray(DBSObjectType[]::new);
+                .filter(candidate -> objectClass.isAssignableFrom(candidate.getTypeClass())).toArray(DBSObjectType[]::new);
             if (types.length != 0) {
                 DBSStructureAssistant.ObjectsSearchParams search = new DBSStructureAssistant.ObjectsSearchParams(types, objectName);
                 search.setParentObject(namespace);
@@ -511,7 +495,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
                         : objectName.equalsIgnoreCase(reference.getName());
                     if (matches) {
                         DBSObject child = reference.resolveObject(context.getMonitor());
-                        if (isWithin(child, namespace) && (objectClass == null || objectClass.isInstance(child))) {
+                        if (isWithin(child, namespace) && objectClass.isInstance(child)) {
                             return child;
                         }
                     }
@@ -523,19 +507,23 @@ public abstract class ExecuteSQLFunction implements AIFunction {
 
     @Nullable
     protected final DBSObject findObject(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
+        @NotNull AIFunctionContext context,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull String name
     ) throws DBException {
         String[] parts = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect()).splitIdentifier(name);
         if (parts.length == 0 || parts.length > 3) {
-            throw new DBException("Cannot verify this qualified object name");
+            throw new DBException("Cannot verify this qualified object name: '" + name + "'");
         }
-        DBSObject namespace = resolveNamespace(context, executionContext, parts, "OBJECT", false);
+        DBSObject namespace = resolveNamespace(context, executionContext, parts, RelationalObjectType.TYPE_TABLE, false);
         return namespace instanceof DBSObjectContainer container ? container.getChild(context.getMonitor(),
             DBUtils.getUnQuotedNormalizedIdentifier(executionContext.getDataSource().getSQLDialect(), parts[parts.length - 1])) : null;
     }
 
     protected final void verifyRoutine(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
+        @NotNull AIFunctionContext context,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull String name
     ) throws DBException {
         Set<DBSObject> routines = findRoutines(context, executionContext, name);
         if (routines == null) {
@@ -552,14 +540,16 @@ public abstract class ExecuteSQLFunction implements AIFunction {
 
     @Nullable
     private Set<DBSObject> findRoutines(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
+        @NotNull AIFunctionContext context,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull String name
     ) throws DBException {
         String[] parts = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect()).splitIdentifier(name);
         if (parts.length == 0 || parts.length > 3) {
             throw new DBException("Cannot verify this qualified routine name");
         }
         try {
-            DBSObject namespace = resolveNamespace(context, executionContext, parts, "FUNCTION", false);
+            DBSObject namespace = resolveNamespace(context, executionContext, parts, RelationalObjectType.TYPE_PROCEDURE, false);
             DBSProcedureContainer procedures = DBUtils.getAdapter(DBSProcedureContainer.class, namespace);
             String routineName = DBUtils.getUnQuotedNormalizedIdentifier(
                 executionContext.getDataSource().getSQLDialect(), parts[parts.length - 1]);
@@ -592,7 +582,9 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     }
 
     protected void verifyFunctionReference(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
+        @NotNull AIFunctionContext context,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull String name
     ) throws DBException {
         SQLIdentifierDetector identifiers = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect());
         if (identifiers.splitIdentifier(name).length > 1) {
@@ -617,7 +609,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
         @NotNull String[] parts,
-        @NotNull String type,
+        @NotNull DBSObjectType type,
         boolean creation
     ) throws DBException {
         DBSObjectContainer root = DBUtils.getAdapter(DBSObjectContainer.class, executionContext.getDataSource());
@@ -628,7 +620,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             executionContext.getDataSource().getSQLDialect(), part)).toArray(String[]::new);
         DBCExecutionContextDefaults<?, ?> defaults = executionContext.getContextDefaults();
         Class<? extends DBSObject> childType = root.getPrimaryChildType(context.getMonitor());
-        if (type.equals("SCHEMA")) {
+        if (type == RelationalObjectType.TYPE_SCHEMA) {
             if (!creation) {
                 if (parts.length > 1 && !DBSCatalog.class.isAssignableFrom(childType)
                     && (defaults == null || defaults.getDefaultCatalog() == null
@@ -647,7 +639,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             }
             return defaults != null && defaults.getDefaultCatalog() != null ? defaults.getDefaultCatalog() : root;
         }
-        if (type.equals("DATABASE") || type.equals("CATALOG")) {
+        if (type == RelationalObjectType.TYPE_CATALOG) {
             if (creation) {
                 return root;
             }
@@ -684,54 +676,30 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             : namespace instanceof DBSCatalog ? namespace : null;
     }
 
-    protected final void verifyStatementObjects(
-        @NotNull AIFunctionContext context,
-        @NotNull DBCExecutionContext executionContext,
-        @NotNull Statement statement
-    ) throws DBException {
-        verifyStatementObjects(context, executionContext, statement, Set.of());
-    }
-
-    protected void verifySelectExpression(
-        @NotNull DBCExecutionContext executionContext, @NotNull Expression expression
-    ) throws DBException {
-    }
-
-    protected void verifySelectTable(@NotNull Table table) throws DBException {
-    }
-
     private void verifyStatementObjects(
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
-        @NotNull Statement statement,
-        @NotNull Set<String> inheritedCtes
+        @NotNull SQLQueryModel model
     ) throws DBException {
-        Set<String> names = new LinkedHashSet<>();
-        Set<String> routines = new LinkedHashSet<>();
-        try {
-            if (statement instanceof Select select && (select.getASTNode() != null || select instanceof TableStatement)) {
-                collectSelectObjects(select, names, routines, inheritedCtes,
-                    expression -> verifySelectExpression(executionContext, expression), this::verifySelectTable);
-            } else {
-                Set<String> ctes = new HashSet<>(inheritedCtes);
-                List<WithItem<?>> definitions = statement instanceof Insert insert ? insert.getWithItemsList()
-                    : statement instanceof Update update ? update.getWithItemsList()
-                    : statement instanceof Delete delete ? delete.getWithItemsList()
-                    : statement instanceof Merge merge ? merge.getWithItemsList() : List.of();
-                for (WithItem<?> definition : CommonUtils.safeCollection(definitions)) {
-                    Set<String> visible = new HashSet<>(ctes);
-                    if (definition.isRecursive()) {
-                        visible.add(identifierKey(definition.getAliasName()));
-                    }
-                    verifyStatementObjects(context, executionContext, definition.getParenthesedStatement(), visible);
-                    ctes.add(identifierKey(definition.getAliasName()));
-                }
-                objectFinder(names, routines, ctes).getTables(statement);
-            }
-        } catch (UnsupportedOperationException | ClassCastException | IllegalArgumentException e) {
-            throw new DBException("Cannot verify objects in this parsed statement", e);
+        Set<String> unresolvedTables = new LinkedHashSet<>();
+        var references = model.collectDbObjectReferences(
+            Set.of(DBSEntity.class, DBSAlias.class, DBSSchema.class), unresolvedTables::add
+        );
+        for (var reference : references) {
+            checkObjectScope(context, reference.resolveObject(context.getMonitor()));
         }
-        for (String name : names) {
+        Set<String> routines = new LinkedHashSet<>();
+        Deque<STMTreeNode> pending = new ArrayDeque<>();
+        pending.push(model.getSyntaxNode());
+        while (!pending.isEmpty()) {
+            STMTreeNode node = pending.pop();
+            verifySyntaxNode(context, executionContext, node);
+            if (node.getNodeName().equals(STMKnownRuleNames.functionCallTargetName)) {
+                routines.add(node.getText());
+            }
+            pending.addAll(node.getChildren());
+        }
+        for (String name : unresolvedTables) {
             verifyObject(context, executionContext, name);
         }
         for (String name : routines) {
@@ -739,291 +707,11 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
     }
 
-    protected final void verifyExpressionObjects(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull Expression expression
-    ) throws DBException {
-        Set<String> routines = new LinkedHashSet<>();
-        Set<String> names = new LinkedHashSet<>();
-        try {
-            objectFinder(names, routines, Set.of()).getTables(expression);
-        } catch (UnsupportedOperationException | ClassCastException | IllegalArgumentException e) {
-            throw new DBException("Cannot verify objects in this expression", e);
-        }
-        for (String name : names) {
-            verifyObject(context, executionContext, name);
-        }
-        for (String name : routines) {
-            verifyFunctionReference(context, executionContext, name);
-        }
-    }
-
-    @NotNull
-    private static TablesNamesFinder<Void> objectFinder(
-        @NotNull Set<String> names, @NotNull Set<String> routines, @NotNull Set<String> ctes
-    ) {
-        return new TablesNamesFinder<>() {
-            @Override
-            public <S> Void visit(@NotNull Table table, @Nullable S unused) {
-                if (!CommonUtils.isEmpty(table.getSchemaName())
-                    || table.getDatabase() != null && !CommonUtils.isEmpty(table.getDatabase().getDatabaseName())
-                    || !ctes.contains(identifierKey(table.getName()))) {
-                    names.add(table.getFullyQualifiedName());
-                }
-                return null;
-            }
-
-            @Override
-            public <S> Void visit(@NotNull WithItem<?> item, @Nullable S unused) {
-                // Definitions are verified separately with only the aliases visible at their declaration.
-                return null;
-            }
-
-            @Override
-            public <S> Void visit(@NotNull Select select, @Nullable S unused) {
-                collectSelectObjects(select, names, routines, ctes, ignored -> {}, ignored -> {});
-                return null;
-            }
-
-            @Override
-            public <S> Void visit(@NotNull PlainSelect select, @Nullable S unused) {
-                return visit((Select) select, unused);
-            }
-
-            @Override
-            public <S> Void visit(@NotNull ParenthesedSelect select, @Nullable S unused) {
-                return visit((Select) select, unused);
-            }
-
-            @Override
-            public <S> Void visit(@NotNull TableStatement select, @Nullable S unused) {
-                return visit(select.getTable(), unused);
-            }
-
-            @Override
-            public <S> Void visit(@NotNull Function function, @Nullable S unused) {
-                routines.add(function.getName());
-                return super.visit(function, unused);
-            }
-        };
-    }
-
-    private record SelectScope(@NotNull Node node, @NotNull Set<String> aliases) {
-    }
-
-    private static <E extends Exception> void collectSelectObjects(
-        @NotNull Select select, @NotNull Set<String> names, @NotNull Set<String> routines, @NotNull Set<String> inheritedCtes,
-        @NotNull ThrowableConsumer<Expression, E> expressionVerifier, @NotNull ThrowableConsumer<Table, E> tableVerifier
-    ) throws E {
-        if (select.getASTNode() == null) {
-            if (select instanceof TableStatement table) {
-                tableVerifier.accept(table.getTable());
-                names.add(table.getTable().getFullyQualifiedName());
-                return;
-            }
-            throw new IllegalArgumentException("Cannot resolve this SELECT representation");
-        }
-        Deque<SelectScope> stack = new ArrayDeque<>();
-        stack.push(new SelectScope(select.getASTNode(), inheritedCtes));
-        Set<Select> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-        while (!stack.isEmpty()) {
-            SelectScope scope = stack.pop();
-            Node node = scope.node();
-            Set<String> aliases = scope.aliases();
-            Object value = node instanceof SimpleNode simple ? simple.jjtGetValue() : null;
-            if (value instanceof Expression expression) {
-                expressionVerifier.accept(expression);
-            }
-            if (value instanceof Select nested && visited.add(nested)) {
-                Set<String> visible = new HashSet<>(aliases);
-                for (WithItem<?> item : CommonUtils.safeCollection(nested.getWithItemsList())) {
-                    // Definitions have separate AST roots, and their aliases must not escape the enclosing SELECT.
-                    Set<String> definitionAliases = new HashSet<>(visible);
-                    if (item.isRecursive()) {
-                        definitionAliases.add(identifierKey(item.getAliasName()));
-                    }
-                    if (item.getParenthesedStatement() instanceof ASTNodeAccess definition) {
-                        stack.push(new SelectScope(definition.getASTNode(), definitionAliases));
-                    } else {
-                        throw new IllegalArgumentException("Cannot verify a non-SELECT common-table definition here");
-                    }
-                    visible.add(identifierKey(item.getAliasName()));
-                }
-                aliases = visible;
-            }
-            if (value instanceof Table table && (!CommonUtils.isEmpty(table.getSchemaName())
-                || table.getDatabase() != null && !CommonUtils.isEmpty(table.getDatabase().getDatabaseName())
-                || !aliases.contains(identifierKey(table.getName())))) {
-                tableVerifier.accept(table);
-                names.add(table.getFullyQualifiedName());
-            }
-            // a table function in FROM is a nameless wrapper, the function itself is its child node
-            if (value instanceof Function function && !(function instanceof TableFunction)) {
-                routines.add(function.getName());
-            }
-            for (int i = node.jjtGetNumChildren() - 1; i >= 0; i--) {
-                stack.push(new SelectScope(node.jjtGetChild(i), aliases));
-            }
-        }
-    }
-
-    @NotNull
-    private static String identifierKey(@NotNull String name) {
-        return name.startsWith("\"") || name.startsWith("`") || name.startsWith("[") ? name : name.toUpperCase(Locale.ROOT);
-    }
-
-    @NotNull
-    protected static List<String> tokenize(@NotNull SQLDialect dialect, @NotNull String sql) throws DBException {
-        if (sql.isBlank()) {
-            return List.of();
-        }
-        try {
-            boolean bracketIdentifiers = false;
-            for (String[] quotes : ArrayUtils.safeArray(dialect.getIdentifierQuoteStrings())) {
-                bracketIdentifiers |= quotes.length == 2 && quotes[0].equals("[") && quotes[1].equals("]");
-            }
-            CCJSqlParser lexer = new CCJSqlParser(sql).withSquareBracketQuotation(bracketIdentifiers)
-                .withBackslashEscapeCharacter(dialect.getStringEscapeCharacter() == '\\');
-            List<String> commentPrefixes = dialect.getExecutableCommentPrefixes();
-            List<String> tokens = new ArrayList<>();
-            while (true) {
-                Token token = lexer.getNextToken();
-                for (Token comment = token.specialToken; comment != null; comment = comment.specialToken) {
-                    if (commentPrefixes.stream().anyMatch(comment.image::startsWith)) {
-                        throw new DBException("Cannot verify executable SQL comments");
-                    }
-                }
-                if (token.kind == CCJSqlParserConstants.EOF) {
-                    return tokens;
-                }
-                tokens.add(token.image);
-            }
-        } catch (ParseException | TokenMgrException e) {
-            throw new DBException("Cannot tokenize SQL statement", e);
-        }
-    }
-
-    @NotNull
-    protected static String firstKeyword(@NotNull List<String> tokens) {
-        return tokens.isEmpty() ? "" : tokens.getFirst().toUpperCase(Locale.ROOT);
-    }
-
-    protected static boolean containsKeyword(@NotNull List<String> tokens, @NotNull Set<String> words) {
-        for (int i = 0; i < tokens.size(); i++) {
-            if ((i == 0 || !tokens.get(i - 1).equals(".")) && words.contains(tokens.get(i).toUpperCase(Locale.ROOT))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    protected static int skipParentheses(@NotNull List<String> tokens, int start) {
-        int depth = 0;
-        for (int i = start; i < tokens.size(); i++) {
-            if (tokens.get(i).equals("(")) {
-                depth++;
-            } else if (tokens.get(i).equals(")") && --depth == 0) {
-                return i + 1;
-            }
-        }
-        return tokens.size();
-    }
-
-    protected record Identifier(@NotNull String name, int end) {
-    }
-
-    @Nullable
-    protected static Identifier readIdentifier(@NotNull List<String> tokens, int start) {
-        if (start >= tokens.size() || !isIdentifier(tokens.get(start))) {
-            return null;
-        }
-        StringBuilder name = new StringBuilder(tokens.get(start++));
-        while (start + 1 < tokens.size() && tokens.get(start).equals(".") && isIdentifier(tokens.get(start + 1))) {
-            name.append('.').append(tokens.get(start + 1));
-            start += 2;
-        }
-        return new Identifier(name.toString(), start);
-    }
-
-    private static boolean isIdentifier(@NotNull String token) {
-        return !token.isEmpty() && (token.startsWith("\"") || token.startsWith("`") || token.startsWith("[")
-            || (Character.isJavaIdentifierStart(token.charAt(0)) || token.charAt(0) == '#')
-                && !Set.of("SELECT", "FROM", "JOIN", "WHERE", "ON", "AS", "TO", "SET", "VALUES", "USING", "ONLY")
-                    .contains(token.toUpperCase(Locale.ROOT)));
-    }
-
-    @NotNull
-    protected static Set<String> findTextObjects(@NotNull List<String> tokens, @NotNull Set<String> prefixes) {
-        Set<String> names = new LinkedHashSet<>();
-        Set<Integer> fromDepths = new HashSet<>();
-        int depth = 0;
-        for (int i = 0; i < tokens.size(); i++) {
-            String token = tokens.get(i).toUpperCase(Locale.ROOT);
-            if (token.equals("(")) {
-                depth++;
-            } else if (token.equals(")")) {
-                fromDepths.remove(depth--);
-            } else if (Set.of("WHERE", "SET", "GROUP", "ORDER", "HAVING", "LIMIT", "RETURNING", "VALUES", "UNION", "EXCEPT", "INTERSECT")
-                .contains(token)) {
-                fromDepths.remove(depth);
-            }
-            if ((prefixes.contains(token) && (i == 0 || !tokens.get(i - 1).equals(".")))
-                || token.equals(",") && fromDepths.contains(depth)) {
-                int start = i + 1;
-                while (start < tokens.size() && Set.of("ONLY", "LATERAL", "LOW_PRIORITY", "IGNORE", "OVERWRITE")
-                    .contains(tokens.get(start).toUpperCase(Locale.ROOT))) {
-                    start++;
-                }
-                Identifier name = readIdentifier(tokens, start);
-                if (name != null) {
-                    names.add(name.name());
-                    i = name.end() - 1;
-                }
-                if (token.equals("FROM") || token.equals("UPDATE")) {
-                    fromDepths.add(depth);
-                }
-            }
-        }
-        return names;
-    }
-
-    protected final void verifyTextObjects(
+    protected void verifySyntaxNode(
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
-        @NotNull List<String> tokens,
-        @NotNull Set<String> prefixes
+        @NotNull STMTreeNode node
     ) throws DBException {
-        Set<String> names = findTextObjects(tokens, prefixes);
-        if (names.isEmpty()) {
-            throw new DBException("Cannot determine database objects in this SQL statement");
-        }
-        for (String name : names) {
-            verifyObject(context, executionContext, name);
-        }
-        verifyTextRoutines(context, executionContext, tokens, Set.of());
-    }
-
-    protected final void verifyTextRoutines(
-        @NotNull AIFunctionContext context,
-        @NotNull DBCExecutionContext executionContext,
-        @NotNull List<String> tokens,
-        @NotNull Set<String> ignoredNames
-    ) throws DBException {
-        SQLIdentifierDetector identifiers = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect());
-        for (int i = 0; i < tokens.size(); i++) {
-            if (i > 0 && tokens.get(i - 1).equals(".")) {
-                continue;
-            }
-            Identifier name = readIdentifier(tokens, i);
-            if (name != null && name.end() < tokens.size() && tokens.get(name.end()).equals("(")
-                && !ignoredNames.contains(name.name())) {
-                boolean qualified = identifiers.splitIdentifier(name.name()).length > 1;
-                DBPKeywordType keyword = executionContext.getDataSource().getSQLDialect().getKeywordType(name.name());
-                if (qualified || identifiers.isQuoted(name.name()) || keyword != DBPKeywordType.KEYWORD && keyword != DBPKeywordType.TYPE) {
-                    verifyFunctionReference(context, executionContext, name.name());
-                }
-                i = name.end() - 1;
-            }
-        }
     }
 
     @NotNull

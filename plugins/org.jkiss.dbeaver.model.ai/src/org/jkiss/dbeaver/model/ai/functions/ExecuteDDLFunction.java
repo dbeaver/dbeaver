@@ -16,39 +16,21 @@
  */
 package org.jkiss.dbeaver.model.ai.functions;
 
-import net.sf.jsqlparser.statement.CreateFunctionalStatement;
-import net.sf.jsqlparser.statement.Statement;
-import net.sf.jsqlparser.statement.alter.Alter;
-import net.sf.jsqlparser.statement.alter.AlterOperation;
-import net.sf.jsqlparser.statement.alter.AlterSession;
-import net.sf.jsqlparser.statement.alter.AlterSystemStatement;
-import net.sf.jsqlparser.statement.alter.RenameTableStatement;
-import net.sf.jsqlparser.statement.comment.Comment;
-import net.sf.jsqlparser.statement.create.index.CreateIndex;
-import net.sf.jsqlparser.statement.create.synonym.CreateSynonym;
-import net.sf.jsqlparser.statement.create.table.CreateTable;
-import net.sf.jsqlparser.statement.create.table.ForeignKeyIndex;
-import net.sf.jsqlparser.statement.create.view.AlterView;
-import net.sf.jsqlparser.statement.create.view.CreateView;
-import net.sf.jsqlparser.statement.drop.Drop;
-import net.sf.jsqlparser.statement.refresh.RefreshMaterializedViewStatement;
-import net.sf.jsqlparser.statement.truncate.Truncate;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
+import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
-import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
-import org.jkiss.utils.CommonUtils;
+import org.jkiss.dbeaver.model.sql.semantics.SQLObjectOperationRecognizer;
+import org.jkiss.dbeaver.model.stm.STMTreeNode;
+import org.jkiss.dbeaver.model.struct.DBSObjectType;
 
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 public class ExecuteDDLFunction extends ExecuteSQLFunction {
 
@@ -64,247 +46,58 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
     }
 
     @Override
-    protected void verifyStatement(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull SQLQuery query
+    void verifyStatement(
+        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AIParsedQuery query
     ) throws DBException {
-        Statement statement = query.getStatement();
-        SQLObjectOperation operation = query.getObjectOperation();
-        requireStatement(operation != null || statement instanceof CreateFunctionalStatement
-            || statement instanceof Truncate || statement instanceof RenameTableStatement
-            || statement instanceof Comment || statement instanceof RefreshMaterializedViewStatement
-            || statement instanceof AlterSystemStatement || statement instanceof AlterSession, SQLQueryCategory.DDL);
-        if (statement instanceof CreateSynonym synonym && synonym.isPublicSynonym()) {
-            verifyDatasourceScope(context);
+        var operations = SQLObjectOperationRecognizer.recognizeTree(query.tree());
+        if (operations.isEmpty()) {
+            throw AIParsedQuery.cannotVerify(query.syntax().getDialect());
         }
-        if (statement instanceof CreateFunctionalStatement) {
-            // Procedural-language bodies are opaque to JSQLParser and cannot be verified within a narrowed scope.
-            verifyDatasourceScope(context);
+        for (int i = 0; i < operations.size(); i++) {
+            SQLObjectOperation operation = operations.get(i);
+            if (operation.qualifiedNameParts().isEmpty()) {
+                throw AIParsedQuery.cannotVerify(query.syntax().getDialect());
+            }
+            DBSObjectType type = switch (operation.objectKind()) {
+                case TABLE -> RelationalObjectType.TYPE_TABLE;
+                case VIEW -> RelationalObjectType.TYPE_VIEW;
+                case INDEX -> RelationalObjectType.TYPE_INDEX;
+                case SCHEMA -> RelationalObjectType.TYPE_SCHEMA;
+                case DATABASE, CATALOG -> RelationalObjectType.TYPE_CATALOG;
+                case FUNCTION, PROCEDURE -> RelationalObjectType.TYPE_PROCEDURE;
+                case SEQUENCE -> RelationalObjectType.TYPE_SEQUENCE;
+                case SYNONYM -> RelationalObjectType.TYPE_SYNONYM;
+                case OTHER -> throw AIParsedQuery.cannotVerify(query.syntax().getDialect());
+            };
+            // RENAME returns source/destination pairs, SET SCHEMA returns the old and new names.
+            boolean creation = switch (operation.operation()) {
+                case CREATE -> true;
+                case RENAME -> i % 2 == 1;
+                case ALTER -> i > 0;
+                case DROP -> false;
+            };
+            verifyDefinitionObject(context, executionContext, String.join(".", operation.qualifiedNameParts()), type, creation);
         }
-        // Cascades can affect dependencies that are not explicitly named in the statement.
-        if (statement instanceof Truncate truncate && truncate.getCascade()
-            || statement instanceof Drop drop && CommonUtils.safeCollection(drop.getParameters()).stream()
-                .anyMatch(parameter -> parameter.equalsIgnoreCase("CASCADE"))) {
-            verifyDatasourceScope(context);
-        }
-        if (statement instanceof Alter alter && CommonUtils.safeCollection(alter.getAlterExpressions()).stream()
-            .anyMatch(expression -> CommonUtils.safeCollection(expression.getParameters()).stream()
-                .anyMatch(parameter -> parameter.equalsIgnoreCase("CASCADE")))) {
-            verifyDatasourceScope(context);
-        }
-        if (operation != null) {
-            String type = operation.objectKind() == SQLObjectOperation.ObjectKind.OTHER && statement instanceof Drop drop
-                ? drop.getType().toUpperCase(Locale.ROOT) : operation.objectKind().name();
-            verifyDefinitionObject(context, executionContext, String.join(".", operation.qualifiedNameParts()),
-                type, operation.operation() == SQLObjectOperation.Operation.CREATE);
-        }
-        if (statement instanceof CreateTable create) {
-            // TODO: Verify partition parents for CREATE TABLE ... PARTITION OF.
-            if (create.getSelect() != null) {
-                verifyStatementObjects(context, executionContext, create.getSelect());
-            }
-            if (create.getLikeTable() != null) {
-                verifyObject(context, executionContext, create.getLikeTable().getFullyQualifiedName());
-            }
-            for (var index : CommonUtils.safeCollection(create.getIndexes())) {
-                Set<String> ignored = new HashSet<>();
-                if (index instanceof ForeignKeyIndex foreignKey) {
-                    verifyObject(context, executionContext, foreignKey.getTable().getFullyQualifiedName());
-                    ignored.add(foreignKey.getTable().getFullyQualifiedName());
-                }
-                verifyDefinitionExpressions(context, executionContext, index.toString(), ignored);
-            }
-            for (var column : CommonUtils.safeCollection(create.getColumnDefinitions())) {
-                List<String> specs = CommonUtils.safeList(column.getColumnSpecs());
-                Set<String> references = new HashSet<>();
-                for (int i = 0; i < specs.size(); i++) {
-                    if (specs.get(i).equalsIgnoreCase("REFERENCES")) {
-                        Identifier reference = readIdentifier(specs, i + 1);
-                        if (reference == null) {
-                            throw new DBException("Cannot determine referenced table");
-                        }
-                        verifyObject(context, executionContext, reference.name());
-                        references.add(reference.name());
-                    }
-                }
-                verifyDefinitionExpressions(context, executionContext, String.join(" ", specs), references);
-            }
-        } else if (statement instanceof CreateIndex create) {
-            verifyObject(context, executionContext, create.getTable().getFullyQualifiedName());
-            verifyDefinitionExpressions(context, executionContext, String.join(",", create.getIndex().getColumnsNames()), Set.of());
-        } else if (statement instanceof CreateSynonym create) {
-            verifyObject(context, executionContext, create.getFor());
-        } else if (statement instanceof CreateView create) {
-            verifyStatementObjects(context, executionContext, create.getSelect());
-        } else if (statement instanceof AlterView alter) {
-            verifyStatementObjects(context, executionContext, alter.getSelect());
-        } else if (statement instanceof Alter alter) {
-            for (var expression : CommonUtils.safeCollection(alter.getAlterExpressions())) {
-                Set<String> references = new HashSet<>();
-                if (expression.getFkSourceTable() != null) {
-                    String reference = expression.getFkSourceSchema() == null ? expression.getFkSourceTable()
-                        : expression.getFkSourceSchema() + "." + expression.getFkSourceTable();
-                    verifyObject(context, executionContext, reference);
-                    references.add(reference);
-                }
-                if (expression.getNewTableName() != null) {
-                    verifyDefinitionObject(context, executionContext, expression.getNewTableName(), "TABLE", true);
-                }
-                List<String> action = tokenize(executionContext.getDataSource().getSQLDialect(), expression.toString());
-                verifySchemaDestinations(context, executionContext, action);
-                boolean partition = verifyPartitionTargets(context, executionContext, action);
-                if (expression.getOperation() == AlterOperation.UNSPECIFIC && !partition
-                    && !(action.size() > 1 && action.getFirst().equalsIgnoreCase("SET") && action.get(1).equalsIgnoreCase("SCHEMA"))) {
-                    verifyDatasourceScope(context);
-                }
-                verifyDefinitionExpressions(context, executionContext, expression.toString(), references);
-            }
-        } else if (statement instanceof Truncate truncate) {
-            for (var table : truncate.getTables()) {
-                verifyObject(context, executionContext, table.getFullyQualifiedName());
-            }
-        } else if (statement instanceof RenameTableStatement rename) {
-            for (var pair : rename.getTableNames()) {
-                verifyObject(context, executionContext, pair.getKey().getFullyQualifiedName());
-                verifyDefinitionObject(context, executionContext, pair.getValue().getFullyQualifiedName(), "TABLE", true);
-            }
-        } else if (statement instanceof Comment comment) {
-            requireStatement(comment.getTable() != null || comment.getView() != null || comment.getColumn() != null, SQLQueryCategory.DDL);
-            var table = comment.getTable() != null ? comment.getTable()
-                : comment.getView() != null ? comment.getView() : comment.getColumn().getTable();
-            verifyObject(context, executionContext, table.getFullyQualifiedName());
-        } else if (statement instanceof RefreshMaterializedViewStatement refresh) {
-            verifyObject(context, executionContext, refresh.getView().getFullyQualifiedName());
-        } else if (statement instanceof AlterSystemStatement || statement instanceof AlterSession) {
-            verifyDatasourceScope(context);
-        }
+        super.verifyStatement(context, executionContext, query);
     }
 
     @Override
-    protected void verifyQueryText(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String queryText
+    protected void verifySyntaxNode(
+        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull STMTreeNode node
     ) throws DBException {
-        List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), queryText);
-        String command = firstKeyword(tokens);
-        requireStatement(Set.of("CREATE", "ALTER", "DROP", "TRUNCATE", "RENAME", "COMMENT", "REFRESH").contains(command)
-            && !(command.equals("ALTER") && tokens.size() > 2 && tokens.get(1).equalsIgnoreCase("DEFAULT")
-                && tokens.get(2).equalsIgnoreCase("PRIVILEGES")), SQLQueryCategory.DDL);
-        if (containsKeyword(tokens, Set.of("CASCADE"))) {
+        if (node instanceof SQLStandardParser.DropBehaviourContext drop && drop.CASCADE() != null
+            || node instanceof SQLStandardParser.ReferentialActionContext action && action.CASCADE() != null) {
             verifyDatasourceScope(context);
         }
-        int start = 1;
-        while (start < tokens.size() && Set.of("OR", "REPLACE", "ALTER", "TEMP", "TEMPORARY", "UNLOGGED", "UNIQUE", "MATERIALIZED", "ON")
-            .contains(tokens.get(start).toUpperCase(Locale.ROOT))) {
-            start++;
-        }
-        if (start + 1 < tokens.size() && tokens.get(start).equalsIgnoreCase("PUBLIC") && tokens.get(start + 1).equalsIgnoreCase("SYNONYM")) {
-            verifyDatasourceScope(context);
-            start++;
-        }
-        String type = start < tokens.size() ? tokens.get(start++).toUpperCase(Locale.ROOT) : "";
-        if (command.equals("TRUNCATE") && !type.equals("TABLE")) {
-            type = "TABLE";
-            start--;
-        }
-        while (start < tokens.size() && Set.of("IF", "NOT", "EXISTS", "ONLY").contains(tokens.get(start).toUpperCase(Locale.ROOT))) {
-            start++;
-        }
-        Identifier target = readIdentifier(tokens, start);
-        if (target == null) {
-            throw new DBException("Cannot determine DDL target");
-        }
-        if (!command.equals("DROP") && Set.of("FUNCTION", "PROCEDURE", "TRIGGER").contains(type)) {
-            verifyDatasourceScope(context);
-        }
-        verifyDefinitionObject(context, executionContext, target.name(), type, command.equals("CREATE"));
-        verifySchemaDestinations(context, executionContext, tokens);
-        if (command.equals("ALTER")) {
-            verifyPartitionTargets(context, executionContext, tokens.subList(target.end(), tokens.size()));
-        }
-        if (command.equals("DROP") || command.equals("TRUNCATE")) {
-            int end = target.end();
-            while (end < tokens.size() && tokens.get(end).equals(",")) {
-                Identifier extra = readIdentifier(tokens, end + 1);
-                if (extra == null) {
-                    throw new DBException("Cannot determine DDL target");
-                }
-                verifyDefinitionObject(context, executionContext, extra.name(), type, false);
-                end = extra.end();
+        if (node instanceof SQLStandardParser.AlterContainerStatementContext alter) {
+            var rename = alter.alterContainerAction().renameContainerAction();
+            if (rename != null) {
+                DBSObjectType type = alter.alterContainerKind().SCHEMA() != null
+                    ? RelationalObjectType.TYPE_SCHEMA : RelationalObjectType.TYPE_CATALOG;
+                verifyDefinitionObject(context, executionContext, rename.qualifiedName().getText(), type, true);
             }
+        } else if (node instanceof SQLStandardParser.SetTableSchemaActionContext move) {
+            verifyDefinitionObject(context, executionContext, move.schemaName().getText(), RelationalObjectType.TYPE_SCHEMA, false);
         }
-        // TODO: Include PARTITION OF parents in DDL dependency checks.
-        Set<String> prefixes = new HashSet<>(Set.of("FROM", "JOIN", "REFERENCES"));
-        if (type.equals("TABLE") && command.equals("CREATE")) {
-            prefixes.add("LIKE");
-        }
-        if (type.equals("INDEX") || type.equals("TRIGGER")) {
-            prefixes.add("ON");
-        }
-        if (type.equals("SYNONYM")) {
-            prefixes.add("FOR");
-        }
-        for (String source : findTextObjects(tokens, prefixes)) {
-            if (!source.equals(target.name())) {
-                verifyObject(context, executionContext, source);
-            }
-        }
-        verifyTextRoutines(context, executionContext, tokens, Set.of(target.name()));
-    }
-
-    private void verifySchemaDestinations(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull List<String> tokens
-    ) throws DBException {
-        for (int i = 0; i + 1 < tokens.size(); i++) {
-            if (tokens.get(i).equalsIgnoreCase("SET") && tokens.get(i + 1).equalsIgnoreCase("SCHEMA")) {
-                Identifier schema = readIdentifier(tokens, i + 2);
-                if (schema == null) {
-                    throw new DBException("Cannot determine destination schema");
-                }
-                verifyDefinitionObject(context, executionContext, schema.name(), "SCHEMA", false);
-            }
-        }
-    }
-
-    private void verifyDefinitionExpressions(
-        @NotNull AIFunctionContext context,
-        @NotNull DBCExecutionContext executionContext,
-        @NotNull String expression,
-        @NotNull Set<String> ignoredNames
-    ) throws DBException {
-        // Defaults, generated expressions, and check constraints are retained as raw specifications by JSQLParser.
-        List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), expression);
-        verifyTextRoutines(context, executionContext, tokens, ignoredNames);
-        for (String source : findTextObjects(tokens, Set.of("FROM", "JOIN"))) {
-            verifyObject(context, executionContext, source);
-        }
-    }
-
-    private boolean verifyPartitionTargets(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull List<String> action
-    ) throws DBException {
-        String command = firstKeyword(action);
-        int start = -1;
-        if (Set.of("ATTACH", "DETACH").contains(command) && action.size() > 1 && action.get(1).equalsIgnoreCase("PARTITION")) {
-            start = 2;
-        } else if (command.equals("EXCHANGE") || command.equals("SWITCH")) {
-            for (int i = 1; i < action.size(); i++) {
-                if (command.equals("SWITCH") && action.get(i).equalsIgnoreCase("TO")) {
-                    start = i + 1;
-                    break;
-                }
-                if (command.equals("EXCHANGE") && i + 1 < action.size()
-                    && action.get(i).equalsIgnoreCase("WITH") && action.get(i + 1).equalsIgnoreCase("TABLE")) {
-                    start = i + 2;
-                    break;
-                }
-            }
-        } else {
-            return false;
-        }
-        Identifier target = start < 0 ? null : readIdentifier(action, start);
-        if (target == null) {
-            throw new DBException("Cannot determine the referenced partition table");
-        }
-        verifyObject(context, executionContext, target.name());
-        return true;
     }
 }

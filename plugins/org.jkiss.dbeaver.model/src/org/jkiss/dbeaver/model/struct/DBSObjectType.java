@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,22 +17,28 @@
 
 package org.jkiss.dbeaver.model.struct;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPImage;
 
 /**
  * Object type
  */
-public interface DBSObjectType
-{
+public interface DBSObjectType {
+    @NotNull
     String getTypeName();
 
+    @Nullable
     String getDescription();
 
+    @Nullable
     DBPImage getImage();
 
+    /** Returns the model class, or {@link DBSObject} if the driver has no more specific mapping. */
+    @NotNull
     Class<? extends DBSObject> getTypeClass();
 
-    default boolean isCompatibleWith(DBSObjectType other) {
+    default boolean isCompatibleWith(@NotNull DBSObjectType other) {
         return getTypeClass().isAssignableFrom(other.getTypeClass());
     }
 

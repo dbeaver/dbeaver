@@ -26,392 +26,207 @@ import org.jkiss.dbeaver.ext.db2.model.fed.DB2Nickname;
 import org.jkiss.dbeaver.ext.db2.model.module.DB2Module;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
+import org.jkiss.dbeaver.model.impl.struct.AbstractObjectType;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
-import org.jkiss.dbeaver.model.struct.DBSObjectType;
-
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * DB2 Object type used by Search, Content Assist and object dependency resolution
- * 
+ *
  * @author Denis Forveille
  */
-public enum DB2ObjectType implements DBSObjectType {
+public final class DB2ObjectType extends AbstractObjectType {
+    private static final Log LOG = Log.getLog(DB2ObjectType.class);
+    private static final String SPLIT_DOT = "\\.";
+    private static final Registry<DB2ObjectType> TYPES = new Registry<>(DB2ObjectType[]::new);
 
-    ALIAS(DBIcon.TREE_SYNONYM, DB2Alias.class, new ObjectFinder() {
-        @Override
-        public DB2Alias findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getAliasCache().getObject(monitor, schema, objectName);
-        }
-    }),
-
-    CHECK(DBIcon.TREE_CONSTRAINT, DB2TableCheckConstraint.class, new ObjectFinder() {
-        @Override
-        public DB2TableCheckConstraint findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName)
-            throws DBException
-        {
-            return schema.getCheckCache().getObject(monitor, schema, objectName);
-        }
-    }),
-
-    COLUMN(DBIcon.TREE_COLUMN, DB2TableColumn.class, new ObjectFinder() {
-        @Override
-        public DB2TableColumn findObject(DBRProgressMonitor monitor, DB2Table db2Table, String objectName) throws DBException
-        {
-            return db2Table.getAttribute(monitor, objectName);
-        }
-
-        @Override
-        public DB2TableColumn findObject(DBRProgressMonitor monitor, DB2View db2View, String objectName) throws DBException
-        {
-            return db2View.getAttribute(monitor, objectName);
-        }
-    }),
-
-    FOREIGN_KEY(DBIcon.TREE_FOREIGN_KEY, DB2TableForeignKey.class, new ObjectFinder() {
-        @Override
-        public DB2TableForeignKey findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getAssociationCache().getObject(monitor, schema, objectName);
-        }
-    }),
-
-    MODULE(DBIcon.TREE_PACKAGE, DB2Module.class, new ObjectFinder() {
-
-        @Override
-        public DB2Module findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getModuleCache().getObject(monitor, schema, objectName);
-        }
-    }),
-
-    MQT(DBIcon.TREE_TABLE, DB2MaterializedQueryTable.class, new ObjectFinder() {
-
-        @Override
-        public DB2MaterializedQueryTable findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName)
-            throws DBException
-        {
-            return schema.getMaterializedQueryTableCache().getObject(monitor, schema, objectName);
-        }
-    }),
-
-    INDEX(DBIcon.TREE_INDEX, DB2Index.class, new ObjectFinder() {
-        @Override
-        public DB2Index findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getIndexCache().getObject(monitor, schema, objectName);
-        }
-    }),
-
-    NICKNAME(DBIcon.TREE_SYNONYM, DB2View.class, new ObjectFinder() {
-        @Override
-        public DB2Nickname findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getNicknameCache().getObject(monitor, schema, objectName, DB2Nickname.class);
-        }
-    }),
-
-    PACKAGE(DBIcon.TREE_PACKAGE, DB2Package.class, new ObjectFinder() {
-        @Override
-        public DB2Package findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getPackageCache().getObject(monitor, schema, objectName);
-        }
-    }),
-
-    PROCEDURE(DBIcon.TREE_PROCEDURE, DB2Routine.class, new ObjectFinder() {
-        @Override
-        public DB2Routine findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            // Procedure may be global or from a Module
-            DB2Routine procedure;
-            String[] tokens = objectName.split(SPLIT_DOT);
+    public static final DB2ObjectType ALIAS = new DB2ObjectType("ALIAS", DBIcon.TREE_SYNONYM, DB2Alias.class,
+        (monitor, schema, name) -> schema.getAliasCache().getObject(monitor, schema, name));
+    public static final DB2ObjectType CHECK = new DB2ObjectType("CHECK", DBIcon.TREE_CONSTRAINT, DB2TableCheckConstraint.class,
+        (monitor, schema, name) -> schema.getCheckCache().getObject(monitor, schema, name));
+    public static final DB2ObjectType COLUMN = new DB2ObjectType("COLUMN", DBIcon.TREE_COLUMN, DB2TableColumn.class, null);
+    public static final DB2ObjectType FOREIGN_KEY = new DB2ObjectType("FOREIGN_KEY", DBIcon.TREE_FOREIGN_KEY, DB2TableForeignKey.class,
+        (monitor, schema, name) -> schema.getAssociationCache().getObject(monitor, schema, name));
+    public static final DB2ObjectType MODULE = new DB2ObjectType("MODULE", DBIcon.TREE_PACKAGE, DB2Module.class,
+        (monitor, schema, name) -> schema.getModuleCache().getObject(monitor, schema, name));
+    public static final DB2ObjectType MQT = new DB2ObjectType("MQT", DBIcon.TREE_TABLE, DB2MaterializedQueryTable.class,
+        (monitor, schema, name) -> schema.getMaterializedQueryTableCache().getObject(monitor, schema, name));
+    public static final DB2ObjectType INDEX = new DB2ObjectType("INDEX", DBIcon.TREE_INDEX, DB2Index.class,
+        (monitor, schema, name) -> schema.getIndexCache().getObject(monitor, schema, name));
+    public static final DB2ObjectType NICKNAME = new DB2ObjectType("NICKNAME", DBIcon.TREE_SYNONYM, DB2View.class,
+        (monitor, schema, name) -> schema.getNicknameCache().getObject(monitor, schema, name, DB2Nickname.class));
+    public static final DB2ObjectType PACKAGE = new DB2ObjectType("PACKAGE", DBIcon.TREE_PACKAGE, DB2Package.class,
+        (monitor, schema, name) -> schema.getPackageCache().getObject(monitor, schema, name));
+    public static final DB2ObjectType PROCEDURE = new DB2ObjectType("PROCEDURE", DBIcon.TREE_PROCEDURE, DB2Routine.class,
+        (monitor, schema, name) -> {
+            String[] tokens = name.split(SPLIT_DOT);
             if (tokens.length == 1) {
-                procedure = schema.getProcedureCache().getObject(monitor, schema, tokens[0]);
-            } else {
-                DB2Module module = schema.getModuleCache().getObject(monitor, schema, tokens[0]);
-                procedure = module.getProcedureCache().getObject(monitor, module, tokens[1]);
+                return schema.getProcedureCache().getObject(monitor, schema, tokens[0]);
             }
-            return procedure;
-        }
-    }),
-
-    REFERENCE(DBIcon.TREE_REFERENCE, DB2TableReference.class, new ObjectFinder() {
-        @Override
-        public DB2TableReference findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getReferenceCache().getObject(monitor, schema, objectName);
-        }
-    }),
-
-    ROUTINE(DBIcon.TREE_PROCEDURE, DB2Routine.class, new ObjectFinder() {
-        @Override
-        public DB2Routine findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            // Routines may be an UDF, a Method or a Procedure
-            // Routines may be global or from a Module
-
-            DB2Routine routine;
-            String[] tokens = objectName.split(SPLIT_DOT);
+            DB2Module module = schema.getModuleCache().getObject(monitor, schema, tokens[0]);
+            return module.getProcedureCache().getObject(monitor, module, tokens[1]);
+        });
+    public static final DB2ObjectType REFERENCE = new DB2ObjectType("REFERENCE", DBIcon.TREE_REFERENCE, DB2TableReference.class,
+        (monitor, schema, name) -> schema.getReferenceCache().getObject(monitor, schema, name));
+    public static final DB2ObjectType ROUTINE = new DB2ObjectType("ROUTINE", DBIcon.TREE_PROCEDURE, DB2Routine.class,
+        DB2ObjectType::findRoutine);
+    public static final DB2ObjectType SCHEMA = new DB2ObjectType("SCHEMA", DBIcon.TREE_SCHEMA, DB2Schema.class, null);
+    public static final DB2ObjectType SEQUENCE = new DB2ObjectType("SEQUENCE", DBIcon.TREE_SEQUENCE, DB2Sequence.class,
+        (monitor, schema, name) -> schema.getSequenceCache().getObject(monitor, schema, name));
+    public static final DB2ObjectType TABLE = new DB2ObjectType("TABLE", DBIcon.TREE_TABLE, DB2Table.class,
+        (monitor, schema, name) -> schema.getTableCache().getObject(monitor, schema, name));
+    public static final DB2ObjectType TABLESPACE = new DB2ObjectType("TABLESPACE", DBIcon.TREE_TABLESPACE, DB2Tablespace.class, null);
+    public static final DB2ObjectType TRIGGER = new DB2ObjectType("TRIGGER", DBIcon.TREE_TABLE, DB2Trigger.class,
+        (monitor, schema, name) -> schema.getTriggerCache().getObject(monitor, schema, name));
+    public static final DB2ObjectType UDF = new DB2ObjectType("UDF", DBIcon.TREE_PROCEDURE, DB2Routine.class,
+        (monitor, schema, name) -> {
+            String[] tokens = name.split(SPLIT_DOT);
             if (tokens.length == 1) {
-                routine = schema.getUdfCache().getObject(monitor, schema, tokens[0]);
-                if (routine == null) {
-                    routine = schema.getProcedureCache().getObject(monitor, schema, tokens[0]);
-                    if (routine == null) {
-                        routine = schema.getMethodCache().getObject(monitor, schema, tokens[0]);
-                    }
-                }
-            } else {
-                DB2Module module = schema.getModuleCache().getObject(monitor, schema, tokens[0]);
-                routine = module.getFunctionCache().getObject(monitor, module, tokens[1]);
-                if (routine == null) {
-                    routine = module.getProcedureCache().getObject(monitor, module, tokens[1]);
-                    if (routine == null) {
-                        routine = module.getMethodCache().getObject(monitor, module, tokens[1]);
-                    }
-                }
+                return schema.getUdfCache().getObject(monitor, schema, tokens[0]);
             }
-            return routine;
-        }
-    }),
-
-    SCHEMA(DBIcon.TREE_SCHEMA, DB2Schema.class, null),
-
-    SEQUENCE(DBIcon.TREE_SEQUENCE, DB2Sequence.class, new ObjectFinder() {
-        @Override
-        public DB2Sequence findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getSequenceCache().getObject(monitor, schema, objectName);
-        }
-    }),
-
-    TABLE(DBIcon.TREE_TABLE, DB2Table.class, new ObjectFinder() {
-        @Override
-        public DB2Table findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getTableCache().getObject(monitor, schema, objectName);
-        }
-    }),
-
-    TABLESPACE(DBIcon.TREE_TABLESPACE, DB2Tablespace.class, new ObjectFinder() {
-        @Override
-        public DB2Tablespace findObject(DBRProgressMonitor monitor, DB2DataSource db2DataSource, String objectName)
-            throws DBException
-        {
-            return db2DataSource.getTablespace(monitor, objectName);
-        }
-    }),
-
-    TRIGGER(DBIcon.TREE_TABLE, DB2Trigger.class, new ObjectFinder() {
-        @Override
-        public DB2Trigger findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getTriggerCache().getObject(monitor, schema, objectName);
-        }
-    }),
-
-    UDF(DBIcon.TREE_PROCEDURE, DB2Routine.class, new ObjectFinder() {
-        @Override
-        public DB2Routine findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            // Function may be global or from a Module
-            DB2Routine udf;
-            String[] tokens = objectName.split(SPLIT_DOT);
-            if (tokens.length == 1) {
-                udf = schema.getUdfCache().getObject(monitor, schema, tokens[0]);
-            } else {
-                DB2Module module = schema.getModuleCache().getObject(monitor, schema, tokens[0]);
-                udf = module.getFunctionCache().getObject(monitor, module, tokens[1]);
-            }
-            return udf;
-        }
-    }),
-
-    UDT(DBIcon.TREE_DATA_TYPE, DB2DataType.class, new ObjectFinder() {
-        @Override
-        public DB2DataType findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            // Type may be global or from a Module
-            String[] tokens = objectName.split(SPLIT_DOT);
+            DB2Module module = schema.getModuleCache().getObject(monitor, schema, tokens[0]);
+            return module.getFunctionCache().getObject(monitor, module, tokens[1]);
+        });
+    public static final DB2ObjectType UDT = new DB2ObjectType("UDT", DBIcon.TREE_DATA_TYPE, DB2DataType.class,
+        (monitor, schema, name) -> {
+            String[] tokens = name.split(SPLIT_DOT);
             if (tokens.length == 1) {
                 return schema.getUdtCache().getObject(monitor, schema, tokens[0]);
-            } else {
-                DB2Module module = schema.getModuleCache().getObject(monitor, schema, tokens[0]);
-                return module.getTypeCache().getObject(monitor, module, tokens[1]);
             }
-        }
-    }),
-
-    UNIQUE_KEY(DBIcon.TREE_UNIQUE_KEY, DB2TableUniqueKey.class, new ObjectFinder() {
-        @Override
-        public DB2TableUniqueKey findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getConstraintCache().getObject(monitor, schema, objectName);
-        }
-    }),
-
-    VIEW(DBIcon.TREE_VIEW, DB2View.class, new ObjectFinder() {
-        @Override
-        public DB2View findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getViewCache().getObject(monitor, schema, objectName, DB2View.class);
-        }
-    }),
-
-    VARIABLE(DBIcon.TREE_ATTRIBUTE, DB2Variable.class, new ObjectFinder() {
-        @Nullable
-        @Override
-        public DB2Variable findObject(
-            @NotNull DBRProgressMonitor monitor,
-            @NotNull DB2Schema schema,
-            @NotNull String objectName
-        ) throws DBException {
-            // Variable may be global or from a Module
-            DB2Variable variable = schema.getVariable(monitor, objectName);
+            DB2Module module = schema.getModuleCache().getObject(monitor, schema, tokens[0]);
+            return module.getTypeCache().getObject(monitor, module, tokens[1]);
+        });
+    public static final DB2ObjectType UNIQUE_KEY = new DB2ObjectType("UNIQUE_KEY", DBIcon.TREE_UNIQUE_KEY, DB2TableUniqueKey.class,
+        (monitor, schema, name) -> schema.getConstraintCache().getObject(monitor, schema, name));
+    public static final DB2ObjectType VIEW = new DB2ObjectType("VIEW", DBIcon.TREE_VIEW, DB2View.class,
+        (monitor, schema, name) -> schema.getViewCache().getObject(monitor, schema, name, DB2View.class));
+    public static final DB2ObjectType VARIABLE = new DB2ObjectType("VARIABLE", DBIcon.TREE_ATTRIBUTE, DB2Variable.class,
+        (monitor, schema, name) -> {
+            DB2Variable variable = schema.getVariable(monitor, name);
             if (variable == null && schema.getModuleCache() != null) {
-                String[] tokens = objectName.split(SPLIT_DOT);
+                String[] tokens = name.split(SPLIT_DOT);
                 if (tokens.length > 1) {
                     DB2Module module = schema.getModuleCache().getObject(monitor, schema, tokens[0]);
                     variable = module == null ? null : module.getVariableCache().getObject(monitor, module, tokens[1]);
                 }
             }
             return variable;
-        }
-    }),
+        });
+    public static final DB2ObjectType XML_SCHEMA = new DB2ObjectType("XML_SCHEMA", DBIcon.TREE_DATA_TYPE, DB2XMLSchema.class,
+        (monitor, schema, name) -> schema.getXmlSchemaCache().getObject(monitor, schema, name));
 
-    XML_SCHEMA(DBIcon.TREE_DATA_TYPE, DB2XMLSchema.class, new ObjectFinder() {
-        @Override
-        public DB2XMLSchema findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return schema.getXmlSchemaCache().getObject(monitor, schema, objectName);
-        }
-    });
+    @FunctionalInterface
+    private interface SchemaObjectFinder {
+        @Nullable
+        DBSObject findObject(@NotNull DBRProgressMonitor monitor, @NotNull DB2Schema schema, @NotNull String name) throws DBException;
+    }
 
-    private final static Log LOG = Log.getLog(DB2ObjectType.class);
-    private final static String SPLIT_DOT = "\\.";
+    @Nullable
+    private final SchemaObjectFinder finder;
 
-    private final DBPImage image;
-    private final Class<? extends DBSObject> typeClass;
-    private final ObjectFinder finder;
-
-    // -----------
-    // Constructor
-    // -----------
-    <OBJECT_TYPE extends DBSObject> DB2ObjectType(DBPImage image, Class<OBJECT_TYPE> typeClass, ObjectFinder finder)
-    {
-        this.image = image;
-        this.typeClass = typeClass;
+    private DB2ObjectType(
+        @NotNull String name,
+        @NotNull DBPImage image,
+        @NotNull Class<? extends DBSObject> typeClass,
+        @Nullable SchemaObjectFinder finder
+    ) {
+        super(name, null, image, typeClass);
         this.finder = finder;
+        TYPES.register(this);
     }
 
+    @NotNull
+    public static DB2ObjectType valueOf(@NotNull String id) {
+        return TYPES.valueOf(id);
+    }
+
+    @NotNull
+    public static DB2ObjectType[] values() {
+        return TYPES.values();
+    }
+
+    @Nullable
+    public static DB2ObjectType getByType(@Nullable String typeName) {
+        return TYPES.get(typeName);
+    }
+
+    @NotNull
     @Override
-    public String getTypeName()
-    {
-        return this.name();
+    public String toString() {
+        return name();
     }
 
-    public boolean isBrowsable()
-    {
-        return finder != null;
+    public boolean isBrowsable() {
+        return finder != null || this == COLUMN || this == TABLESPACE;
     }
 
-    public DBSObject findObject(DBRProgressMonitor monitor, DB2DataSource db2DataSource, String objectName) throws DBException
-    {
-        if (finder != null) {
-            return finder.findObject(monitor, db2DataSource, objectName);
-        } else {
-            return null;
+    @Nullable
+    public DBSObject findObject(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DB2DataSource db2DataSource,
+        @NotNull String objectName
+    ) throws DBException {
+        return this == TABLESPACE ? db2DataSource.getTablespace(monitor, objectName) : null;
+    }
+
+    @Nullable
+    public DBSObject findObject(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DB2Schema schema,
+        @NotNull String objectName
+    ) throws DBException {
+        return finder == null ? null : finder.findObject(monitor, schema, objectName);
+    }
+
+    @Nullable
+    public DBSObject findObject(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DB2Table db2Table,
+        @NotNull String objectName
+    ) throws DBException {
+        return this == COLUMN ? db2Table.getAttribute(monitor, objectName) : null;
+    }
+
+    @Nullable
+    public DBSObject findObject(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DB2View db2View,
+        @NotNull String objectName
+    ) throws DBException {
+        return this == COLUMN ? db2View.getAttribute(monitor, objectName) : null;
+    }
+
+    @Nullable
+    private static DB2Routine findRoutine(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DB2Schema schema,
+        @NotNull String name
+    ) throws DBException {
+        // Resolve functions before procedures and methods in both schema and module caches.
+        String[] tokens = name.split(SPLIT_DOT);
+        if (tokens.length == 1) {
+            DB2Routine routine = schema.getUdfCache().getObject(monitor, schema, tokens[0]);
+            if (routine == null) {
+                routine = schema.getProcedureCache().getObject(monitor, schema, tokens[0]);
+            }
+            return routine != null ? routine : schema.getMethodCache().getObject(monitor, schema, tokens[0]);
         }
-    }
-
-    public DBSObject findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-    {
-        if (finder != null) {
-            return finder.findObject(monitor, schema, objectName);
-        } else {
-            return null;
+        DB2Module module = schema.getModuleCache().getObject(monitor, schema, tokens[0]);
+        DB2Routine routine = module.getFunctionCache().getObject(monitor, module, tokens[1]);
+        if (routine == null) {
+            routine = module.getProcedureCache().getObject(monitor, module, tokens[1]);
         }
+        return routine != null ? routine : module.getMethodCache().getObject(monitor, module, tokens[1]);
     }
 
-    public DBSObject findObject(DBRProgressMonitor monitor, DB2Table db2Table, String objectName) throws DBException
-    {
-        if (finder != null) {
-            return finder.findObject(monitor, db2Table, objectName);
-        } else {
-            return null;
-        }
-    }
-
-    public DBSObject findObject(DBRProgressMonitor monitor, DB2View db2View, String objectName) throws DBException
-    {
-        if (finder != null) {
-            return finder.findObject(monitor, db2View, objectName);
-        } else {
-            return null;
-        }
-    }
-
-    // ----------------
-    // Standard Getters
-    // ----------------
-
-    @Override
-    public String getDescription()
-    {
-        return null;
-    }
-
-    @Override
-    public DBPImage getImage()
-    {
-        return image;
-    }
-
-    @Override
-    public Class<? extends DBSObject> getTypeClass()
-    {
-        return typeClass;
-    }
-
-    // ----------------
-    // Helpers
-    // ----------------
-
-    private static class ObjectFinder {
-        DBSObject findObject(DBRProgressMonitor monitor, DB2DataSource db2DataSource, String objectName) throws DBException
-        {
-            return null;
-        }
-
-        DBSObject findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
-            return null;
-        }
-
-        DBSObject findObject(DBRProgressMonitor monitor, DB2Table db2Table, String objectName) throws DBException
-        {
-            return null;
-        }
-
-        DBSObject findObject(DBRProgressMonitor monitor, DB2View db2View, String objectName) throws DBException
-        {
-            return null;
-        }
-
-    }
-
-    public static DB2ObjectType getByType(String typeName)
-    {
-        return typeMap.get(typeName);
-    }
-
-    // TODO DF: to be factorised
-    public static Object resolveObject(DBRProgressMonitor monitor, DB2DataSource dataSource, String objectTypeName,
-        String objectOwner, String objectName) throws DBException
-    {
+    @NotNull
+    public static Object resolveObject(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DB2DataSource dataSource,
+        @Nullable String objectTypeName,
+        @NotNull String objectOwner,
+        @NotNull String objectName
+    ) throws DBException {
         DB2ObjectType objectType = DB2ObjectType.getByType(objectTypeName);
         if (objectType == null) {
             LOG.debug("Unrecognized object type: " + objectTypeName);
@@ -433,16 +248,4 @@ public enum DB2ObjectType implements DBSObjectType {
         }
         return object;
     }
-
-    // ---
-    // Init
-    // ---
-    private static Map<String, DB2ObjectType> typeMap = new HashMap<>();
-
-    static {
-        for (DB2ObjectType type : values()) {
-            typeMap.put(type.getTypeName(), type);
-        }
-    }
-
 }
