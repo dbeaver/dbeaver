@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.model.impl.struct.AbstractTableIndexColumn;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
+import org.jkiss.utils.CommonUtils;
 
 /**
  * GenericIndexColumn
@@ -30,7 +31,11 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
 public class MySQLTableIndexColumn extends AbstractTableIndexColumn
 {
     private MySQLTableIndex index;
+    @Nullable
     private MySQLTableColumn tableColumn;
+    // Functional key part (MySQL 8.0.13+): the key is an expression, not a column
+    @Nullable
+    private String expression;
     private int ordinalPosition;
     private boolean ascending;
     private boolean nullable;
@@ -52,6 +57,17 @@ public class MySQLTableIndexColumn extends AbstractTableIndexColumn
         this.subPart = subPart;
     }
 
+    MySQLTableIndexColumn(
+        @NotNull MySQLTableIndex index,
+        @NotNull String expression,
+        int ordinalPosition,
+        boolean ascending,
+        boolean nullable
+    ) {
+        this(index, null, ordinalPosition, ascending, nullable, null);
+        this.expression = expression;
+    }
+
     MySQLTableIndexColumn(DBRProgressMonitor monitor, MySQLTableIndex toIndex, DBSTableIndexColumn source) throws DBException {
         this.index = toIndex;
         if (source.getTableColumn() != null) {
@@ -62,6 +78,7 @@ public class MySQLTableIndexColumn extends AbstractTableIndexColumn
         if (source instanceof MySQLTableIndexColumn) {
             this.nullable = ((MySQLTableIndexColumn)source).nullable;
             this.subPart = ((MySQLTableIndexColumn)source).subPart;
+            this.expression = ((MySQLTableIndexColumn)source).expression;
         }
     }
 
@@ -77,7 +94,7 @@ public class MySQLTableIndexColumn extends AbstractTableIndexColumn
     @Override
     public String getName()
     {
-        return tableColumn.getName();
+        return tableColumn != null ? tableColumn.getName() : CommonUtils.notEmpty(expression);
     }
 
     @Nullable
@@ -114,10 +131,16 @@ public class MySQLTableIndexColumn extends AbstractTableIndexColumn
     }
 
     @Nullable
+    @Property(viewable = true, order = 6)
+    public String getExpression() {
+        return expression;
+    }
+
+    @Nullable
     @Override
     public String getDescription()
     {
-        return tableColumn.getDescription();
+        return tableColumn != null ? tableColumn.getDescription() : null;
     }
 
     @Override
