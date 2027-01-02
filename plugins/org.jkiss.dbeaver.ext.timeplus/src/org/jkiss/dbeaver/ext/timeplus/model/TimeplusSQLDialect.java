@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataTypeProvider;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
+import org.jkiss.dbeaver.model.struct.DBSAttributeBase;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 
 import java.sql.JDBCType;
@@ -32,12 +33,15 @@ import java.util.Map;
 
 public class TimeplusSQLDialect extends GenericSQLDialect {
 
+    static final String NULLABLE_TYPE_PREFIX = "nullable(";
+
     public TimeplusSQLDialect() {
         systemCatalog = systemSchemas("system");
     }
 
     // JDBC type metadata lacks the standard aliases and useful numeric precision. Generic
     // matching would choose int8 for INTEGER/BIGINT simply because it is the first integer type.
+    // CSV uses REAL for values parsed as Double, so the REAL name retains 64-bit precision.
     private static final Map<String, String> NUMERIC_TYPE_MAPPING = Map.of(
         JDBCType.TINYINT.getName(), "int8",
         JDBCType.SMALLINT.getName(), "int16",
@@ -49,12 +53,12 @@ public class TimeplusSQLDialect extends GenericSQLDialect {
         JDBCType.DOUBLE.getName(), "float64"
     );
 
-    // REAL is absent: a 32-bit source value is matched with float32 by the generic mapping
     private static final Map<Integer, String> JDBC_TYPE_MAPPING = Map.of(
         Types.TINYINT, "int8",
         Types.SMALLINT, "int16",
         Types.INTEGER, "int32",
         Types.BIGINT, "int64",
+        Types.REAL, "float32",
         Types.DOUBLE, "float64"
     );
 
@@ -74,7 +78,9 @@ public class TimeplusSQLDialect extends GenericSQLDialect {
                     mappedType = JDBC_TYPE_MAPPING.get(sourceTypedObject.getTypeID());
                 }
                 if (mappedType != null) {
-                    // CSV uses REAL for values parsed as Double, so preserve 64-bit precision.
+                    if (sourceTypedObject instanceof DBSAttributeBase attribute && !attribute.isRequired()) {
+                        return NULLABLE_TYPE_PREFIX + mappedType + ")";
+                    }
                     return mappedType;
                 }
             }
