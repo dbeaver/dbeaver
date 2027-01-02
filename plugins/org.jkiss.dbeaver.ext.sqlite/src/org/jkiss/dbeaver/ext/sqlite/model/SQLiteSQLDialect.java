@@ -34,9 +34,12 @@ import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class SQLiteSQLDialect extends GenericSQLDialect {
 
@@ -46,6 +49,25 @@ public class SQLiteSQLDialect extends GenericSQLDialect {
         {"'", "'"},
         {"`", "`"}
     };
+
+    private static final Set<String> PRECEDING_GLOB_KEYWORDS = Set.of(
+        "SELECT", "WHERE", "AND", "OR", "NOT", "HAVING", "ON", "WHEN", "THEN", "ELSE", "CASE", "SET",
+        "VALUES", "BY", "FROM", "JOIN", "INTO", "UPDATE", "INSERT", "DELETE", "LIMIT", "OFFSET", "IN", "IS",
+        "EXISTS", "LIKE", "GLOB", "BETWEEN", "CHECK", "DEFAULT", "RETURNING", "AS", "DISTINCT", "ORDER",
+        "GROUP", "UNION", "EXCEPT", "INTERSECT", "USING"
+    );
+    private static final Set<String> FOLLOWING_GLOB_KEYWORDS = Set.of(
+        "FROM", "WHERE", "GROUP", "ORDER", "HAVING", "LIMIT", "OFFSET", "UNION", "EXCEPT", "INTERSECT",
+        "ON", "USING", "AND", "OR", "IS", "IN", "BETWEEN", "LIKE", "GLOB", "AS", "THEN", "ELSE", "END",
+        "WHEN", "RETURNING", "INTO"
+    );
+    private static final Pattern PARSER_TOKEN_PATTERN = Pattern.compile(
+        "'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|`(?:``|[^`])*`|\\[[^\\]]*\\]|--[^\\n]*|/\\*.*?\\*/"
+            + "|[\\p{L}_$][\\p{L}\\p{N}_$]*|[0-9]+|\\S",
+        Pattern.DOTALL
+    );
+    private static final String OPERAND_END_SYMBOLS = "'\"`" + "[)";
+    private static final String OPERAND_START_SYMBOLS = "'\"`" + "[(?:@-+.";
 
     public SQLiteSQLDialect() {
         super("SQLite", "sqlite");
@@ -165,5 +187,74 @@ public class SQLiteSQLDialect extends GenericSQLDialect {
     @Override
     public String[][] getBlockBoundStrings() {
         return null;
+    }
+
+    @NotNull
+    @Override
+    public String normalizeQueryForParser(@NotNull String queryText) {
+        // JSQLParser does not recognize SQLite's GLOB operator, so replace it outside literals and comments
+        List<SqlToken> tokens = tokenizeForParser(queryText);
+        StringBuilder result = null;
+        for (int i = 0; i < tokens.size(); i++) {
+            SqlToken token = tokens.get(i);
+            if ("GLOB".equalsIgnoreCase(token.text()) && isGlobOperator(tokens, i)) {
+                if (result == null) {
+                    result = new StringBuilder(queryText);
+                }
+                result.replace(token.start(), token.end(), "LIKE");
+            }
+        }
+        return result == null ? queryText : result.toString();
+    }
+
+    @NotNull
+    private static List<SqlToken> tokenizeForParser(@NotNull String text) {
+        Matcher matcher = PARSER_TOKEN_PATTERN.matcher(text);
+        List<SqlToken> tokens = new ArrayList<>();
+        while (matcher.find()) {
+            String token = matcher.group();
+            if (!token.startsWith("--") && !token.startsWith("/*")) {
+                tokens.add(new SqlToken(token, matcher.start(), matcher.end()));
+            }
+        }
+        return tokens;
+    }
+
+    private static boolean isGlobOperator(@NotNull List<SqlToken> tokens, int index) {
+        return index > 0
+            && index + 1 < tokens.size()
+            && isOperandEnd(tokens, index - 1)
+            && isOperandStart(tokens, index + 1);
+    }
+
+    private static boolean isOperandEnd(@NotNull List<SqlToken> tokens, int index) {
+        if (index < 0) {
+            return false;
+        }
+        String token = tokens.get(index).text();
+        if (isWord(token)) {
+            String upperToken = token.toUpperCase(Locale.ROOT);
+            return !PRECEDING_GLOB_KEYWORDS.contains(upperToken)
+                || "NOT".equals(upperToken) && isOperandEnd(tokens, index - 1);
+        }
+        char first = token.charAt(0);
+        return OPERAND_END_SYMBOLS.indexOf(first) >= 0 || Character.isDigit(first);
+    }
+
+    private static boolean isOperandStart(@NotNull List<SqlToken> tokens, int index) {
+        String token = tokens.get(index).text();
+        if (isWord(token)) {
+            return !FOLLOWING_GLOB_KEYWORDS.contains(token.toUpperCase(Locale.ROOT));
+        }
+        char first = token.charAt(0);
+        return OPERAND_START_SYMBOLS.indexOf(first) >= 0 || Character.isDigit(first);
+    }
+
+    private static boolean isWord(@NotNull String token) {
+        char first = token.charAt(0);
+        return Character.isLetter(first) || first == '_' || first == '$';
+    }
+
+    private record SqlToken(@NotNull String text, int start, int end) {
     }
 }

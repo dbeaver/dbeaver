@@ -610,6 +610,16 @@ public interface SQLDialect {
     @NotNull
     SQLDialectFeatures getDialectFeatures();
 
+    /**
+     * Adapts dialect-specific query text for the generic SQL parser used to extract statement metadata.
+     * Called only when parsing the original text fails. The returned text is not executed and must keep
+     * the same statement structure.
+     */
+    @NotNull
+    default String normalizeQueryForParser(@NotNull String queryText) {
+        return queryText;
+    }
+
     default void afterDataSourceInitialization(@NotNull DBPDataSource dataSource) {
     }
 
