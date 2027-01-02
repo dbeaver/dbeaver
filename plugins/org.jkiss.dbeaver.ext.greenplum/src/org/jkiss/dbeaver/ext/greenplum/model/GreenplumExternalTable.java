@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -114,8 +114,7 @@ public class GreenplumExternalTable extends PostgreTable {
         String rejectlimittype = JDBCUtils.safeGetString(dbResult, "rejectlimittype");
         this.writable = JDBCUtils.safeGetBoolean(dbResult, "writable");
         this.temporaryTable = JDBCUtils.safeGetBoolean(dbResult, "is_temp_table");
-        this.loggingErrors = !getDataSource().isServerVersionAtLeast(9, 4)
-                && JDBCUtils.safeGetBoolean(dbResult, "is_logging_errors");
+        this.loggingErrors = JDBCUtils.safeGetBoolean(dbResult, "is_logging_errors");
         this.command = JDBCUtils.safeGetString(dbResult, "command");
         if (rejectlimittype != null && rejectlimittype.length() > 0) {
             this.rejectLimitType = CommonUtils.valueOf(RejectLimitType.class, rejectlimittype, RejectLimitType.r);

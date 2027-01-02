@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  * Copyright (C) 2019 Dmitriy Dubson (ddubson@pivotal.io)
  * Copyright (C) 2019 Gavin Shaw (gshaw@pivotal.io)
  * Copyright (C) 2019 Zach Marcin (zmarcin@pivotal.io)
@@ -126,7 +126,9 @@ public class GreenplumSchema extends PostgreSchema {
                 "pg_encoding_to_char(x.encoding) AS encoding,\n" +
                 "x.writable,\n" : "") +
                 (dataSource.isServerSupportFmterrtblColumn(session) ?
-                    "case when x.fmterrtbl is not NULL then true else false end as \"is_logging_errors\",\n" : "") +
+                    "case when x.fmterrtbl is not NULL then true else false end as \"is_logging_errors\",\n" :
+                    dataSource.isServerSupportLogerrorsColumn(session) ?
+                        "coalesce(x.logerrors, false) as \"is_logging_errors\",\n" : "") +
                 (supportsRelStorageColumn ? // We want to know about table external status
                     "case when c.relstorage = 'x' then true else false end as \"is_ext_table\"" :
                     hasAccessToExttable ? "\ncase when x.fmttype is not null then true else false end as \"is_ext_table\"" :

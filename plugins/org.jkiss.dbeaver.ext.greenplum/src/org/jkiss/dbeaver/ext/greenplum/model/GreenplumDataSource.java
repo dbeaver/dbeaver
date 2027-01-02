@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  * Copyright (C) 2019 Dmitriy Dubson (ddubson@pivotal.io)
  * Copyright (C) 2019 Gavin Shaw (gshaw@pivotal.io)
  * Copyright (C) 2019 Zach Marcin (zmarcin@pivotal.io)
@@ -41,6 +41,7 @@ public class GreenplumDataSource extends PostgreDataSource {
 
     protected Version gpVersion;
     private Boolean supportsFmterrtblColumn;
+    private Boolean supportsLogerrorsColumn;
     private Boolean supportsRelstorageColumn;
     private Boolean hasAccessToExttable;
 
@@ -92,6 +93,21 @@ public class GreenplumDataSource extends PostgreDataSource {
             }
         }
         return supportsFmterrtblColumn;
+    }
+
+    /**
+     * Greenplum 6 and later keep the LOG ERRORS flag in pg_exttable.logerrors
+     * (in Greenplum 7 pg_exttable is a view provided by gp_exttable_fdw).
+     */
+    boolean isServerSupportLogerrorsColumn(@NotNull JDBCSession session) {
+        if (supportsLogerrorsColumn == null) {
+            if (!isHasAccessToExttable()) {
+                supportsLogerrorsColumn = false;
+            } else {
+                supportsLogerrorsColumn = PostgreUtils.isMetaObjectExists(session, "pg_exttable", "logerrors");
+            }
+        }
+        return supportsLogerrorsColumn;
     }
 
     boolean isServerSupportsRelstorageColumn(@NotNull JDBCSession session) {

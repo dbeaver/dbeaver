@@ -200,12 +200,12 @@ public class GreenplumExternalTableTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void onCreation_setsDefaultLoggingErrorsToFalse_ifGreenplumServerVersionIs6andAbove() throws SQLException {
-        // Greenplum 6 runs on Postgre 9.4.x
+    public void onCreation_readsLoggingErrorsFlagFromDBResult_ifGreenplumServerVersionIs6andAbove() throws SQLException {
+        // Greenplum 6 runs on Postgre 9.4.x and keeps the flag in pg_exttable.logerrors
         Mockito.when(mockDataSource.isServerVersionAtLeast(9,4)).thenReturn(true);
+        Mockito.when(mockResults.getBoolean("is_logging_errors")).thenReturn(true);
         GreenplumExternalTable table = new GreenplumExternalTable(mockSchema, mockResults);
-        Assertions.assertFalse(table.isLoggingErrors());
-        Mockito.verify(mockResults, Mockito.times(0)).getBoolean("is_logging_errors");
+        Assertions.assertTrue(table.isLoggingErrors());
     }
 
     @Test
