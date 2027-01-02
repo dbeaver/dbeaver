@@ -6,6 +6,13 @@
 
     <extension point="org.jkiss.dbeaver.dataSourceProvider">
         <dataSourceType
+            id="hugr_platform"
+            label="Hugr Platform"
+            description="Hugr Platform data node"
+            dataSourceInformation="Data platform on DuckDB with role-scoped access control"
+            icon="icons/hugr_platform_icon.png"
+            iconBig="icons/hugr_platform_icon_big.png"/>
+        <dataSourceType
             id="open_distro_elasticsearch"
             label="Open Distro Elasticsearch"
             description="Open Distro search and analytics data store"
@@ -560,6 +567,25 @@
 
                     <parameter name="query-get-active-db" value="SELECT CURRENT_SCHEMA FROM DUAL"/>
                     <parameter name="query-set-active-db" value="SET CURRENT_SCHEMA = ?"/>
+                </driver>
+                <driver
+                    id="hugr_platform"
+                    dataSourceType="hugr_platform"
+                    label="Hugr Platform"
+                    class="io.github.hugrlab.acl.jdbc.AclDriver"
+                    sampleURL="jdbc:acl://{host}:{port}"
+                    defaultPort="32010"
+                    description="Hugr Platform node: Arrow Flight SQL, OAuth sign-in. The node's catalog tree and its administration: the Hugr Platform for DBeaver plugin, https://hugr-lab.github.io/acl-clients/dbeaver/"
+                    webURL="https://github.com/hugr-lab/acl-clients"
+                    categories="sql,analytic"
+                    anonymous="true">
+                    <file type="jar" path="maven:/io.github.hugr-lab:acl-jdbc:all:RELEASE[0.1.0]"/>
+                    <file type="license" path="licenses/external/mit.txt"/>
+                    <parameter name="split-procedures-and-functions" value="true"/>
+                    <parameter name="active-entity-type" value="catalog"/>
+                    <parameter name="query-set-active-db" value="USE &quot;?&quot;"/>
+                    <parameter name="supports-references" value="true"/>
+                    <parameter name="supports-indexes" value="false"/>
                 </driver>
                 <driver
                     id="opensearch"
