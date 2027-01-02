@@ -52,7 +52,11 @@
             </activeWhen>
             <enabledWhen>
                 <with variable="selection">
-                    <count value="+"/>
+                    <iterate operator="or" ifEmpty="false">
+                        <not>
+                            <instanceof value="org.jkiss.dbeaver.ui.editors.erd.part.DiagramPart"/>
+                        </not>
+                    </iterate>
                 </with>
             </enabledWhen>
         </handler>
