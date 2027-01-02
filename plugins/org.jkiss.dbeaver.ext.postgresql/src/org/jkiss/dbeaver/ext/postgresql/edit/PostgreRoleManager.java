@@ -42,12 +42,18 @@ import org.jkiss.utils.CommonUtils;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * PostgreRoleManager
  */
 public class PostgreRoleManager extends SQLObjectEditor<PostgreRole, PostgreDataSource> implements DBEObjectRenamer<PostgreRole> {
     private static final DateTimeFormatter TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final String PROP_PASSWORD = "password";
+    private static final String PROP_CONFIRM_PASSWORD = "confirmPassword";
+    // Properties that ALTER ROLE can change without repeating the role attributes
+    private static final Set<String> NON_ATTRIBUTE_PROPERTIES =
+        Set.of(PROP_PASSWORD, PROP_CONFIRM_PASSWORD, DBConstants.PROP_ID_DESCRIPTION);
 
     @Override
     public long getMakerOptions(@NotNull DBPDataSource dataSource)
@@ -101,14 +107,29 @@ public class PostgreRoleManager extends SQLObjectEditor<PostgreRole, PostgreData
 
     @Override
     protected void addObjectModifyActions(@NotNull DBRProgressMonitor monitor, @NotNull DBCExecutionContext executionContext, @NotNull List<DBEPersistAction> actionList, @NotNull ObjectChangeCommand command, @NotNull Map<String, Object> options) {
-        if (!command.hasProperty(DBConstants.PROP_ID_DESCRIPTION) || command.getProperties().size() > 1) {
-            final PostgreRole role = command.getObject();
-            final StringBuilder script = new StringBuilder("ALTER ROLE " + DBUtils.getQuotedIdentifier(role));
-            addRoleOptions(script, role, command, false);
-
+        final PostgreRole role = command.getObject();
+        final String alterRole = "ALTER ROLE " + DBUtils.getQuotedIdentifier(role);
+        final StringBuilder script = new StringBuilder(alterRole);
+        addRoleOptions(script, role, command, false);
+        // Nothing to alter when only the comment changed, or the password was left empty
+        if (script.length() > alterRole.length()) {
             actionList.add(
                 new SQLDatabasePersistAction("Alter role", script.toString()) //$NON-NLS-2$
             );
+        }
+    }
+
+    @Override
+    protected void validateObjectProperties(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull ObjectChangeCommand command,
+        @NotNull Map<String, Object> options
+    ) throws DBException {
+        if (command.hasProperty(PROP_PASSWORD) || command.hasProperty(PROP_CONFIRM_PASSWORD)) {
+            final PostgreRole role = command.getObject();
+            if (!CommonUtils.isEmpty(role.getPassword()) && !CommonUtils.equalObjects(role.getPassword(), role.getConfirmPassword())) {
+                throw new DBException("Password confirmation does not match the new password");
+            }
         }
     }
 
@@ -138,6 +159,41 @@ public class PostgreRoleManager extends SQLObjectEditor<PostgreRole, PostgreData
     private void addRoleOptions(StringBuilder script, PostgreRole role, NestedObjectCommand command, boolean create) {
         final PostgreServerExtension extension = role.getDataSource().getServerType();
         final StringBuilder options = new StringBuilder();
+        // A role may change its own password, but altering its other attributes needs more privileges:
+        // repeat the attributes only when one of them may have changed
+        final boolean attributesChanged = create || command.getProperties().keySet().stream()
+            .anyMatch(id -> !NON_ATTRIBUTE_PROPERTIES.contains(id));
+        if (attributesChanged) {
+            addRoleAttributes(options, role, extension);
+        }
+
+        // An existing password can't be read back, so an empty one means "keep the current password"
+        if (!CommonUtils.isEmpty(role.getPassword()) && (create || command.hasProperty(PROP_PASSWORD))) {
+            // A password is only of use for roles having the LOGIN attribute, but you can nonetheless define one for roles without it
+            options.append(" PASSWORD ").append("'").append(role.getDataSource().getSQLDialect().escapeString(role.getPassword())).append("'");
+            command.setDisableSessionLogging(true); // Hide password from Query Manager
+        }
+
+        if (attributesChanged && role.getValidUntil() != null) {
+            options.append(" VALID UNTIL ").append(SQLUtils.quoteString(role, TIMESTAMP_FORMATTER.format(role.getValidUntil())));
+        }
+
+        if (create || command.hasProperty("connLimit")) {
+            options.append(" CONNECTION LIMIT ").append(role.getConnLimit());
+        }
+
+        if (options.length() != 0 && extension instanceof PostgreServerCockroachDB) {
+            // FIXME: use some generic approach
+            script.append(" WITH");
+        }
+        script.append(options);
+    }
+
+    private static void addRoleAttributes(
+        @NotNull StringBuilder options,
+        @NotNull PostgreRole role,
+        @NotNull PostgreServerExtension extension
+    ) {
         if (extension.supportsSuperusers()) {
             if (role.isSuperUser()) options.append(" SUPERUSER"); else options.append(" NOSUPERUSER");
         }
@@ -164,26 +220,6 @@ public class PostgreRoleManager extends SQLObjectEditor<PostgreRole, PostgreData
                 options.append(" NOBYPASSRLS");
             }
         }
-
-        if (create && !CommonUtils.isEmpty(role.getPassword())) {
-            // A password is only of use for roles having the LOGIN attribute, but you can nonetheless define one for roles without it
-            options.append(" PASSWORD ").append("'").append(role.getDataSource().getSQLDialect().escapeString(role.getPassword())).append("'");
-            command.setDisableSessionLogging(true); // Hide password from Query Manager
-        }
-
-        if (role.getValidUntil() != null) {
-            options.append(" VALID UNTIL ").append(SQLUtils.quoteString(role, TIMESTAMP_FORMATTER.format(role.getValidUntil())));
-        }
-        
-        if (create || command.hasProperty("connLimit")) { 
-            options.append(" CONNECTION LIMIT ").append(role.getConnLimit()); 
-        }
-
-        if (options.length() != 0 && extension instanceof PostgreServerCockroachDB) {
-            // FIXME: use some generic approach
-            script.append(" WITH");
-        }
-        script.append(options);
     }
 
     @Override

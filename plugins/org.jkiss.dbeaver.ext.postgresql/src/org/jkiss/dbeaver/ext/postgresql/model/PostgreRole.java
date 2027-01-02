@@ -82,6 +82,7 @@ public class PostgreRole implements
     protected boolean bypassRls;
     protected int connLimit;
     protected String password;
+    private String confirmPassword;
     protected LocalDateTime validUntil;
     protected String description;
     protected boolean persisted;
@@ -145,7 +146,7 @@ public class PostgreRole implements
         this.replication = JDBCUtils.safeGetBoolean(dbResult, "rolreplication");
         this.bypassRls = JDBCUtils.safeGetBoolean(dbResult, "rolbypassrls");
         this.connLimit = JDBCUtils.safeGetInt(dbResult, "rolconnlimit");
-        this.password = JDBCUtils.safeGetString(dbResult, "rolpassword");
+        // pg_roles.rolpassword is only a "********" mask: the password is never read, it can only be set
         this.validUntil = Optional.ofNullable(JDBCUtils.safeGetTimestamp(dbResult, "rolvaliduntil"))
             .map(Timestamp::toLocalDateTime)
             .orElse(null);
@@ -222,7 +223,7 @@ public class PostgreRole implements
         return database;
     }
 
-    @Property(viewable = true, order = 3)
+    @Property(viewable = true, order = 4)
     @Override
     public long getObjectId() {
         return oid;
@@ -300,13 +301,27 @@ public class PostgreRole implements
         this.connLimit = connLimit;
     }
 
-    @Property(viewable = true, password = true, editable = true, order = 2, visibleIf = PersistenceUserValidator.class)
+    @Nullable
+    @Property(viewable = true, password = true, editable = true, updatable = true, order = 2)
     public String getPassword() {
         return password;
     }
 
     public void setPassword(String password) {
         this.password = password;
+    }
+
+    /**
+     * The password typed again: it is never saved, only checked against the new password
+     */
+    @Nullable
+    @Property(password = true, editable = true, updatable = true, order = 3)
+    public String getConfirmPassword() {
+        return confirmPassword;
+    }
+
+    public void setConfirmPassword(@Nullable String confirmPassword) {
+        this.confirmPassword = confirmPassword;
     }
 
     @Property(category = CAT_SETTINGS, editable = true, updatable = true, order = 22)
