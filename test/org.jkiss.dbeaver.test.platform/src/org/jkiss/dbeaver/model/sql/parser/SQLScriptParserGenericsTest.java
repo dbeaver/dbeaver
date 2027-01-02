@@ -748,4 +748,36 @@ public class SQLScriptParserGenericsTest extends DBeaverUnitTest {
         return dialect;
     }
 
+    /**
+     * Issue 32369.
+     * A variable must be recognized even if it directly follows an identifier character.
+     */
+    @Test
+    public void parseVariablesAfterIdentifierPart() throws DBException {
+        String query = "select * from ${var:environment}_${var:database}.prefix${var:table}";
+        SQLParserContext context = createParserContext(setDialect("snowflake"), query);
+        List<SQLQueryParameter> params = SQLScriptParser.parseParametersAndVariables(context, 0, query.length());
+        Assertions.assertNotNull(params);
+        Assertions.assertEquals(
+                List.of("var:environment", "var:database", "var:table"),
+                params.stream().map(SQLQueryParameter::getName).toList()
+        );
+        Assertions.assertEquals(
+                List.of("${var:environment}", "${var:database}", "${var:table}"),
+                params.stream().map(p -> query.substring(p.getTokenOffset(), p.getTokenOffset() + p.getTokenLength())).toList()
+        );
+    }
+
+    /**
+     * Issue 32369.
+     * An identifier prefix before a variable must not be treated as a block keyword.
+     */
+    @Test
+    public void parseKeywordPrefixBeforeVariable() throws DBException {
+        assertParse("snowflake",
+            "SELECT 1 AS begin${suffix}; SELECT 2;",
+            new String[]{"SELECT 1 AS begin${suffix}", "SELECT 2"}
+        );
+    }
+
 }
