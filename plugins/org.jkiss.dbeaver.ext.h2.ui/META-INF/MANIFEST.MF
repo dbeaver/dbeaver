@@ -6,8 +6,7 @@ Bundle-Version: 1.0.8.qualifier
 Bundle-Release-Date: 20270118
 Require-Bundle: org.jkiss.dbeaver.ext.generic,
  org.jkiss.dbeaver.ext.generic.ui,
- org.jkiss.dbeaver.ext.h2,
- org.jkiss.dbeaver.ui.forms
+ org.jkiss.dbeaver.ext.h2
 Bundle-ActivationPolicy: lazy
 Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
