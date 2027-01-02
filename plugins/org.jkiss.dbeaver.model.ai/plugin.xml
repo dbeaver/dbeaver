@@ -88,8 +88,8 @@
     <extension point="com.dbeaver.ai.function">
         <category
             id="schema.discovery"
-            name="Database schema discovery"
-            description="Functions for database schema discovery"/>
+            name="%ai.function.category.schema.discovery.name"
+            description="%ai.function.category.schema.discovery.description"/>
 
         <!-- Catalogs are provided in the database snapshot for AI prompts. -->
         <function
@@ -111,7 +111,8 @@
             readOnlyHint="true"
             destructiveHint="false"
             idempotentHint="true"
-            name="List catalog names"
+            name="%ai.function.listCatalogNames.name"
+            aiName="List catalog names"
             enabledByDefault="true"
             type="INFORMATION"
             purpose="MCP"
@@ -119,7 +120,7 @@
             class="org.jkiss.dbeaver.model.ai.functions.ListCatalogNamesFunction"
             categoryId="schema.discovery"
             description="List accessible catalog or database names as comma-separated text. Use a name as catalogName in db_listSchemaNames. If the driver reports no catalog support, omit catalogName."
-            userDescription="Lists catalog/database names available in the current datasource">
+            userDescription="%ai.function.listCatalogNames.userDescription">
             <parameter name="connectionId" required="false" type="string" description="Connection ID in the conversation."/>
         </function>
 
@@ -128,7 +129,9 @@
             readOnlyHint="true"
             destructiveHint="false"
             idempotentHint="true"
-            name="List schema names"
+            name="%ai.function.listSchemaNames.name"
+            aiName="List schema names"
+            userDescription="%ai.function.listSchemaNames.userDescription"
             enabledByDefault="true"
             type="INFORMATION"
             purpose="ALL"
@@ -145,7 +148,9 @@
             readOnlyHint="true"
             destructiveHint="false"
             idempotentHint="true"
-            name="List table names"
+            name="%ai.function.listTableNames.name"
+            aiName="List table names"
+            userDescription="%ai.function.listTableNames.userDescription"
             enabledByDefault="true"
             type="INFORMATION"
             purpose="ALL"
@@ -163,7 +168,9 @@
             readOnlyHint="true"
             destructiveHint="false"
             idempotentHint="true"
-            name="Get table details"
+            name="%ai.function.getTableDetails.name"
+            aiName="Get table details"
+            userDescription="%ai.function.getTableDetails.userDescription"
             enabledByDefault="true"
             type="INFORMATION"
             purpose="ALL"
@@ -181,15 +188,17 @@
 
         <category
             id="advanced.mcp"
-            name="MCP Functions"
-            description="Functions for MCP integration"/>
+            name="%ai.function.category.advanced.mcp.name"
+            description="%ai.function.category.advanced.mcp.description"/>
 
         <function
             id="getDatasourceInfo"
             readOnlyHint="true"
             destructiveHint="false"
             idempotentHint="true"
-            name="Get Datasource Info"
+            name="%ai.function.getDatasourceInfo.name"
+            aiName="Get Datasource Info"
+            userDescription="%ai.function.getDatasourceInfo.userDescription"
             enabledByDefault="true"
             type="INFORMATION"
             purpose="MCP"
@@ -201,8 +210,8 @@
 
         <category
             id="execute.sql"
-            name="Execute SQL query"
-            description="Executes various SQL queries"/>
+            name="%ai.function.category.execute.sql.name"
+            description="%ai.function.category.execute.sql.description"/>
 
         <!-- SELECT statements may invoke routines with side effects. -->
         <function
@@ -210,7 +219,9 @@
             readOnlyHint="true"
             destructiveHint="false"
             idempotentHint="false"
-            name="Execute DQL"
+            name="%ai.function.executeDQL.name"
+            aiName="Execute DQL"
+            userDescription="%ai.function.executeDQL.userDescription"
             enabledByDefault="true"
             type="INFORMATION"
             purpose="MCP"
@@ -230,7 +241,9 @@
             readOnlyHint="false"
             destructiveHint="true"
             idempotentHint="false"
-            name="Execute DML"
+            name="%ai.function.executeDML.name"
+            aiName="Execute DML"
+            userDescription="%ai.function.executeDML.userDescription"
             enabledByDefault="true"
             type="INFORMATION"
             purpose="MCP"
@@ -248,7 +261,9 @@
             readOnlyHint="false"
             destructiveHint="true"
             idempotentHint="false"
-            name="Execute DDL"
+            name="%ai.function.executeDDL.name"
+            aiName="Execute DDL"
+            userDescription="%ai.function.executeDDL.userDescription"
             enabledByDefault="true"
             type="INFORMATION"
             purpose="MCP"
@@ -266,7 +281,9 @@
             readOnlyHint="false"
             destructiveHint="true"
             idempotentHint="false"
-            name="Execute DCL"
+            name="%ai.function.executeDCL.name"
+            aiName="Execute DCL"
+            userDescription="%ai.function.executeDCL.userDescription"
             enabledByDefault="true"
             type="INFORMATION"
             purpose="MCP"

@@ -46,6 +46,7 @@ public class AIFunctionInternalDescriptor extends AbstractDescriptor implements 
     private final String id;
     private final String legacyId;
     private final String name;
+    private final String aiName;
     private final DBPImage icon;
     private final boolean system;
     private final boolean ui;
@@ -85,6 +86,8 @@ public class AIFunctionInternalDescriptor extends AbstractDescriptor implements 
         this.id = config.getAttribute(RegistryConstants.ATTR_ID);
         this.legacyId = config.getAttribute("legacyId");
         this.name = config.getAttribute(RegistryConstants.ATTR_NAME);
+        String title = config.getAttribute("aiName");
+        this.aiName = title == null ? name : title;
         this.ui = CommonUtils.toBoolean(config.getAttribute("ui"));
         this.system = CommonUtils.toBoolean(config.getAttribute("system"));
         this.enabledByDefault = CommonUtils.toBoolean(config.getAttribute("enabledByDefault"));
@@ -143,8 +146,15 @@ public class AIFunctionInternalDescriptor extends AbstractDescriptor implements 
     }
 
     @NotNull
+    @Override
     public String getName() {
         return name;
+    }
+
+    @NotNull
+    @Override
+    public String getAiName() {
+        return aiName;
     }
 
     @Nullable
@@ -173,6 +183,7 @@ public class AIFunctionInternalDescriptor extends AbstractDescriptor implements 
     }
 
     @Nullable
+    @Override
     public String getUserDescription() {
         return userDescription;
     }

@@ -43,7 +43,13 @@ public interface AIFunctionDescriptor {
 
     @NotNull
     String getName();
-    
+
+    /** Stable English title for MCP clients. Tool calls use the function ID. */
+    @NotNull
+    default String getAiName() {
+        return getName();
+    }
+
     @Nullable
     DBPImage getIcon();
 
@@ -58,6 +64,12 @@ public interface AIFunctionDescriptor {
 
     @Nullable
     String getAiDescription();
+
+    /** Optional localized tooltip for the function in settings. */
+    @Nullable
+    default String getUserDescription() {
+        return null;
+    }
 
     /**
      * Function which returns information about surrounding UI (e.g. open windows, active editor, etc)

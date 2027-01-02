@@ -269,6 +269,7 @@
             <processor
                     id="stream.source.code"
                     aiFormatId="php"
+                    aiFormatName="Source code"
                     class="org.jkiss.dbeaver.tools.transfer.stream.exporter.DataExporterSourceCode"
                     description="%dataTransfer.processor.source.code.description"
                     icon="icons/formats/code.svg"

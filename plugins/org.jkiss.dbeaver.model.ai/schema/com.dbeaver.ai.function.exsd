@@ -57,7 +57,12 @@
          </attribute>
          <attribute name="name" type="string" use="required">
             <annotation>
-               <documentation>Function name used by AI assistant</documentation>
+               <documentation>Localized display name</documentation>
+            </annotation>
+         </attribute>
+         <attribute name="aiName" type="string">
+            <annotation>
+               <documentation>Original English title for MCP tools. Defaults to name for existing contributions.</documentation>
             </annotation>
          </attribute>
          <attribute name="class" type="string">
@@ -75,7 +80,7 @@
          </attribute>
          <attribute name="userDescription" type="string">
             <annotation>
-               <documentation>Optional shorter user-facing description shown in UI. If omitted, description is used</documentation>
+               <documentation>Optional localized tooltip in function settings. If omitted, the tooltip uses description.</documentation>
             </annotation>
          </attribute>
          <attribute name="defaultAllowMode">
