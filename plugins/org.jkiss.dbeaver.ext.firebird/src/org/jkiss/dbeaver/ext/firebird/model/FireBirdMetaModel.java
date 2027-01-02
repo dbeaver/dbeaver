@@ -318,7 +318,7 @@ public class FireBirdMetaModel extends GenericMetaModel
 
     @Override
     public GenericTableBase createTableImpl(@NotNull JDBCSession session, @NotNull GenericStructContainer owner, @NotNull GenericMetaObject tableObject, @NotNull JDBCResultSet dbResult) {
-        String relationName = JDBCUtils.safeGetStringTrimmed(dbResult, "RDB$RELATION_NAME");
+        String relationName = FireBirdUtils.trimPadding(JDBCUtils.safeGetString(dbResult, "RDB$RELATION_NAME"));
         boolean isSystem = JDBCUtils.safeGetInt(dbResult, "RDB$SYSTEM_FLAG") != 0;
         int relType = getRelationType(dbResult);
         GenericTableBase table;

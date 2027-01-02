@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.firebird.model.plan.FireBirdPlanAnalyser;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
+import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -49,6 +50,8 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 public class FireBirdDataSource extends GenericDataSource
     implements DBCQueryPlanner {
@@ -253,11 +256,25 @@ public class FireBirdDataSource extends GenericDataSource
     @NotNull
     @Override
     public List<GenericTableIndex> getIndexes(@NotNull DBRProgressMonitor monitor) throws DBException {
+        for (GenericTableBase table : loadColumnsOfLookalikeTables(monitor)) {
+            if (table instanceof FireBirdTable fireBirdTable) {
+                getFireBirdIndexCache().getObjects(monitor, this, fireBirdTable);
+            }
+        }
         return getFireBirdIndexCache().getAllObjects(monitor, this);
     }
 
     @Override
     public void cacheStructure(@NotNull DBRProgressMonitor monitor, int scope) throws DBException {
+        if ((scope & (STRUCT_ATTRIBUTES | STRUCT_ASSOCIATIONS)) != 0) {
+            // Bulk loading of keys also loads columns in bulk, so columns go first.
+            for (GenericTableBase table : loadColumnsOfLookalikeTables(monitor)) {
+                if ((scope & STRUCT_ASSOCIATIONS) != 0) {
+                    getConstraintKeysCache().getObjects(monitor, this, table);
+                    getForeignKeysCache().getObjects(monitor, this, table);
+                }
+            }
+        }
         if ((scope & STRUCT_ASSOCIATIONS) != 0 && !monitor.isCanceled() && !monitor.isForceCacheUsage()) {
             // GenericObjectContainer preloads indexes before foreign keys. Reuse the Firebird
             // objects so it does not issue a second, incomplete getIndexInfo() query.
@@ -272,6 +289,32 @@ public class FireBirdDataSource extends GenericDataSource
             }
         }
         super.cacheStructure(monitor, scope);
+    }
+
+    /**
+     * Shared bulk loading trims the parent table name on both sides, so it would give the columns, keys
+     * and indexes of {@code " T"} to {@code T}. Both are read one by one first; bulk loading then skips them.
+     *
+     * @return tables whose names differ only by leading spaces, or have leading spaces
+     */
+    @NotNull
+    private List<GenericTableBase> loadColumnsOfLookalikeTables(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (monitor.isCanceled() || monitor.isForceCacheUsage()) {
+            return List.of();
+        }
+        List<GenericTableBase> tables = getTableCache().getAllObjects(monitor, this);
+        Set<String> names = tables.stream()
+            .map(GenericTableBase::getName)
+            .filter(name -> name.startsWith(" "))
+            .map(String::stripLeading)
+            .collect(Collectors.toSet());
+        List<GenericTableBase> lookalikes = tables.stream()
+            .filter(table -> names.contains(table.getName().stripLeading()))
+            .toList();
+        for (GenericTableBase table : lookalikes) {
+            getTableCache().getChildren(monitor, this, table);
+        }
+        return lookalikes;
     }
 
     @Nullable
