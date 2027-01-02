@@ -1346,6 +1346,16 @@ public class SQLEditor extends SQLEditorBase implements
             if (textWidget != null) {
                 textWidget.addModifyListener(this::onTextChange);
                 textWidget.addFocusListener(FocusListener.focusGainedAdapter(focusEvent -> refreshActions()));
+                if (RuntimeUtils.isWindows()) {
+                    // At fractional scaling, StyledText can leave a pixel row unpainted as the results sash moves down.
+                    textWidget.addPaintListener(event -> {
+                        int bottom = event.y + event.height;
+                        int lineCount = textWidget.getLineCount();
+                        if (textWidget.getLineIndex(bottom) == lineCount - 1 && bottom > textWidget.getLinePixel(lineCount)) {
+                            textWidget.drawBackground(event.gc, event.x, bottom - 1, event.width, 2);
+                        }
+                    });
+                }
             }
         }
         suggestionTextPainter = new SQLSuggestionTextPainter(getViewer());
