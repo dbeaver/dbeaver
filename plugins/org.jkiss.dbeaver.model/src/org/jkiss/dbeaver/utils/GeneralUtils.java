@@ -684,7 +684,7 @@ public class GeneralUtils {
 
     @NotNull
     private static String substituteVariable(@NotNull String string, @NotNull Matcher matcher, @NotNull String varValue) {
-        if (matcher.start() == 0 && matcher.end() >= string.length() - 1) {
+        if (matcher.start() == 0 && matcher.end() == string.length()) {
             return varValue;
         } else {
             return string.substring(0, matcher.start()) + varValue + string.substring(matcher.end());
