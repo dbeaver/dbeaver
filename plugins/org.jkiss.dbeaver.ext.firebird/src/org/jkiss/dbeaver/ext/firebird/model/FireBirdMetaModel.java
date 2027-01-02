@@ -167,13 +167,15 @@ public class FireBirdMetaModel extends GenericMetaModel
         int systemFlag = JDBCUtils.safeGetInt(dbResult, "RDB$SYSTEM_FLAG");
         boolean isSystem = systemFlag > 0; // System flag value 0 - if user-defined and 1 or more if system
 
-        return new FireBirdTableTrigger(
+        FireBirdTableTrigger trigger = new FireBirdTableTrigger(
                 parent,
                 triggerName,
                 description,
                 FireBirdTriggerType.getByType(type),
                 sequence,
                 isSystem);
+        readTriggerState(trigger, dbResult);
+        return trigger;
     }
 
     @Override
@@ -201,13 +203,27 @@ public class FireBirdMetaModel extends GenericMetaModel
             isSystem = false;
         }
 
-        return new FireBirdDatabaseTrigger(
+        FireBirdDatabaseTrigger trigger = new FireBirdDatabaseTrigger(
                     container,
                     name,
                     description,
                     FireBirdTriggerType.getByType(type),
                     sequence,
                     isSystem);
+        readTriggerState(trigger, dbResult);
+        return trigger;
+    }
+
+    /**
+     * Reads the trigger attributes which are needed to restore the trigger header in its source.
+     */
+    private static void readTriggerState(@NotNull FireBirdTrigger<?> trigger, @NotNull JDBCResultSet dbResult) {
+        trigger.setInactive(JDBCUtils.safeGetInt(dbResult, "RDB$TRIGGER_INACTIVE") != 0);
+        if (trigger.getDataSource().isServerVersionAtLeast(4, 0)) {
+            // SQL SECURITY exists since Firebird 4, NULL means the trigger uses the setting of its table
+            Object sqlSecurity = JDBCUtils.safeGetObject(dbResult, "RDB$SQL_SECURITY");
+            trigger.setSqlSecurityDefiner(sqlSecurity == null ? null : CommonUtils.toBoolean(sqlSecurity));
+        }
     }
 
     @Override
@@ -239,6 +255,7 @@ public class FireBirdMetaModel extends GenericMetaModel
                             FireBirdTriggerType.getByType(type),
                             sequence,
                             isSystem);
+                        readTriggerState(trigger, dbResult);
                         result.add(trigger);
                     }
                 }

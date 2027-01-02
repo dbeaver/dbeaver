@@ -66,7 +66,7 @@ public class SQLSourceViewer<T extends DBPScriptObject & DBSObject> extends SQLE
             if (document == null) {
                 return;
             }
-            String sqlText = document.get();
+            String sqlText = getConsoleText(document.get());
             ISelection selection = getSelectionProvider().getSelection();
             if (selection instanceof TextSelection) {
                 if (((TextSelection) selection).getLength() > 0) {
@@ -90,6 +90,15 @@ public class SQLSourceViewer<T extends DBPScriptObject & DBSObject> extends SQLE
 
     protected String getSourceViewerType() {
         return "DDL";
+    }
+
+    /**
+     * Returns the text opened in the SQL console if nothing is selected.
+     * Editors that show only a part of the object definition can complete it here.
+     */
+    @NotNull
+    protected String getConsoleText(@NotNull String sourceText) {
+        return sourceText;
     }
 
     @Override

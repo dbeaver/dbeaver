@@ -391,4 +391,14 @@ public class FireBirdDataSource extends GenericDataSource
     public Class<? extends DBSObject> getPrimaryChildType(@Nullable DBRProgressMonitor monitor) throws DBException {
         return FireBirdTable.class;
     }
+
+    /**
+     * The precise element type lets the navigator find {@code FireBirdTriggerManager} to create database triggers.
+     */
+    @Nullable
+    @Override
+    @SuppressWarnings("unchecked")
+    public Collection<FireBirdDatabaseTrigger> getTriggers(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return (Collection<FireBirdDatabaseTrigger>) super.getTriggers(monitor);
+    }
 }

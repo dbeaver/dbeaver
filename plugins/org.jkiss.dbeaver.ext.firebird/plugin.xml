@@ -224,6 +224,7 @@
         <manager class="org.jkiss.dbeaver.ext.firebird.edit.FireBirdForeignKeyManager" objectType="org.jkiss.dbeaver.ext.firebird.model.FireBirdTableForeignKey"/>
         <manager class="org.jkiss.dbeaver.ext.firebird.edit.FireBirdSequenceManager" objectType="org.jkiss.dbeaver.ext.firebird.model.FireBirdSequence"/>
         <manager class="org.jkiss.dbeaver.ext.firebird.edit.FireBirdIndexManager" objectType="org.jkiss.dbeaver.ext.firebird.model.FireBirdTableIndex"/>
+        <manager class="org.jkiss.dbeaver.ext.firebird.edit.FireBirdTriggerManager" objectType="org.jkiss.dbeaver.ext.firebird.model.FireBirdTrigger"/>
     </extension>
 
     <extension point="org.jkiss.dbeaver.sqlInsertMethod">

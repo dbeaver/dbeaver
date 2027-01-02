@@ -77,4 +77,7 @@ public class FireBirdConstants  {
     public static final long SEQUENCE_LEGACY_DEFAULT_CURRENT_VALUE = 0;
 
     public static final int BLOB_SUB_TYPE_TEXT = 1;
+
+    public static final String SQL_SECURITY_DEFINER = "DEFINER";
+    public static final String SQL_SECURITY_INVOKER = "INVOKER";
 }
