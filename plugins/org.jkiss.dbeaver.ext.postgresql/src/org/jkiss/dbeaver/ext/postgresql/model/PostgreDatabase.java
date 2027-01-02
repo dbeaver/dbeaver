@@ -44,6 +44,7 @@ import org.jkiss.dbeaver.model.sql.SQLState;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.utils.ByteNumberFormat;
 import org.jkiss.utils.CommonUtils;
 import org.jkiss.utils.LongKeyMap;
 
@@ -443,6 +444,31 @@ public class PostgreDatabase extends JDBCRemoteInstance
     @Property(order = 14)
     public int getConnectionLimit() {
         return connectionLimit;
+    }
+
+    /**
+     * Database size (pg_database_size), read on demand: it is shown as a sortable column in the databases list.
+     */
+    @Nullable
+    @Property(category = DBConstants.CAT_STATISTICS, viewable = true, order = 30, formatter = ByteNumberFormat.class)
+    public Long getDatabaseSize(@NotNull DBRProgressMonitor monitor) {
+        if (dbTotalSize < 0 && getDataSource().getServerType().supportsDatabaseSize()) {
+            // Any connection of the server can tell the size of any database, so use the main one
+            try (JDBCSession session = DBUtils.openMetaSession(monitor, getDataSource(), "Read database size")) {
+                try (JDBCPreparedStatement dbStat = session.prepareStatement("SELECT pg_catalog.pg_database_size(?)")) {
+                    dbStat.setLong(1, getObjectId());
+                    try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                        if (dbResult.next()) {
+                            dbTotalSize = dbResult.getLong(1);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                // E.g. no CONNECT privilege on the database
+                log.debug("Error reading size of database '" + getName() + "'", e);
+            }
+        }
+        return dbTotalSize < 0 ? null : dbTotalSize;
     }
 
     ///////////////////////////////////////////////
@@ -918,6 +944,7 @@ public class PostgreDatabase extends JDBCRemoteInstance
             return this;
         }
         readDatabaseInfo(monitor);
+        dbTotalSize = -1;
 
         // Clear all caches
         roleCache.clearCache();
