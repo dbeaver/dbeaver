@@ -79,6 +79,15 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void supportsSavepointsForPostgreSqlButNotRedshift() {
+        Mockito.when(dataSource.getServerType()).thenReturn(new PostgreServerPostgreSQL(dataSource));
+        Assertions.assertTrue(context.supportsSavepoints());
+
+        Mockito.when(dataSource.getServerType()).thenReturn(new PostgreServerRedshift(dataSource));
+        Assertions.assertFalse(context.supportsSavepoints());
+    }
+
+    @Test
     public void redshiftReadsDefaultsWithoutResetVal() throws Exception {
         Mockito.when(dataSource.getServerType()).thenReturn(new PostgreServerRedshift(dataSource));
 
