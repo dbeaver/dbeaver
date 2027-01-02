@@ -75,4 +75,10 @@ public final class DuckDBSQLDialect extends GenericSQLDialect implements TPRuleP
     public boolean supportsAliasInSelect() {
         return true;
     }
+
+    @Nullable
+    @Override
+    public String[][] getBlockBoundStrings() {
+        return null;
+    }
 }
