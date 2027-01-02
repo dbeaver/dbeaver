@@ -1404,6 +1404,46 @@ public class SQLScriptParserTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void extractPsqlConnectMetaCommands() throws DBException {
+        String script = """
+            CREATE DATABASE other_db;
+            \\c other_db
+            SELECT 1;
+            \\connect "Third DB"
+            \\copy t FROM 'f.csv'
+            """;
+        SQLParserContext context = createParserContext(setDialect(POSTGRESQL_DIALECT_NAME), script);
+        List<SQLScriptElement> elements = SQLScriptParser.extractScriptQueries(
+            context,
+            0,
+            context.getDocument().getLength(),
+            false,
+            false,
+            false
+        );
+        List<SQLControlCommand> commands = elements.stream()
+            .filter(SQLControlCommand.class::isInstance)
+            .map(SQLControlCommand.class::cast)
+            .toList();
+
+        Assertions.assertEquals(2, commands.size());
+        Assertions.assertEquals("postgresql.connect", commands.get(0).getCommandId());
+        Assertions.assertEquals("\\c", commands.get(0).getCommand());
+        Assertions.assertEquals("other_db", commands.get(0).getParameter());
+        Assertions.assertEquals("postgresql.connect", commands.get(1).getCommandId());
+        Assertions.assertEquals("\\connect", commands.get(1).getCommand());
+        Assertions.assertEquals("\"Third DB\"", commands.get(1).getParameter());
+        // Other psql meta-commands are not handled and stay in the script as is
+        Assertions.assertEquals(
+            List.of("CREATE DATABASE other_db", "SELECT 1", "\\copy t FROM 'f.csv'"),
+            elements.stream()
+                .filter(SQLQuery.class::isInstance)
+                .map(element -> element.getText().trim())
+                .toList()
+        );
+    }
+
+    @Test
     public void extractControlCommandAfterSqlServerBatchDelimiter() throws DBException {
         String script = "select 1;\nGO\n@set value = 1\nselect 2";
         List<SQLScriptElement> elements = extractElementsWithBatchSeparators(script, false, false);

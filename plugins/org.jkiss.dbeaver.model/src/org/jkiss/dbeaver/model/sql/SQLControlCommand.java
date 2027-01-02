@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -69,7 +69,9 @@ public class SQLControlCommand implements SQLScriptElement {
             text = text.substring(syntaxManager.getControlCommandPrefix().length());
         }
         int divPos = -1;
-        for (int i = 0; i < text.length(); i++) {
+        // The first character always belongs to the command name, so dialect commands
+        // which start with a symbol (e.g. psql's "\c db") keep their name
+        for (int i = 1; i < text.length(); i++) {
             if (!Character.isLetterOrDigit(text.charAt(i))) {
                 divPos = i;
                 break;

@@ -789,6 +789,10 @@
         <method id="pgReplaceIgnore" class="org.jkiss.dbeaver.ext.postgresql.model.PostgreInsertReplaceMethod" label="ON CONFLICT DO UPDATE SET" description="Insert replace duplicate key value"/>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.sqlCommand">
+        <command id="postgresql.connect" class="org.jkiss.dbeaver.ext.postgresql.sql.PostgreCommandConnect" label="%sql.command.connect.name" description="%sql.command.connect.description"/>
+    </extension>
+
     <extension point="org.jkiss.dbeaver.sqlDialect">
         <dialect id="postgresql" parent="basic" class="org.jkiss.dbeaver.ext.postgresql.model.PostgreDialect" label="PostgreSQL" description="PostgreSQL dialect." icon="icons/postgresql_icon.png">
             <property name="insertMethods" value="pgInsertIgnore,pgReplaceIgnore"/>
