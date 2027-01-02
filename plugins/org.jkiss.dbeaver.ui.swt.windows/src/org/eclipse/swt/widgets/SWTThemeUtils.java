@@ -39,6 +39,7 @@ public final class SWTThemeUtils {
     public static final char[] WINDOW_THEME_COMBO = "CFD\0".toCharArray();
     public static final char[] WINDOW_THEME_DEFAULT = Display.EXPLORER;
     private static final char[] WINDOW_THEME_LISTVIEW = "LISTVIEW\0".toCharArray();
+    private static final char[] WINDOW_THEME_DARK_EXPLORER = "DarkMode_Explorer\0".toCharArray();
     private static final int FLUSH_MENU_THEMES_ORDINAL = 136;
     // Windows TREEITEMSTATES.HOTSELECTED is not exposed by SWT's OS constants.
     private static final int TREIS_HOTSELECTED = 6;
@@ -133,11 +134,14 @@ public final class SWTThemeUtils {
         if (control instanceof Text text && (text.getStyle() & SWT.BORDER) != 0) {
             updateTextBorder(text);
         }
+        if (control instanceof List) {
+            // Like SWT's own List: AllowDarkModeForWindow would paint the selected row white
+            OS.AllowDarkModeForWindow(control.handle, false);
+            OS.SetWindowTheme(control.handle, dark ? WINDOW_THEME_DARK_EXPLORER : null, null);
+            return;
+        }
         // TODO: do not style custom wigets and empty composites
-        // Native dark List selection can paint white on white (including CCombo popups).
-        // Keep its SWT colors, but use the standard native selection theme.
-        boolean nativeDark = dark && !(control instanceof List);
-        OS.AllowDarkModeForWindow(control.handle, nativeDark);
+        OS.AllowDarkModeForWindow(control.handle, dark);
         // For Tree and Table we shouldn't set any theme but EXPLORER.
         // Setting to NULL makes Tree legacy-styled widget.
         boolean isBrokenCtrl = control instanceof Table || control instanceof Tree;
@@ -145,7 +149,7 @@ public final class SWTThemeUtils {
         if (!(control instanceof ToolBar)) {
             OS.SetWindowTheme(
                 control.handle,
-                nativeDark || isBrokenCtrl ? getDarkThemeIdByWidgetType(control) : null,
+                dark || isBrokenCtrl ? getDarkThemeIdByWidgetType(control) : null,
                 null
             );
         }
