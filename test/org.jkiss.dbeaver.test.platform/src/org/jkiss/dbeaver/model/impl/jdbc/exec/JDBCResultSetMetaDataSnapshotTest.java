@@ -28,6 +28,8 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import java.sql.ResultSet;
@@ -89,12 +91,13 @@ class JDBCResultSetMetaDataSnapshotTest {
         }
     }
 
-    @Test
-    void postgreFactoryPreservesBaseNamesInPreparedMetadata() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"title", " ", " padded "})
+    void postgreFactoryPreservesBaseNamesInPreparedMetadata(String columnName) throws Exception {
         BaseResultSetMetaData described = new BaseResultSetMetaData();
         described.setColumnCount(1);
-        described.setColumnLabel(1, "title");
-        described.setColumnName(1, "title");
+        described.setColumnLabel(1, columnName);
+        described.setColumnName(1, columnName);
         described.setColumnType(1, Types.VARCHAR);
         described.setColumnTypeName(1, "varchar");
         JDBCSession session = Mockito.mock(JDBCSession.class, Mockito.RETURNS_DEEP_STUBS);
@@ -107,10 +110,12 @@ class JDBCResultSetMetaDataSnapshotTest {
 
         ResultSetMetaData actual = Mockito.mock(ResultSetMetaData.class);
         Mockito.when(actual.getColumnCount()).thenReturn(1);
-        Mockito.when(actual.getColumnLabel(1)).thenReturn("title");
+        Mockito.when(actual.getColumnLabel(1)).thenReturn(columnName);
         try (JDBCResultSet resultSet = makeResultSet(snapshot, actual, factory, true)) {
             Assertions.assertInstanceOf(PostgreResultSetMetaDataImpl.class, resultSet.getMeta());
             JDBCColumnMetaData column = (JDBCColumnMetaData) resultSet.getMeta().getAttributes().getFirst();
+            Assertions.assertEquals(columnName, column.getName());
+            Assertions.assertEquals(columnName, column.getLabel());
             Assertions.assertEquals("base_table", column.getEntityName());
             Assertions.assertEquals("base_schema", column.getSchemaName());
             Assertions.assertEquals("catalog", column.getCatalogName());
