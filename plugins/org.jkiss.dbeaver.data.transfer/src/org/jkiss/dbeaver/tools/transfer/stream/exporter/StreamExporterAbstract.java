@@ -16,7 +16,10 @@
  */
 package org.jkiss.dbeaver.tools.transfer.stream.exporter;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
 import org.jkiss.dbeaver.model.data.DBDDisplayFormat;
 import org.jkiss.dbeaver.model.data.DBDValueHandler;
@@ -32,6 +35,7 @@ import java.io.PrintWriter;
  */
 public abstract class StreamExporterAbstract implements IStreamDataExporter {
 
+    private boolean useNativeNumbers;
     private IStreamDataExporterSite site;
     private DBDDisplayFormat exportFormat;
 
@@ -49,9 +53,12 @@ public abstract class StreamExporterAbstract implements IStreamDataExporter {
     }
 
     @Override
-    public void init(IStreamDataExporterSite site) throws DBException
-    {
+    public void init(@NotNull IStreamDataExporterSite site) throws DBException {
         this.site = site;
+        this.exportFormat = null;
+        this.useNativeNumbers = Boolean.TRUE.equals(
+            site.getProperties().get(ModelPreferences.RESULT_NATIVE_NUMERIC_FORMAT)
+        );
     }
 
     @Override
@@ -60,15 +67,17 @@ public abstract class StreamExporterAbstract implements IStreamDataExporter {
         // do nothing
     }
 
-    protected String getValueDisplayString(
-        DBDAttributeBinding column,
-        Object value)
-    {
+    @NotNull
+    protected String getValueDisplayString(@NotNull DBDAttributeBinding column, @Nullable Object value) {
         final DBDValueHandler valueHandler = column.getValueHandler();
-        return valueHandler.getValueDisplayString(column, value, getValueExportFormat(column));
+        DBDDisplayFormat format = useNativeNumbers && value instanceof Number
+            ? DBDDisplayFormat.NATIVE
+            : getValueExportFormat(column);
+        return valueHandler.getValueDisplayString(column, value, format);
     }
 
-    protected DBDDisplayFormat getValueExportFormat(DBDAttributeBinding column) {
+    @NotNull
+    protected DBDDisplayFormat getValueExportFormat(@NotNull DBDAttributeBinding column) {
         if (this.exportFormat == null) {
             this.exportFormat = getSite().getExportFormat();
         }

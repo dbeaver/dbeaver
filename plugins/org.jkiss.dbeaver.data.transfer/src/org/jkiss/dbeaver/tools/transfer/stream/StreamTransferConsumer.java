@@ -22,6 +22,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.data.*;
@@ -843,6 +844,10 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         this.processor = processor;
         this.settings = settings;
         this.processorProperties = processorProperties == null ? new HashMap<>() : new HashMap<>(processorProperties);
+        // An explicit processor format takes precedence over the grid preference passed by Advanced Copy.
+        if (this.processorProperties.get(PROP_FORMAT) != null) {
+            this.processorProperties.remove(ModelPreferences.RESULT_NATIVE_NUMERIC_FORMAT);
+        }
         // Expose the selected binary encoding to exporters without modifying the shared processor properties.
         this.processorProperties.put(StreamConsumerSettings.PROP_LOB_ENCODING, settings.getLobEncoding().name());
         this.project = project;
