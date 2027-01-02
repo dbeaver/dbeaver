@@ -275,6 +275,12 @@ public class SQLEditorSourceViewerConfiguration extends TextSourceViewerConfigur
     }
 
     private void configureContentAssistant(DBPPreferenceStore store, SQLContentAssistant assistant) {
+        // DBeaver proposals define no trigger characters, so JFace does not
+        // need to look up the selected proposal on every key press. That
+        // lookup runs the scheduled filtering synchronously, which can
+        // recompute proposals and dispatch queued key events first,
+        // inserting letters out of order (dbeaver/dbeaver#43721).
+        assistant.enableCompletionProposalTriggerChars(false);
         assistant.enableAutoActivation(store.getBoolean(SQLPreferenceConstants.ENABLE_AUTO_ACTIVATION));
         assistant.setAutoActivationDelay(store.getInt(SQLPreferenceConstants.AUTO_ACTIVATION_DELAY));
         assistant.setProposalPopupOrientation(IContentAssistant.PROPOSAL_OVERLAY);
