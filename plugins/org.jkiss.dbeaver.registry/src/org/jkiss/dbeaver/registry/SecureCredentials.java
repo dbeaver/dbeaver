@@ -44,7 +44,9 @@ public class SecureCredentials {
             return;
         }
         this.userName = dataSource.getConnectionConfiguration().getUserName();
-        this.userPassword = dataSource.isSavePassword() ? dataSource.getConnectionConfiguration().getUserPassword() : null;
+        this.userPassword = dataSource.isSavePassword() || dataSource.isCredentialsFromEnvironment()
+            ? dataSource.getConnectionConfiguration().getUserPassword()
+            : null;
         this.properties = dataSource.getConnectionConfiguration().getAuthProperties();
     }
 
