@@ -34,6 +34,7 @@
     <plugin id="org.jkiss.dbeaver.ext.starrocks.test" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.ext.gbase8s.test" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.ext.generic.test" version="0.0.0"/>
+    <plugin id="org.jkiss.dbeaver.ext.dremio.test" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.ext.timeplus.test" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.model.ai.test" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.net.ssh.sshj.test" version="0.0.0"/>
