@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -190,7 +190,6 @@ final class NotebookSqlEditor {
     private static void copySelection(@NotNull StyledText source, @NotNull StyledText target) {
         target.setSelection(source.getSelection());
         target.setTopPixel(source.getTopPixel());
-        target.setHorizontalPixel(source.getHorizontalPixel());
     }
 
     private void createEditor(@NotNull Composite parent, @NotNull StringEditorInput input) {
@@ -227,6 +226,13 @@ final class NotebookSqlEditor {
         editor.createPartControl(editorPane);
         var viewer = editor.getTextViewer();
         StyledText text = viewer.getTextWidget();
+        text.setWordWrap(true);
+        text.setAlwaysShowScrollBars(true);
+        text.addListener(SWT.Resize, event -> {
+            if (active != null) {
+                active.resizeQuery(text);
+            }
+        });
         text.addListener(SWT.FocusIn, event -> refreshConnection());
         text.addVerifyKeyListener(event -> {
             if (event.keyCode == SWT.SPACE && (event.stateMask == SWT.CTRL || event.stateMask == SWT.MOD1)) {

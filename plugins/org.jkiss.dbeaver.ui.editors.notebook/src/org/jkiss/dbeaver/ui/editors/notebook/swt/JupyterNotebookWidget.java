@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,6 +30,7 @@ import org.eclipse.swt.custom.ScrolledComposite;
 import org.eclipse.swt.custom.StyleRange;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.graphics.TextLayout;
@@ -47,6 +48,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.markdown.MarkdownParser;
 import org.jkiss.dbeaver.model.markdown.MarkdownText;
+import org.jkiss.dbeaver.ui.CompositeBorderPainter;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIStyles;
@@ -135,8 +137,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         body.addPaintListener(event -> {
             var row = dragged != null ? dragged : hovered;
             if (row != null && (dragged != null || overAction)) {
-                event.gc.setForeground(tint(45));
-                event.gc.drawRectangle(row.outline());
+                drawOutline(event.gc, row.outline());
                 if (dragged == null) {
                     // Native flat toolbars can be transparent on macOS.
                     event.gc.setBackground(body.getBackground());
@@ -157,6 +158,13 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         layoutCells();
     }
 
+    private void drawOutline(@NotNull GC gc, @NotNull Rectangle bounds) {
+        int arc = UIStyles.SMALL_ROUND_ARC_SIZE;
+        gc.setAntialias(SWT.ON);
+        gc.setForeground(tint(45));
+        gc.drawRoundRectangle(bounds.x, bounds.y, bounds.width, bounds.height, arc, arc);
+    }
+
     @NotNull
     private Control createCell(@NotNull NotebookCell cell, boolean editing) {
         var row = new CellRow(cell);
@@ -166,7 +174,8 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
             data.widthHint = 0;
             Control sql = host.createResult(body, cell, height -> {
                 data.heightHint = height;
-                layoutCells();
+                // Several SQL cells can change their wrapped height during the same layout.
+                scheduleUpdate(true);
             });
             data.heightHint = sql.computeSize(SWT.DEFAULT, SWT.DEFAULT).y;
             sql.setLayoutData(data);
@@ -652,13 +661,14 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
 
     @NotNull
     private StyledText createSource(@NotNull NotebookCell cell) {
-        TextViewer viewer = new TextViewer(body, SWT.MULTI | SWT.WRAP | SWT.BORDER);
+        TextViewer viewer = new TextViewer(body, SWT.MULTI | SWT.WRAP);
         Document document = new Document(cell.source());
         viewer.setDocument(document);
         TextViewerUndoManager undo = new TextViewerUndoManager(200);
         undo.connect(viewer);
         viewer.setUndoManager(undo);
         StyledText source = viewer.getTextWidget();
+        new CompositeBorderPainter(source);
         source.setFont(JFaceResources.getTextFont());
         source.setTabs(4);
         configure(source);
@@ -709,6 +719,13 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
                 event.gc.setBackground(preview.getLineBackground(first));
                 event.gc.fillRectangle(x, top - CODE_PADDING, width, CODE_PADDING);
                 event.gc.fillRectangle(x, bottom, width, CODE_PADDING);
+            }
+            for (var table : markdown.tables()) {
+                int first = preview.getLineAtOffset(table.start());
+                int top = preview.getLinePixel(first);
+                int bottom = preview.getLinePixel(first + table.rows().size());
+                int width = preview.getClientArea().width - preview.getLeftMargin() - preview.getRightMargin();
+                drawOutline(event.gc, new Rectangle(preview.getLeftMargin(), top, width - 1, bottom - top - 1));
             }
             if (!markdown.quotes().isEmpty()) {
                 event.gc.setBackground(tint(35));
@@ -762,7 +779,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
     }
 
     private void configure(@NotNull StyledText text) {
-        text.setMargins(4 - text.getBorderWidth(), CODE_PADDING, 4, CODE_PADDING);
+        text.setMargins(4, CODE_PADDING, 4, CODE_PADDING);
         text.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
         text.addCaretListener(event -> scheduleUpdate(false));
         forwardWheel(text);
