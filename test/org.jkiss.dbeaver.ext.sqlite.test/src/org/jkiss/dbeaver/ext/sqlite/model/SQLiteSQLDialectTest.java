@@ -60,6 +60,12 @@ public class SQLiteSQLDialectTest extends DBeaverUnitTest {
         Assertions.assertEquals(
             "SELECT * FROM t WHERE a LIKE 'x' AND b NOT LIKE 'y*'",
             dialect.normalizeQueryForParser("SELECT * FROM t WHERE a GLOB 'x' AND b NOT GLOB 'y*'"));
+        Assertions.assertEquals(
+            "SELECT * FROM t WHERE a /* comment */ LIKE 'x' -- trailing GLOB",
+            dialect.normalizeQueryForParser("SELECT * FROM t WHERE a /* comment */ GLOB 'x' -- trailing GLOB"));
+        Assertions.assertEquals(
+            "SELECT \"glob\" FROM t WHERE x LIKE 'a*'",
+            dialect.normalizeQueryForParser("SELECT \"glob\" FROM t WHERE x GLOB 'a*'"));
     }
 
     @Test
