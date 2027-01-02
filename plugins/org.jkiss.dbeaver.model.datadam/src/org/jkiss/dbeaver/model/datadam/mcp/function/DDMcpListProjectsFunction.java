@@ -16,7 +16,6 @@
  */
 package org.jkiss.dbeaver.model.datadam.mcp.function;
 
-import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.DDMcpListProjectsResult;
 import com.dbeaver.datadam.mcp.api.model.DDMcpProject;
 import org.jkiss.code.NotNull;
@@ -40,23 +39,20 @@ public class DDMcpListProjectsFunction implements AIFunction {
     @Override
     public AIFunctionResult callFunction(@NotNull AIFunctionContext context, @NotNull Map<String, Object> arguments)
         throws DBException {
-        try {
-            return new AIFunctionResult(AIFunctionType.INFORMATION, listProjects());
-        } catch (DDMcpFunctionException e) {
-            throw new DBException(e.getMessage(), e);
-        }
+        return new AIFunctionResult(AIFunctionType.INFORMATION, listProjects());
     }
 
     @NotNull
-    private DDMcpListProjectsResult listProjects() throws DDMcpFunctionException {
+    private DDMcpListProjectsResult listProjects() {
+        var discovery = connections.discoverConnections(null);
         List<DDMcpProject> projects = new ArrayList<>();
         Set<String> projectIds = new HashSet<>();
-        for (var available : connections.getAllowedConnections()) {
+        for (var available : discovery.connections()) {
             var project = available.project();
             if (projectIds.add(project.getId())) {
                 projects.add(new DDMcpProject(project.getId(), project.getName(), project.getDescription()));
             }
         }
-        return new DDMcpListProjectsResult(projects);
+        return new DDMcpListProjectsResult(projects, discovery.lockedProjects());
     }
 }

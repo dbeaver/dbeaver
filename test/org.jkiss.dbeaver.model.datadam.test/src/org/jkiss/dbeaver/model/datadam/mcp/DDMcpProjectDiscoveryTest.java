@@ -20,14 +20,18 @@ import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.*;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionPurpose;
 import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
 import org.jkiss.dbeaver.model.ai.registry.AIToolboxInternalDescriptor;
+import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.DBPDataSourceType;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
+import org.jkiss.dbeaver.model.datadam.mcp.DDMcpConnectionCatalog.DiscoveryResult;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListProjectsFunction;
+import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -35,7 +39,69 @@ import org.mockito.Mockito;
 import java.util.List;
 import java.util.Map;
 
-class DDMcpProjectDiscoveryTest {
+public class DDMcpProjectDiscoveryTest extends DBeaverUnitTest {
+    @Test
+    void discoversAllowedConnectionsAndCountsOnlyOpenLockedProjects() {
+        var allowed = connection("unlocked");
+        var unlocked = allowed.project();
+        Mockito.when(unlocked.isOpen()).thenReturn(true);
+        Mockito.when(unlocked.isPasswordProtected()).thenReturn(true);
+        Mockito.when(unlocked.isRegistryLoaded()).thenReturn(true);
+        var registry = Mockito.mock(DBPDataSourceRegistry.class);
+        Mockito.when(unlocked.getDataSourceRegistry()).thenReturn(registry);
+        Mockito.when(allowed.connection().getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION))
+            .thenReturn("{\"confirmed\":true,\"datadamMcpEnabled\":true}");
+        var unconfirmed = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(unconfirmed.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION))
+            .thenReturn("{\"datadamMcpEnabled\":true}");
+        Mockito.doReturn(List.of(allowed.connection(), unconfirmed)).when(registry).getDataSources();
+        var locked = lockedProject();
+        var closed = Mockito.mock(DBPProject.class);
+        Mockito.when(closed.isPasswordProtected()).thenReturn(true);
+
+        var result = DDMcpConnectionCatalog.discoverConnections(List.of(locked, unlocked, closed), null);
+
+        Assertions.assertEquals(List.of(allowed), result.connections());
+        Assertions.assertEquals(1, result.lockedProjects());
+        Mockito.verify(locked, Mockito.never()).getDataSourceRegistry();
+        Mockito.verify(closed, Mockito.never()).getDataSourceRegistry();
+    }
+
+    @Test
+    void readsUnloadedRegistryOfUnprotectedProjectWithoutMcpEnabledConnections() {
+        var project = Mockito.mock(DBPProject.class);
+        Mockito.when(project.isOpen()).thenReturn(true);
+        Mockito.when(project.isPasswordProtected()).thenReturn(false);
+        Mockito.when(project.isRegistryLoaded()).thenReturn(false);
+        var registry = Mockito.mock(DBPDataSourceRegistry.class);
+        Mockito.when(project.getDataSourceRegistry()).thenReturn(registry);
+        var disabled = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(disabled.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION))
+            .thenReturn("{\"confirmed\":true,\"datadamMcpEnabled\":false}");
+        Mockito.doReturn(List.of(disabled)).when(registry).getDataSources();
+
+        var result = DDMcpConnectionCatalog.discoverConnections(List.of(project), null);
+
+        Mockito.verify(registry).getDataSources();
+        Assertions.assertEquals(new DiscoveryResult(List.of(), 0), result);
+    }
+
+    @Test
+    void doesNotDistinguishLockedAndUnknownProjectIds() {
+        var locked = lockedProject();
+        var other = Mockito.mock(DBPProject.class);
+        Mockito.when(other.isOpen()).thenReturn(true);
+        Mockito.when(other.getId()).thenReturn("other");
+        var projects = List.of(locked, other);
+
+        var result = DDMcpConnectionCatalog.discoverConnections(projects, "locked");
+
+        Assertions.assertEquals(new DiscoveryResult(List.of(), 0), result);
+        Assertions.assertEquals(result, DDMcpConnectionCatalog.discoverConnections(projects, "unknown"));
+        Mockito.verify(locked, Mockito.never()).getDataSourceRegistry();
+        Mockito.verify(other, Mockito.never()).getDataSourceRegistry();
+    }
+
     @Test
     void listsOnlyProjectsFromAllowedConnectionsWithoutDuplicates() throws Exception {
         var catalog = Mockito.mock(DDMcpConnectionCatalog.class);
@@ -43,21 +109,23 @@ class DDMcpProjectDiscoveryTest {
             singleton.when(DDMcpConnectionCatalog::getInstance).thenReturn(catalog);
             var first = connection("first");
             var second = connection("second");
-            Mockito.when(catalog.getAllowedConnections()).thenReturn(List.of(first, first, second));
+            Mockito.when(catalog.discoverConnections(null)).thenReturn(new DiscoveryResult(List.of(first, first, second), 1));
+            var function = new DDMcpListProjectsFunction();
             var context = Mockito.mock(AIFunctionContext.class);
 
-            var projects = Assertions.assertInstanceOf(DDMcpListProjectsResult.class,
-                new DDMcpListProjectsFunction().callFunction(context, Map.of()).getValue()).projects();
+            var result = Assertions.assertInstanceOf(DDMcpListProjectsResult.class,
+                function.callFunction(context, Map.of()).getValue());
 
+            Assertions.assertEquals(1, result.lockedProjects());
+            var projects = result.projects();
             Assertions.assertEquals(2, projects.size());
             Assertions.assertEquals("first", projects.get(0).id());
             Assertions.assertEquals("Project first", projects.get(0).name());
             Assertions.assertNull(projects.get(0).description());
             Assertions.assertEquals("second", projects.get(1).id());
 
-            Mockito.when(catalog.getAllowedConnections()).thenReturn(List.of());
-            Assertions.assertTrue(Assertions.assertInstanceOf(DDMcpListProjectsResult.class,
-                new DDMcpListProjectsFunction().callFunction(context, Map.of()).getValue()).projects().isEmpty());
+            Mockito.when(catalog.discoverConnections(null)).thenReturn(new DiscoveryResult(List.of(), 2));
+            Assertions.assertEquals(new DDMcpListProjectsResult(List.of(), 2), function.callFunction(context, Map.of()).getValue());
         }
     }
 
@@ -100,22 +168,26 @@ class DDMcpProjectDiscoveryTest {
             Mockito.when(type.getName()).thenReturn("PostgreSQL");
             Mockito.when(first.connection().getDriver().getDataSourceType()).thenReturn(type);
             Mockito.when(first.connection().isConnected()).thenReturn(true);
-            Mockito.when(catalog.getAllowedConnections(null)).thenReturn(List.of(first, second)).thenReturn(List.of());
-            Mockito.when(catalog.getAllowedConnections("second")).thenReturn(List.of(second));
-            Mockito.when(catalog.getAllowedConnections("unknown")).thenReturn(List.of());
+            Mockito.when(catalog.discoverConnections(null))
+                .thenReturn(new DiscoveryResult(List.of(first, second), 1))
+                .thenReturn(new DiscoveryResult(List.of(), 2));
+            Mockito.when(catalog.discoverConnections("second")).thenReturn(new DiscoveryResult(List.of(second), 0));
+            Mockito.when(catalog.discoverConnections("unknown")).thenReturn(new DiscoveryResult(List.of(), 0));
             var service = new DDMcpDesktopFunctionService();
             var all = listDatasources(service, Map.of());
-            Assertions.assertEquals(2, all.size());
+            Assertions.assertEquals(2, all.datasources().size());
+            Assertions.assertEquals(1, all.lockedProjects());
             Assertions.assertEquals(new DDMcpDatasource("connection-first", "Connection first", "first",
-                "Project first", "PostgreSQL", false), all.getFirst());
-            Assertions.assertTrue(listDatasources(service, Map.of()).isEmpty());
+                "Project first", "PostgreSQL", false), all.datasources().getFirst());
+            Assertions.assertEquals(new DDMcpListDatasourcesResult(List.of(), 2), listDatasources(service, Map.of()));
             var filtered = listDatasources(service, Map.of("projectId", "second"));
-            Assertions.assertEquals("connection-second", filtered.getFirst().datasourceId());
+            Assertions.assertEquals(0, filtered.lockedProjects());
             Assertions.assertEquals(List.of(new DDMcpDatasource("connection-second", "Connection second", "second",
-                "Project second", "Driver second", true)), filtered);
-            Assertions.assertTrue(listDatasources(service, Map.of("projectId", "unknown")).isEmpty());
-            Mockito.verify(catalog).getAllowedConnections("second");
-            Mockito.verify(catalog).getAllowedConnections("unknown");
+                "Project second", "Driver second", true)), filtered.datasources());
+            Assertions.assertEquals(new DDMcpListDatasourcesResult(List.of(), 0),
+                listDatasources(service, Map.of("projectId", "unknown")));
+            Mockito.verify(catalog).discoverConnections("second");
+            Mockito.verify(catalog).discoverConnections("unknown");
             Mockito.verify(second.connection(), Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
         }
     }
@@ -136,12 +208,21 @@ class DDMcpProjectDiscoveryTest {
     }
 
     @NotNull
-    private List<DDMcpDatasource> listDatasources(
+    private DDMcpListDatasourcesResult listDatasources(
         @NotNull DDMcpDesktopFunctionService service,
         @NotNull Map<String, Object> arguments
     ) throws DDMcpFunctionException {
         var result = service.callFunction(new DDMcpFunctionCall("listDatasources", arguments));
-        return Assertions.assertInstanceOf(DDMcpListDatasourcesResult.class, result.value()).datasources();
+        return Assertions.assertInstanceOf(DDMcpListDatasourcesResult.class, result.value());
+    }
+
+    @NotNull
+    private DBPProject lockedProject() {
+        var project = Mockito.mock(DBPProject.class);
+        Mockito.when(project.getId()).thenReturn("locked");
+        Mockito.when(project.isOpen()).thenReturn(true);
+        Mockito.when(project.isPasswordProtected()).thenReturn(true);
+        return project;
     }
 
     @NotNull

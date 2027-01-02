@@ -17,7 +17,7 @@
             destructiveHint="false"
             idempotentHint="true"
             name="List datasources"
-            description="List database connections available on the selected Dam. For db_* calls, copy projectId and datasourceId from one entry. If requiresManualConnection is true, the connection is offline. Tools can try to connect; if that fails, connect in DBeaver."
+            description="List database connections available on the selected Dam. For db_* calls, copy projectId and datasourceId from one entry. If requiresManualConnection is true, the connection is offline. Tools can try to connect; if that fails, connect in DBeaver. If lockedProjects is greater than zero, tell the user in plain language how many password-protected projects are locked. Explain that DBeaver could not check the connections in those projects. Ask the user to unlock the projects in DBeaver and retry. Do not expose the field name or raw JSON unless explicitly requested. Only interpret lockedProjects for unfiltered requests."
             class="org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction">
             <parameter name="projectId" type="string" required="false" description="ID from listProjects. Omit for all projects."/>
         </function>
@@ -28,7 +28,7 @@
             destructiveHint="false"
             idempotentHint="true"
             name="List projects"
-            description="List projects with MCP connections. Use a project id to filter listDatasources."
+            description="List projects with MCP connections. Use a project id to filter listDatasources. If lockedProjects is greater than zero, tell the user in plain language how many password-protected projects are locked. Explain that DBeaver could not check the connections in those projects. Ask the user to unlock the projects in DBeaver and retry. Do not expose the field name or raw JSON unless explicitly requested."
             class="org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListProjectsFunction"/>
     </extension>
 

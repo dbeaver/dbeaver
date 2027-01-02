@@ -19,8 +19,10 @@ package org.jkiss.dbeaver.model.ai;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -40,11 +42,36 @@ public final class AIConnectionCatalog {
         @Nullable String projectId,
         @NotNull Predicate<DBPDataSourceContainer> allowed
     ) {
-        return workspace.getVisibleProjects().stream()
-            .filter(project -> projectId == null || projectId.equals(project.getId()))
-            .filter(project -> project.isOpen() && (project.isRegistryLoaded() || !project.isPasswordProtected()))
-            .<DBPDataSourceContainer>flatMap(project -> project.getDataSourceRegistry().getDataSources().stream())
-            .filter(allowed)
-            .toList();
+        return discoverConnections(workspace.getVisibleProjects(), projectId, allowed).connections();
+    }
+
+    @NotNull
+    public static VisibleConnections discoverConnections(
+        @NotNull List<? extends DBPProject> projects,
+        @Nullable String projectId,
+        @NotNull Predicate<DBPDataSourceContainer> allowed
+    ) {
+        List<DBPDataSourceContainer> connections = new ArrayList<>();
+        int lockedProjects = 0;
+        for (DBPProject project : projects) {
+            if ((projectId != null && !projectId.equals(project.getId())) || !project.isOpen()) {
+                continue;
+            }
+            if (!project.isRegistryLoaded() && project.isPasswordProtected()) {
+                if (projectId == null) {
+                    lockedProjects++;
+                }
+                continue;
+            }
+            for (DBPDataSourceContainer connection : project.getDataSourceRegistry().getDataSources()) {
+                if (allowed.test(connection)) {
+                    connections.add(connection);
+                }
+            }
+        }
+        return new VisibleConnections(List.copyOf(connections), lockedProjects);
+    }
+
+    public record VisibleConnections(@NotNull List<DBPDataSourceContainer> connections, int lockedProjects) {
     }
 }

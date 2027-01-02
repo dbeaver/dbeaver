@@ -223,7 +223,8 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
         if (projectId != null && (!(projectId instanceof String id) || id.isBlank())) {
             throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INVALID_ARGUMENTS, "Invalid projectId");
         }
-        var allowed = connections.getAllowedConnections((String) projectId).stream()
+        var discovery = connections.discoverConnections((String) projectId);
+        var allowed = discovery.connections().stream()
             .map(DDMcpConnectionCatalog.AvailableConnection::connection)
             .toList();
         var context = AIFunctionContext.forConnectionDiscovery(monitor, new EmptyPromptGenerator(), allowed);
@@ -233,7 +234,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                 connection.id(), connection.name(), connection.projectId(), connection.projectName(),
                 connection.databaseType(), connection.requiresManualConnection()))
             .toList();
-        return new DDMcpFunctionResult(new DDMcpListDatasourcesResult(datasources), false);
+        return new DDMcpFunctionResult(new DDMcpListDatasourcesResult(datasources, discovery.lockedProjects()), false);
     }
 
     @NotNull
