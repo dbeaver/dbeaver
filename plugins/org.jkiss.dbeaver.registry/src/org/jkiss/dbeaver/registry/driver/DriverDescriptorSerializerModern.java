@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -150,6 +150,10 @@ public class DriverDescriptorSerializerModern extends DriverDescriptorSerializer
                     json.beginObject();
                     if (location.getPath() != null) {
                         JSONUtils.fieldNE(json, RegistryConstants.ATTR_PATH, location.getPath().getAbsolutePath());
+                    }
+                    String displayName = location.getDisplayName();
+                    if (!CommonUtils.isEmpty(displayName) && (location.getPath() == null || !displayName.equals(location.getPath().getAbsolutePath()))) {
+                        JSONUtils.fieldNE(json, RegistryConstants.ATTR_NAME, displayName);
                     }
                     json.endObject();
                 }

@@ -31,7 +31,7 @@ import org.jkiss.dbeaver.model.connection.DBPNativeClientLocation;
 import org.jkiss.dbeaver.model.connection.DBPNativeClientLocationManager;
 import org.jkiss.dbeaver.model.connection.LocalNativeClientLocation;
 import org.jkiss.dbeaver.registry.driver.DriverDescriptor;
-import org.jkiss.dbeaver.registry.driver.RemoteNativeClientLocation;
+import org.jkiss.dbeaver.registry.driver.NativeClientHomes;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.*;
 import org.jkiss.dbeaver.ui.internal.UIConnectionMessages;
@@ -40,7 +40,8 @@ import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.lang.reflect.InvocationTargetException;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -61,6 +62,8 @@ public class ClientHomesPanel extends Composite {
     private final Button removeButton;
 
     private DBPDriver driver;
+    private NativeClientHomes initialHomes;
+    private boolean updatingFields;
 
     static class HomeInfo {
         DBPNativeClientLocation location;
@@ -118,7 +121,9 @@ public class ClientHomesPanel extends Composite {
         );
         idText = UIUtils.createLabelText(infoGroup, UIConnectionMessages.controls_client_homes_panel_label_id, null, SWT.BORDER | SWT.READ_ONLY);
         pathText = UIUtils.createLabelText(infoGroup, UIConnectionMessages.controls_client_homes_panel_label_path, null, SWT.BORDER | SWT.READ_ONLY);
-        nameText = UIUtils.createLabelText(infoGroup, UIConnectionMessages.controls_client_homes_panel_label_name, null, SWT.BORDER | SWT.READ_ONLY);
+        nameText = UIUtils.createLabelText(infoGroup, UIConnectionMessages.controls_client_homes_panel_label_name, null, SWT.BORDER);
+        nameText.setEditable(false);
+        nameText.addModifyListener(e -> renameSelectedHome());
         productNameText = UIUtils.createLabelText(infoGroup, UIConnectionMessages.controls_client_homes_panel_label_product_name, null, SWT.BORDER | SWT.READ_ONLY);
         productVersionText = UIUtils.createLabelText(infoGroup, UIConnectionMessages.controls_client_homes_panel_label_product_version, null, SWT.BORDER | SWT.READ_ONLY);
 
@@ -174,11 +179,45 @@ public class ClientHomesPanel extends Composite {
         }
     }
 
+    private void renameSelectedHome() {
+        if (updatingFields) {
+            return;
+        }
+        TableItem[] selection = homesTable.getSelection();
+        if (ArrayUtils.isEmpty(selection)) {
+            return;
+        }
+        HomeInfo home = (HomeInfo) selection[0].getData();
+        if (home == null || !isEditableHome(home)) {
+            return;
+        }
+        String newName = nameText.getText().trim();
+        String displayName = newName.isEmpty() ? home.location.getPath().getAbsolutePath() : newName;
+        if (!displayName.equals(home.location.getDisplayName())) {
+            home.location = new LocalNativeClientLocation(
+                home.location.getName(),
+                home.location.getPath(),
+                displayName
+            );
+            selection[0].setText(displayName);
+        }
+    }
+
+    private static boolean isEditableHome(@NotNull HomeInfo home) {
+        return !home.isProvided && home.location.getClass() == LocalNativeClientLocation.class;
+    }
+
     private void selectHome(HomeInfo home) {
         removeButton.setEnabled(home != null && !home.isProvided);
-        idText.setText(home == null ? "" : CommonUtils.notEmpty(home.location.getName())); //$NON-NLS-1$
-        pathText.setText(home == null ? "" : home.location.getPath().getAbsolutePath()); //$NON-NLS-1$
-        nameText.setText(home == null ? "" : CommonUtils.notEmpty(home.location.getDisplayName())); //$NON-NLS-1$
+        updatingFields = true;
+        try {
+            idText.setText(home == null ? "" : CommonUtils.notEmpty(home.location.getName())); //$NON-NLS-1$
+            pathText.setText(home == null ? "" : home.location.getPath().getAbsolutePath()); //$NON-NLS-1$
+            nameText.setText(home == null ? "" : CommonUtils.notEmpty(home.location.getDisplayName())); //$NON-NLS-1$
+            nameText.setEditable(home != null && isEditableHome(home));
+        } finally {
+            updatingFields = false;
+        }
         if (home != null && !home.isValidated) {
             try {
                 UIUtils.runInProgressDialog(monitor -> {
@@ -223,16 +262,12 @@ public class ClientHomesPanel extends Composite {
         if (clientManager == null) {
             log.debug("Client manager is not supported by driver '" + driver.getName() + "'"); //$NON-NLS-1$ //$NON-NLS-2$
         }
-        Set<DBPNativeClientLocation> providedHomes = new LinkedHashSet<>();
-        if (clientManager != null) {
-            providedHomes.addAll(clientManager.findLocalClientLocations());
-        }
-        Set<DBPNativeClientLocation> allHomes = new LinkedHashSet<>();
-        allHomes.addAll(driver.getNativeClientLocations());
-        allHomes.addAll(providedHomes);
-
-        for (DBPNativeClientLocation home : allHomes) {
-            TableItem item = createHomeItem(clientManager, home, home instanceof RemoteNativeClientLocation || providedHomes.contains(home));
+        initialHomes = new NativeClientHomes(
+            driver.getNativeClientLocations(),
+            clientManager == null ? List.of() : clientManager.findLocalClientLocations()
+        );
+        for (DBPNativeClientLocation home : initialHomes.getLocations()) {
+            TableItem item = createHomeItem(clientManager, home, initialHomes.isProvided(home));
             HomeInfo homeInfo = (HomeInfo) item.getData();
             if (homeInfo.isDefault) {
                 homesTable.setSelection(homesTable.indexOf(item));
@@ -307,8 +342,10 @@ public class ClientHomesPanel extends Composite {
         protected void buttonPressed(int buttonId) {
             if (IDialogConstants.OK_ID == buttonId) {
                 selectedHome = panel.getSelectedHome();
-                if (driver instanceof DriverDescriptor descriptor) {
-                    descriptor.setNativeClientLocations(panel.getLocalLocations());
+                Collection<DBPNativeClientLocation> locations = panel.getLocalLocations();
+                if (driver instanceof DriverDescriptor descriptor && panel.initialHomes.hasChanges(locations)) {
+                    descriptor.setNativeClientLocations(locations);
+                    descriptor.setModified(true);
                     try {
                         descriptor.getProviderDescriptor().getRegistry().saveDrivers();
                     } catch (DBException e) {
