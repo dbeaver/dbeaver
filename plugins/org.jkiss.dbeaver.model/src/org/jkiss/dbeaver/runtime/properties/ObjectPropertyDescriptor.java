@@ -233,6 +233,10 @@ public class ObjectPropertyDescriptor extends ObjectAttributeDescriptor
         return propInfo.keyName();
     }
 
+    public boolean isAuthMode() {
+        return propInfo.authMode();
+    }
+
     public boolean isNonSecuredProperty() {
         return propInfo.nonSecuredProperty();
     }

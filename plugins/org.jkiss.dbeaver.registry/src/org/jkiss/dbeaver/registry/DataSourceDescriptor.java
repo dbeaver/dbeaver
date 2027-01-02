@@ -69,6 +69,7 @@ import org.jkiss.dbeaver.runtime.ui.UIServiceShellCommands;
 import org.jkiss.dbeaver.utils.DataSourceUtils;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
+import org.jkiss.utils.oauth.code.OAuthBrowserSession;
 
 import java.io.StringReader;
 import java.net.URL;
@@ -1087,7 +1088,13 @@ public class DataSourceDescriptor
         if (connectionInfo.getConfigurationType() != DBPDriverConfigurationType.MANUAL) {
             throw new DBException("Explicit credentials require a host-based database connection");
         }
-        if (CommonUtils.isEmpty(credentials.getUserPassword()) && !getDriver().isAllowsEmptyPassword()) {
+        if (credentials instanceof DBPAuthInfo.OAuth oauth) {
+            try (var ignored = OAuthBrowserSession.bind(oauth.getBrowser())) {
+                return connect(monitor, true, credentials, authId);
+            }
+        }
+        if ((!(credentials instanceof DBPAuthInfo.Model model) || AuthModelDatabaseNative.ID.equals(model.getModelId()))
+            && CommonUtils.isEmpty(credentials.getUserPassword()) && !getDriver().isAllowsEmptyPassword()) {
             throw new DBException("A password is required for this database connection");
         }
         return connect(monitor, true, credentials, authId);
@@ -1157,6 +1164,94 @@ public class DataSourceDescriptor
         return null;
     }
 
+    private void applyModelCredentials(@NotNull DBPAuthInfo.Model input, @Nullable String configuredUserName) throws DBException {
+        var descriptor = DBAuthUtils.getRemoteCredentialsModel(this, resolvedConnectionInfo);
+        if (descriptor == null || !descriptor.getId().equals(input.getModelId())) {
+            throw new DBException("Database authentication model changed or requires interaction");
+        }
+        var target = new DBPConnectionConfiguration(resolvedConnectionInfo);
+        var model = descriptor.getInstance();
+        if (model instanceof AuthModelDatabaseNative<?> nativeModel && nativeModel.isUserNameApplicable()) {
+            // Keep the configured login when an optional username field is left empty.
+            resolvedConnectionInfo.setUserName(configuredUserName);
+        }
+        var credentials = model.loadCredentials(this, resolvedConnectionInfo);
+        var source = new PropertyCollector(credentials, false);
+        source.collectProperties(false);
+        var mode = readAuthMode(source, credentials);
+        try {
+            var fields = DBAuthUtils.getRemoteCredentialFields(model, resolvedConnectionInfo, source);
+            var values = input.getProperties();
+            if (fields.isEmpty() || fields.size() != values.size()
+                || fields.stream().anyMatch(field -> !values.containsKey(field.getId()))) {
+                throw new DBException("Unexpected database credential fields");
+            }
+            for (var field : fields) {
+                String value = values.get(field.getId());
+                if (!field.isPassword() && value.isBlank()) {
+                    if (DBAuthUtils.isRemoteCredentialRequired(field, credentials)) {
+                        throw new DBException("Missing required database credential");
+                    }
+                    continue; // Preserve configured properties when no override was supplied.
+                }
+                Object typed = value;
+                if (field.isBoolean()) {
+                    if (!"true".equals(value) && !"false".equals(value)) {
+                        throw new DBException("Invalid boolean credential property");
+                    }
+                    typed = Boolean.valueOf(value);
+                } else if (field.getDataType().isEnum() || field.hasListValueProvider()) {
+                    var options = field.getPossibleValues(credentials);
+                    if (options == null) {
+                        throw new DBException("Unavailable credential options");
+                    }
+                    typed = Arrays.stream(options)
+                        .filter(option -> value.equals(option instanceof Enum<?> item ? item.name() : option))
+                        .findFirst().orElseThrow();
+                }
+                field.writeValue(credentials, typed);
+            }
+        } catch (ReflectiveOperationException | RuntimeException | IllegalAccessError e) {
+            // Setter failures may contain the submitted value.
+            throw new DBException("Cannot apply database credentials");
+        }
+        if (!mode.equals(readAuthMode(source, credentials))) {
+            throw new DBException("Database authentication mode changed");
+        }
+        if (!credentials.isComplete()) {
+            throw new DBException("Incomplete database credentials");
+        }
+        model.provideCredentials(this, resolvedConnectionInfo, credentials);
+        if (!DBAuthUtils.hasSameRemoteTarget(target, resolvedConnectionInfo)) {
+            throw new DBException("Database connection settings changed");
+        }
+        var resolved = DBAuthUtils.getRemoteCredentialsModel(this, resolvedConnectionInfo);
+        if (resolved == null || !resolved.getId().equals(input.getModelId())) {
+            throw new DBException("Database authentication mode changed");
+        }
+        // Models can serialize a selector under a different configuration key.
+        if (!mode.isEmpty() && !mode.equals(readAuthMode(source, model.loadCredentials(this, resolvedConnectionInfo)))) {
+            throw new DBException("Database authentication mode changed");
+        }
+    }
+
+    @NotNull
+    private static Map<String, Object> readAuthMode(
+        @NotNull DBPPropertySource source, @NotNull DBAAuthCredentials credentials
+    ) throws DBException {
+        Map<String, Object> values = new HashMap<>();
+        try {
+            for (var field : source.getProperties()) {
+                if (field instanceof ObjectPropertyDescriptor property && property.isAuthMode()) {
+                    values.put(property.getId(), property.readValue(credentials, null, false));
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            throw new DBException("Cannot verify database authentication mode");
+        }
+        return values;
+    }
+
     private boolean connect0(
         @NotNull DBRProgressMonitor monitor, boolean initialize, @Nullable DBPAuthInfo credentials
     ) throws DBException {
@@ -1218,8 +1313,14 @@ public class DataSourceDescriptor
             }
             resolvePropertiesFromProfile();
 
-            if (credentials != null) {
+            if (credentials instanceof DBPAuthInfo.OAuth) {
+                // Retain the configured OAuth client, URL and mode. No fields come from the browser.
+                if (dsOrigin instanceof DBACredentialsProvider || registry.getAuthCredentialsProvider() != null) {
+                    throw new DBException("External credentials are unavailable for browser authentication");
+                }
+            } else if (credentials != null) {
                 // rebuild the URL without credentials so cached parameters cannot override the form
+                String configuredUserName = resolvedConnectionInfo.getUserName();
                 resolvedConnectionInfo.setUrl(null);
                 resolvedConnectionInfo.setUserName(null);
                 resolvedConnectionInfo.setUserPassword(null);
@@ -1228,8 +1329,12 @@ public class DataSourceDescriptor
                     throw new DBException("Could not generate a database connection URL for explicit credentials");
                 }
                 resolvedConnectionInfo.setUrl(url);
-                resolvedConnectionInfo.setUserName(credentials.getUserName());
-                resolvedConnectionInfo.setUserPassword(credentials.getUserPassword());
+                if (credentials instanceof DBPAuthInfo.Model model) {
+                    applyModelCredentials(model, configuredUserName);
+                } else {
+                    resolvedConnectionInfo.setUserName(credentials.getUserName());
+                    resolvedConnectionInfo.setUserPassword(credentials.getUserPassword());
+                }
             } else if (!authProvidedFromOrigin) {
                 // 2. Get credentials from global provider
                 boolean authProvidedFromCredProvider = true;
@@ -1299,8 +1404,14 @@ public class DataSourceDescriptor
 
                 monitor.subTask("Connect to data source");
 
+                if (credentials instanceof DBPAuthInfo.Model || credentials instanceof DBPAuthInfo.OAuth) {
+                    resolvedConnectionInfo.setRuntimeAttribute(DBAuthUtils.RUNTIME_ATTR_REMOTE_CREDENTIALS, true);
+                }
                 openDataSource(monitor, initialize);
 
+                if (credentials instanceof DBPAuthInfo.OAuth oauth && !oauth.getBrowser().wasExchanged()) {
+                    throw new DBException("Database connection did not complete browser authentication");
+                }
                 if (monitor.isCanceled()) {
                     // A driver may return successfully after ignoring interruption during initialization.
                     // Throw so the connection failure path releases the partially initialized data source.

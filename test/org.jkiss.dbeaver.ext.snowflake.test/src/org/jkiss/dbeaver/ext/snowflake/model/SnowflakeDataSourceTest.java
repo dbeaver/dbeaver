@@ -17,10 +17,13 @@
 package org.jkiss.dbeaver.ext.snowflake.model;
 
 import org.jkiss.dbeaver.ext.snowflake.SnowflakeConstants;
+import org.jkiss.dbeaver.ext.snowflake.model.auth.SnowflakeAuthModelSnowflake;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SnowflakeDataSourceTest {
     @Test
@@ -41,5 +44,29 @@ class SnowflakeDataSourceTest {
         assertEquals(
             "legacy_warehouse",
             SnowflakeDataSource.getInternalConnectionProperties(configuration).get(SnowflakeConstants.PROP_WAREHOUSE));
+    }
+
+    @Test
+    void manualSignInRequiresPasswordAuthentication() {
+        var model = new SnowflakeAuthModelSnowflake<>();
+        var configuration = new DBPConnectionConfiguration();
+        assertTrue(model.supportsManualSignIn(configuration));
+        configuration.setAuthProperty(SnowflakeConstants.PROP_AUTHENTICATOR, SnowflakeConstants.AUTHENTICATOR_USERNAME_PASSWORD_MFA);
+        assertTrue(model.supportsManualSignIn(configuration));
+        configuration.setAuthProperty(SnowflakeConstants.PROP_AUTHENTICATOR, "externalbrowser");
+        assertFalse(model.supportsManualSignIn(configuration));
+    }
+
+    @Test
+    void manualSignInRespectsLegacyAndDriverAuthenticators() {
+        var model = new SnowflakeAuthModelSnowflake<>();
+        var configuration = new DBPConnectionConfiguration();
+        configuration.setAuthProperty(SnowflakeConstants.PROP_AUTHENTICATOR, SnowflakeConstants.AUTHENTICATOR_SNOWFLAKE);
+        assertTrue(model.supportsManualSignIn(configuration));
+        configuration.setProviderProperty(SnowflakeConstants.PROP_AUTHENTICATOR_LEGACY, "externalbrowser");
+        assertFalse(model.supportsManualSignIn(configuration));
+        configuration.removeProviderProperty(SnowflakeConstants.PROP_AUTHENTICATOR_LEGACY);
+        configuration.setProperty(SnowflakeConstants.PROP_AUTHENTICATOR, "externalbrowser");
+        assertFalse(model.supportsManualSignIn(configuration));
     }
 }

@@ -39,6 +39,7 @@ import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.*;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
+import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBExecUtils;
@@ -48,6 +49,7 @@ import org.jkiss.dbeaver.model.runtime.DefaultProgressMonitor;
 import org.jkiss.dbeaver.model.secret.DBSSecretPromptContext;
 import org.jkiss.dbeaver.model.sql.SQLState;
 import org.jkiss.utils.CommonUtils;
+import org.jkiss.utils.oauth.code.OAuthBrowserSession;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -168,11 +170,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                 throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED,
                     "Restore the protected Dam route and retry this database request");
             }
-            boolean canRequestAuthentication = binding != null && DDMcpDatabaseSessions.supportsAuthentication(source);
             boolean signInRequired = binding != null && databaseSessions.requiresBrowserSignIn(binding, projectId, datasourceId);
-            if (signInRequired && !canRequestAuthentication) {
-                throw authenticatedSessionUnavailable();
-            }
             // A remote tool call cannot interact with the desktop driver download dialog.
             boolean needsConnection = !source.isConnected() && !source.isConnecting();
             if ((signInRequired || needsConnection) && !DDMcpDatabaseSessions.isDriverInstalled(source)) {
@@ -182,22 +180,54 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                     true);
             }
             if (signInRequired) {
-                if (source.isConnected()) {
+                if (!needsConnection) {
                     throw authenticatedSessionUnavailable();
                 }
-                return authenticationRequired(binding, call.functionId(), projectId, source);
-            }
-            AIDatabaseContext context;
-            try {
-                if (canRequestAuthentication && needsConnection && !source.isCredentialsSaved()) {
+                var pending = databaseSessions.pendingOAuth(binding, call.functionId(), source);
+                if (pending != null) {
+                    return authenticationRequired(pending);
+                }
+                if (DDMcpCredentialForm.describe(source) != null) {
                     return authenticationRequired(binding, call.functionId(), projectId, source);
                 }
-                context = createDatabaseContext(source, null, monitor);
+                if (!DDMcpCredentialForm.isCandidate(source)) {
+                    throw authenticatedSessionUnavailable();
+                }
+            }
+            AIDatabaseContext context;
+            DDMcpCredentialForm form = null;
+            try {
+                if (binding != null && needsConnection && DDMcpCredentialForm.isCandidate(source)) {
+                    // Resolve stored settings before determining the active authentication mode.
+                    boolean saved = source.isCredentialsSaved();
+                    form = DDMcpCredentialForm.describe(source);
+                    if (form != null && (!saved || form.missingRequiredInput())) {
+                        return authenticationRequired(binding, call.functionId(), projectId, source);
+                    }
+                }
+                var browser = new OAuthBrowserSession();
+                try (var ignoredBrowser = OAuthBrowserSession.bind(browser)) {
+                    if (signInRequired) {
+                        // A disconnected browser session must not fall back to an unbound connection,
+                        // even if the driver now finds a cached token. Require a fresh code exchange.
+                        source.connectWithCredentials(monitor, new DBPAuthInfo.OAuth(browser), UUID.randomUUID());
+                        throw authenticatedSessionUnavailable();
+                    }
+                    context = createDatabaseContext(source, null, monitor);
+                } catch (DBException | RuntimeException failure) {
+                    if (browser.provider() == null) {
+                        throw failure;
+                    }
+                    if (binding == null || !needsConnection || !DDMcpCredentialForm.isCandidate(source)) {
+                        throw authenticatedSessionUnavailable();
+                    }
+                    return authenticationRequired(binding, call.functionId(), projectId, source, browser);
+                }
             } catch (DBException e) {
                 if (isMasterPasswordRequired(e)) {
                     throw masterPasswordRequired();
                 }
-                if (canRequestAuthentication && isAuthenticationFailure(source, e)) {
+                if (form != null && isAuthenticationFailure(source, e)) {
                     return authenticationRequired(binding, call.functionId(), projectId, source);
                 }
                 throw e;
@@ -245,10 +275,23 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
     private DDMcpFunctionResult authenticationRequired(
         @NotNull String binding, @NotNull String functionId, @NotNull String projectId, @NotNull DBPDataSourceContainer source
     ) throws DDMcpFunctionException {
-        var id = databaseSessions.request(binding, functionId, projectId, source);
+        return authenticationRequired(binding, functionId, projectId, source, null);
+    }
+
+    @NotNull
+    private DDMcpFunctionResult authenticationRequired(
+        @NotNull String binding, @NotNull String functionId, @NotNull String projectId,
+        @NotNull DBPDataSourceContainer source, @Nullable OAuthBrowserSession browser
+    ) throws DDMcpFunctionException {
+        var id = databaseSessions.request(binding, functionId, projectId, source, browser);
         if (id == null) {
             throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR, "Database authentication is temporarily unavailable");
         }
+        return authenticationRequired(id);
+    }
+
+    @NotNull
+    private static DDMcpFunctionResult authenticationRequired(@NotNull UUID id) {
         return new DDMcpFunctionResult(new DDMcpDatabaseAuthentication.Challenge(id, true), true);
     }
 

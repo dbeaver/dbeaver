@@ -23,12 +23,18 @@ import org.jkiss.dbeaver.model.DBPDataSourceConfigurationStorage;
 import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.DBPDataSourceProvider;
 import org.jkiss.dbeaver.model.DBPEvent;
+import org.jkiss.dbeaver.model.access.DBAAuthCredentials;
+import org.jkiss.dbeaver.model.access.DBAAuthModel;
+import org.jkiss.dbeaver.model.access.DBAuthUtils;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
+import org.jkiss.dbeaver.model.connection.DBPAuthModelDescriptor;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.connection.DBPDriverConfigurationType;
+import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
+import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.secret.DBSSecretValue;
@@ -50,6 +56,22 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
 
     @Test
     public void testExplicitCredentialsConnectTheNavigatorSourceWithoutChangingSavedSettings() throws DBException {
+        verifyNativeConnection(new DBPAuthInfo("browser-user", "browser-password", false), "browser-user");
+    }
+
+    @Test
+    public void testNativeModelCredentialsAreScopedToTheConnection() throws DBException {
+        verifyNativeConnection(new DBPAuthInfo.Model(
+            AuthModelDatabaseNative.ID, Map.of("userName", "browser-user", "userPassword", "browser-password")), "browser-user");
+    }
+
+    @Test
+    public void testBlankOptionalUsernameKeepsConfiguredLogin() throws DBException {
+        verifyNativeConnection(new DBPAuthInfo.Model(
+            "example", Map.of("userName", "", "userPassword", "browser-password")), "saved-user");
+    }
+
+    private void verifyNativeConnection(@NotNull DBPAuthInfo credentials, @NotNull String expectedUserName) throws DBException {
         var configuration = new DBPConnectionConfiguration();
         configuration.setUserName("saved-user");
         configuration.setUserPassword("saved-password");
@@ -60,7 +82,12 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
         var database = Mockito.mock(DBPDataSource.class);
         Mockito.when(source.getRegistry().getProject()).thenReturn(Mockito.mock(DBPProject.class));
         Mockito.when(driver.getDataSourceProvider()).thenReturn(provider);
-        Mockito.when(driver.getConnectionURL(Mockito.any())).thenReturn("jdbc:test");
+        Mockito.when(driver.getConnectionURL(Mockito.any())).thenAnswer(call -> {
+            DBPConnectionConfiguration target = call.getArgument(0);
+            Assertions.assertNull(target.getUserName());
+            Assertions.assertNull(target.getUserPassword());
+            return "jdbc:test";
+        });
         Mockito.when(database.getInfo()).thenReturn(Mockito.mock(DBPDataSourceInfo.class));
         Mockito.when(provider.openDataSource(monitor, source)).thenReturn(database);
         // Use the normal provider opening path without initializing a real metadata session.
@@ -69,12 +96,17 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
             return null;
         }).when(source).openDataSource(monitor, true);
         var authId = UUID.randomUUID();
-        var credentials = new DBPAuthInfo("browser-user", "browser-password", false);
+        var descriptor = Mockito.mock(DBPAuthModelDescriptor.class);
+        Mockito.when(provider.detectConnectionAuthModel(Mockito.eq(driver), Mockito.any())).thenReturn(descriptor);
+        Mockito.when(descriptor.getId()).thenReturn(
+            credentials instanceof DBPAuthInfo.Model model ? model.getModelId() : AuthModelDatabaseNative.ID);
+        Mockito.when(descriptor.isApplicableTo(driver)).thenReturn(true);
+        Mockito.doReturn(AuthModelDatabaseNative.INSTANCE).when(descriptor).getInstance();
         Assertions.assertTrue(source.connectWithCredentials(monitor, credentials, authId));
         Assertions.assertSame(database, source.getDataSource());
         Assertions.assertEquals(DBSObjectState.ACTIVE, source.getObjectState());
         Assertions.assertEquals(authId, source.getConnectionAuthId());
-        Assertions.assertEquals("browser-user", source.getActualConnectionConfiguration().getUserName());
+        Assertions.assertEquals(expectedUserName, source.getActualConnectionConfiguration().getUserName());
         Assertions.assertEquals("browser-password", source.getActualConnectionConfiguration().getUserPassword());
         Assertions.assertSame(configuration, source.getConnectionConfiguration());
         Assertions.assertEquals("saved-user", configuration.getUserName());
@@ -93,6 +125,162 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
         Assertions.assertNull(source.getConnectionAuthId());
         Assertions.assertSame(configuration, source.getActualConnectionConfiguration());
         Assertions.assertEquals(DBSObjectState.NORMAL, source.getObjectState());
+    }
+
+    @Test
+    public void testModelCredentialsAreAppliedOnlyToTheResolvedConfiguration() throws DBException {
+        var saved = new DBPConnectionConfiguration();
+        saved.setAuthModelId("example");
+        saved.setAuthProperty("secret", "saved");
+        saved.setProperty("vendor.route", "configured");
+        saved.setRuntimeAttribute("cache", "saved");
+        var source = Mockito.spy(createDataSource(saved));
+        Mockito.when(source.getRegistry().getProject()).thenReturn(Mockito.mock(DBPProject.class));
+        var driver = source.getDriver();
+        var provider = Mockito.mock(DBPDataSourceProvider.class);
+        var descriptor = Mockito.mock(DBPAuthModelDescriptor.class);
+        var model = Mockito.mock(DBAAuthModel.class);
+        Mockito.when(driver.getDataSourceProvider()).thenReturn(provider);
+        Mockito.when(driver.getConnectionURL(Mockito.any())).thenReturn("jdbc:test");
+        Mockito.when(provider.detectConnectionAuthModel(Mockito.eq(driver), Mockito.any())).thenReturn(descriptor);
+        Mockito.when(descriptor.getId()).thenReturn("example");
+        Mockito.when(descriptor.isApplicableTo(driver)).thenReturn(true);
+        Mockito.when(descriptor.getInstance()).thenReturn(model);
+        Mockito.when(model.supportsManualSignIn(Mockito.any())).thenAnswer(call -> {
+            DBPConnectionConfiguration current = call.getArgument(0);
+            return !"interactive".equals(current.getAuthProperty("flow"));
+        });
+        Mockito.when(model.loadCredentials(Mockito.eq(source), Mockito.any())).thenAnswer(call -> {
+            DBPConnectionConfiguration current = call.getArgument(1);
+            var credentials = new TokenCredentials();
+            credentials.setStrategy(current.getAuthProperties().getOrDefault("vendor.setting", "default"));
+            credentials.setIssuer(current.getAuthProperties().getOrDefault("issuer", ""));
+            return credentials;
+        });
+        Mockito.doAnswer(call -> {
+            DBPConnectionConfiguration actual = call.getArgument(1);
+            TokenCredentials credentials = call.getArgument(2);
+            Assertions.assertNotSame(saved, actual);
+            Assertions.assertNull(actual.getRuntimeAttribute("cache"));
+            actual.setAuthProperty("secret", credentials.getToken());
+            actual.setAuthProperty("issuer", credentials.getIssuer());
+            switch (credentials.getToken()) {
+                case "host" -> actual.setHostName("changed");
+                case "port" -> actual.setHostPort("9090");
+                case "database" -> actual.setDatabaseName("changed");
+                case "url" -> actual.setUrl("jdbc:changed");
+                case "server" -> actual.setServerName("changed");
+                case "jdbcAdd" -> actual.setProperty("vendor.extra", "changed");
+                case "jdbcReplace" -> actual.setProperty("vendor.route", "changed");
+                case "jdbcRemove" -> actual.removeProperty("vendor.route");
+                case "flow" -> actual.setAuthProperty("flow", "interactive");
+                case "type" -> actual.setAuthProperty("vendor.setting", "other");
+                case "model" -> actual.setAuthModelId("changed");
+                default -> {
+                    // Ordinary tokens leave the connection settings unchanged.
+                }
+            }
+            return null;
+        }).when(model).provideCredentials(Mockito.eq(source), Mockito.any(), Mockito.any());
+
+        var id = UUID.randomUUID();
+        var input = new DBPAuthInfo.Model("example", Map.of("token", "${literal-token}", "issuer", "custom"));
+        Mockito.doReturn("external").when(source).getRequiredExternalAuth();
+        Assertions.assertThrows(DBException.class, () -> source.connectWithCredentials(monitor, input, id));
+        Mockito.doReturn(null).when(source).getRequiredExternalAuth();
+        Mockito.when(descriptor.isDesktopModel()).thenReturn(true);
+        Assertions.assertThrows(DBException.class, () -> source.connectWithCredentials(monitor, input, id));
+        Mockito.when(descriptor.isDesktopModel()).thenReturn(false);
+        Mockito.verify(model, Mockito.never()).loadCredentials(Mockito.any(), Mockito.any());
+        Assertions.assertThrows(DBException.class, () ->
+            source.connectWithCredentials(monitor, new DBPAuthInfo.Model("other", Map.of("token", "wrong")), id));
+        Assertions.assertThrows(DBException.class, () ->
+            source.connectWithCredentials(monitor, new DBPAuthInfo.Model("example", Map.of("unknown", "wrong")), id));
+        for (String setting : List.of("host", "strategy")) {
+            var tampered = new DBPAuthInfo.Model("example", Map.of("token", "value", "issuer", "custom", setting, "other"));
+            Assertions.assertThrows(DBException.class, () -> source.connectWithCredentials(monitor, tampered, id));
+        }
+        var indirect = new DBPAuthInfo.Model("example", Map.of("token", "change-strategy", "issuer", "custom"));
+        Assertions.assertThrows(DBException.class, () -> source.connectWithCredentials(monitor, indirect, id));
+        Mockito.verify(model, Mockito.never()).provideCredentials(Mockito.any(), Mockito.any(), Mockito.any());
+        for (String setting : List.of(
+            "host", "port", "database", "url", "server", "jdbcAdd", "jdbcReplace", "jdbcRemove", "flow", "type", "model"
+        )) {
+            var switched = new DBPAuthInfo.Model("example", Map.of("token", setting, "issuer", "custom"));
+            Assertions.assertThrows(DBException.class, () -> source.connectWithCredentials(monitor, switched, id), setting);
+        }
+        Assertions.assertNull(saved.getAuthProperty("flow"));
+        Assertions.assertEquals(Map.of("vendor.route", "configured"), saved.getProperties());
+        Mockito.verify(provider, Mockito.never()).openDataSource(Mockito.any(), Mockito.any());
+        var database = Mockito.mock(DBPDataSource.class);
+        Mockito.when(database.getInfo()).thenReturn(Mockito.mock(DBPDataSourceInfo.class));
+        Mockito.when(provider.openDataSource(monitor, source)).thenReturn(database);
+        Mockito.doAnswer(call -> {
+            source.openDataSource(monitor, false);
+            return null;
+        }).when(source).openDataSource(monitor, true);
+        Assertions.assertTrue(source.connectWithCredentials(monitor, input, id));
+        Assertions.assertEquals("${literal-token}", source.getActualConnectionConfiguration().getAuthProperty("secret"));
+        Assertions.assertEquals("custom", source.getActualConnectionConfiguration().getAuthProperty("issuer"));
+        Assertions.assertNull(saved.getAuthProperty("issuer"));
+        Assertions.assertEquals("saved", saved.getAuthProperty("secret"));
+        Assertions.assertEquals("saved", saved.getRuntimeAttribute("cache"));
+        Assertions.assertNull(saved.getRuntimeAttribute(DBAuthUtils.RUNTIME_ATTR_REMOTE_CREDENTIALS));
+        var actual = source.getActualConnectionConfiguration();
+        Assertions.assertEquals(Boolean.TRUE, actual.getRuntimeAttribute(DBAuthUtils.RUNTIME_ATTR_REMOTE_CREDENTIALS));
+        Assertions.assertTrue(source.disconnect(monitor));
+        Assertions.assertSame(saved, source.getActualConnectionConfiguration());
+
+        var noOverride = new DBPAuthInfo.Model("example", Map.of("token", "value", "issuer", ""));
+        Assertions.assertThrows(DBException.class, () -> source.connectWithCredentials(monitor, noOverride, id));
+        saved.setAuthProperty("issuer", "configured");
+        Assertions.assertTrue(source.connectWithCredentials(monitor, noOverride, id));
+        Assertions.assertEquals("configured", source.getActualConnectionConfiguration().getAuthProperty("issuer"));
+        Assertions.assertTrue(source.disconnect(monitor));
+    }
+
+    public static class TokenCredentials implements DBAAuthCredentials {
+        private String token = "";
+        private String issuer = "";
+        private String strategy = "default";
+
+        @NotNull
+        @Property(authMode = true)
+        public String getStrategy() {
+            return strategy;
+        }
+
+        public void setStrategy(@NotNull String strategy) {
+            this.strategy = strategy;
+        }
+
+        @NotNull
+        @Property(required = true)
+        public String getIssuer() {
+            return issuer;
+        }
+
+        public void setIssuer(@NotNull String issuer) {
+            this.issuer = issuer;
+        }
+
+        @NotNull
+        @Property(password = true)
+        public String getToken() {
+            return token;
+        }
+
+        public void setToken(@NotNull String token) {
+            this.token = token;
+            if ("change-strategy".equals(token)) {
+                strategy = "other";
+            }
+        }
+
+        @Override
+        public boolean isComplete() {
+            return !token.isEmpty();
+        }
     }
 
     @Test

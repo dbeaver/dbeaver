@@ -23,23 +23,37 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.auth.AuthProperty;
+import org.jkiss.dbeaver.model.connection.DBPAuthModelDescriptor;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
+import org.jkiss.dbeaver.model.impl.AbstractDescriptor;
+import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
+import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNativeCredentials;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
+import org.jkiss.dbeaver.model.preferences.DBPPropertySource;
 import org.jkiss.dbeaver.model.rm.RMConstants;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.secret.DBSSecretController;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.runtime.properties.ObjectPropertyDescriptor;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 public class DBAuthUtils {
     private static final Log log = Log.getLog(DBAuthUtils.class);
     private static final String RUNTIME_ATTR_PASSWORD_CHANGE_INFO = "dbeaver.password-change.info";
     private static final String externalAuthSuccessHtml;
+
+    /** Only set on the isolated configuration used for remote manual authentication. */
+    public static final String RUNTIME_ATTR_REMOTE_CREDENTIALS = "dbeaver.remote-credentials";
 
     static {
         try (InputStream is = DBAuthUtils.class.getResourceAsStream("external_auth_success.html")) {
@@ -48,6 +62,115 @@ public class DBAuthUtils {
         } catch (Exception e) {
             throw new ExceptionInInitializerError(e);
         }
+    }
+
+    /** Resolve the model usable by a remote form, both when describing it and before opening the connection. */
+    @Nullable
+    public static DBPAuthModelDescriptor getRemoteCredentialsModel(
+        @NotNull DBPDataSourceContainer source,
+        @NotNull DBPConnectionConfiguration configuration
+    ) {
+        var driver = source.getDriver();
+        var descriptor = driver.getDataSourceProvider().detectConnectionAuthModel(driver, configuration);
+        if (descriptor.isDesktopModel() || descriptor.requiresServerApplication() || descriptor.requiresLocalConfiguration()
+            || !descriptor.isApplicableTo(driver) || !CommonUtils.isEmpty(descriptor.getRequiredAuthProviderId())
+            || !CommonUtils.isEmpty(source.getRequiredExternalAuth())) {
+            return null;
+        }
+        return descriptor.getInstance().supportsManualSignIn(configuration) ? descriptor : null;
+    }
+
+    /** Use the same credential metadata to build the remote form and validate its input before invoking setters. */
+    @NotNull
+    public static List<ObjectPropertyDescriptor> getRemoteCredentialFields(
+        @NotNull DBAAuthModel<?> model,
+        @NotNull DBPConnectionConfiguration configuration,
+        @NotNull DBPPropertySource properties
+    ) throws ReflectiveOperationException {
+        var conditions = conditionValues(properties);
+        List<ObjectPropertyDescriptor> fields = new ArrayList<>();
+        for (var field : properties.getProperties()) {
+            if (field instanceof ObjectPropertyDescriptor property
+                && isCredentialInput(property, model, configuration, conditions)) {
+                fields.add(property);
+            }
+        }
+        return fields;
+    }
+
+    /** A required text property can be supplied by the connection without disclosing it in the form. */
+    public static boolean isRemoteCredentialRequired(
+        @NotNull ObjectPropertyDescriptor property,
+        @NotNull DBAAuthCredentials credentials
+    ) throws ReflectiveOperationException {
+        if (property.isPassword()) {
+            return property.isRequired() || !property.isOptional();
+        }
+        if (!property.isRequired() || property.getDataType() != String.class || property.hasListValueProvider()) {
+            return property.isRequired();
+        }
+        return !(property.readValue(credentials, null, false) instanceof String value) || value.isBlank();
+    }
+
+    @NotNull
+    private static Map<String, Object> conditionValues(@NotNull DBPPropertySource properties) throws ReflectiveOperationException {
+        // Web form conditions compare enum names, independent of the localized display value.
+        var values = new HashMap<String, Object>();
+        for (var field : properties.getProperties()) {
+            if (field instanceof ObjectPropertyDescriptor property && !property.isPassword() && !property.isHidden()
+                && !property.isLazy() && !property.isExpensive() && (property.isBoolean() || property.getDataType().isEnum())) {
+                var value = property.readValue(properties.getEditableValue(), null, false);
+                values.put(property.getId(), value instanceof Enum<?> option ? option.name() : value);
+            }
+        }
+        return values;
+    }
+
+    private static boolean isCredentialInput(
+        @NotNull ObjectPropertyDescriptor property,
+        @NotNull DBAAuthModel<?> model,
+        @NotNull DBPConnectionConfiguration configuration,
+        @NotNull Map<String, Object> conditions
+    ) {
+        if (property.isAuthMode() || property.hasFeature("file") || property.isHidden() || property.isDesktop()
+            || property.isNonSecuredProperty() || property.isExpensive() || property.isLazy() || property.getParent() != null) {
+            return false;
+        }
+        var auth = property.getAnnotation(AuthProperty.class);
+        if (auth != null && !auth.unavailableIf().isEmpty() && !isConditionFalse(auth.unavailableIf(), conditions, property)) {
+            return false;
+        }
+        var id = property.getId();
+        if (model instanceof AuthModelDatabaseNative<?> nativeModel) {
+            if (AuthModelDatabaseNativeCredentials.PROP_USER_NAME.equals(id) && !nativeModel.isUserNameApplicable()
+                || AuthModelDatabaseNativeCredentials.PROP_USER_PASSWORD.equals(id)
+                    && !nativeModel.isUserPasswordApplicable(configuration)) {
+                return false;
+            }
+        }
+        return isConditionFalse(property.getHideExpression(), conditions, property)
+            && isConditionFalse(property.getReadOnlyExpression(), conditions, property);
+    }
+
+    // A model can map an innocuous-looking input onto a different connection setting in provideCredentials.
+    public static boolean hasSameRemoteTarget(
+        @NotNull DBPConnectionConfiguration before,
+        @NotNull DBPConnectionConfiguration after
+    ) {
+        return Objects.equals(before.getHostName(), after.getHostName())
+            && Objects.equals(before.getHostPort(), after.getHostPort())
+            && Objects.equals(before.getServerName(), after.getServerName())
+            && Objects.equals(before.getDatabaseName(), after.getDatabaseName())
+            && Objects.equals(before.getUrl(), after.getUrl())
+            && before.getConfigurationType() == after.getConfigurationType()
+            && Objects.equals(before.getAuthModelId(), after.getAuthModelId())
+            && before.getProperties().equals(after.getProperties());
+    }
+
+    private static boolean isConditionFalse(
+        @Nullable String expression, @NotNull Map<String, Object> conditions, @NotNull ObjectPropertyDescriptor property
+    ) {
+        return expression == null || Boolean.FALSE.equals(AbstractDescriptor.evalExpression(expression, conditions, property));
     }
 
     public static boolean canChangeCurrentUserPassword(@NotNull DBPDataSourceContainer dataSourceContainer) {

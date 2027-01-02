@@ -123,6 +123,10 @@ public class AuthModelDatabaseNative<CREDENTIALS extends AuthModelDatabaseNative
         return true;
     }
 
+    public boolean isUserPasswordApplicable(@NotNull DBPConnectionConfiguration configuration) {
+        return isUserPasswordApplicable();
+    }
+
     protected boolean isUserPasswordNeeded(@NotNull DBPDataSourceContainer dataSourceContainer) {
         return true;
     }
