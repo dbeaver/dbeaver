@@ -74,6 +74,8 @@
                         <version>1.0.0-SNAPSHOT</version>
                         <executions>
                             <execution>
+                                <!-- Standalone clean must not load the reactor plugin to discover its phase. -->
+                                <phase>integration-test</phase>
                                 <goals><goal>test</goal></goals>
                             </execution>
                         </executions>
