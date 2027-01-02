@@ -281,4 +281,46 @@ public class OracleAlterTableColumnTest extends DBeaverUnitTest {
 
         Assertions.assertEquals(script, expectedDDL);
     }
+
+    @Test
+    public void declaredLengthUnitIsPartOfTypeName() throws DBException {
+        for (String typeName : new String[] {"CHAR", "VARCHAR2"}) {
+            for (OracleLengthUnit unit : OracleLengthUnit.values()) {
+                OracleTableColumn column = createStringColumn(typeName, unit);
+                Assertions.assertEquals(typeName + "(20 " + unit.name() + ")", column.getFullTypeName());
+            }
+        }
+    }
+
+    @Test
+    public void nationalTypesNeverTakeLengthUnit() throws DBException {
+        for (String typeName : new String[] {"NCHAR", "NVARCHAR2"}) {
+            // Oracle reports CHAR_USED = 'C' for these types but rejects the unit in DDL
+            OracleTableColumn column = createStringColumn(typeName, OracleLengthUnit.CHAR);
+            Assertions.assertEquals(typeName + "(20)", column.getFullTypeName());
+        }
+    }
+
+    @Test
+    public void lengthUnitFollowsTypedTypeName() throws Exception {
+        OracleTableColumn column = createStringColumn("VARCHAR2", OracleLengthUnit.CHAR);
+        // validateTypeName needs a data type cache, which needs a live connection
+        OracleTableColumn spy = Mockito.spy(column);
+        Mockito.doNothing().when(spy).validateTypeName(Mockito.anyString());
+
+        spy.setFullTypeName("varchar2(30 byte)");
+        Assertions.assertEquals(30, spy.getMaxLength());
+        Assertions.assertEquals(OracleLengthUnit.BYTE, spy.getLengthUnit());
+
+        spy.setFullTypeName("VARCHAR2(40)");
+        Assertions.assertEquals(40, spy.getMaxLength());
+        Assertions.assertNull(spy.getLengthUnit());
+    }
+
+    private OracleTableColumn createStringColumn(String typeName, OracleLengthUnit unit) throws DBException {
+        OracleTableColumn column = OracleTestUtils.addColumn(oracleTableBase, "COLUMN4", typeName, 4);
+        column.setMaxLength(20);
+        column.setLengthUnit(unit);
+        return column;
+    }
 }

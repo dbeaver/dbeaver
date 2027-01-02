@@ -530,6 +530,12 @@ public class OracleSQLDialect extends JDBCSQLDialect
 
     @Override
     public String getColumnTypeModifiers(@NotNull DBPDataSource dataSource, @NotNull DBSTypedObject column, @NotNull String typeName, @NotNull DBPDataKind dataKind) {
+        if (column instanceof OracleTableColumn tableColumn && column.getMaxLength() > 0) {
+            OracleLengthUnit lengthUnit = tableColumn.getLengthUnit();
+            if (lengthUnit != null) {
+                return "(" + column.getMaxLength() + " " + lengthUnit.name() + ")";
+            }
+        }
         Integer scale;
         switch (typeName) {
             case OracleConstants.TYPE_NUMBER:
