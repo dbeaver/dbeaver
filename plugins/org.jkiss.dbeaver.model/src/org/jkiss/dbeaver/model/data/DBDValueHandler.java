@@ -111,6 +111,30 @@ public interface DBDValueHandler extends DBDValueRenderer
     ) throws DBCException;
 
     /**
+     * Creates new value from the text a user typed or pasted, written the way {@link #getValueDisplayString} shows it.
+     * Unlike {@link #getValueFromObject}, which also gets strings from drivers and imports,
+     * it may apply display settings such as the timezone.
+     *
+     * @param session execution context
+     * @param type attribute type
+     * @param text text in the display format
+     * @param copy see {@link #getValueFromObject}
+     * @param validateValue see {@link #getValueFromObject}
+     * @return value
+     * @throws org.jkiss.dbeaver.model.exec.DBCException on error
+     */
+    @Nullable
+    default Object getValueFromDisplayText(
+        @NotNull DBCSession session,
+        @NotNull DBSTypedObject type,
+        @Nullable String text,
+        boolean copy,
+        boolean validateValue
+    ) throws DBCException {
+        return getValueFromObject(session, type, text, copy, validateValue);
+    }
+
+    /**
      * Creates new value object.
      * Can be used to create new arrays, structs and other composite objects.
      */

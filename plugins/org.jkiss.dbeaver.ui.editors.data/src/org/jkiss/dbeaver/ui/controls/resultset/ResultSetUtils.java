@@ -96,7 +96,7 @@ public class ResultSetUtils
         Clipboard clipboard = new Clipboard(Display.getCurrent());
         try (DBCSession session = DBUtils.openUtilSession(new VoidProgressMonitor(), attribute, "Copy from clipboard")) {
             String strValue = (String) clipboard.getContents(TextTransfer.getInstance());
-            return attribute.getValueHandler().getValueFromObject(
+            return attribute.getValueHandler().getValueFromDisplayText(
                 session, attribute.getAttribute(), strValue, true, false);
         } finally {
             clipboard.dispose();

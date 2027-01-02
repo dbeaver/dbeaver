@@ -35,6 +35,7 @@ import java.sql.Timestamp;
 import java.text.ParseException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 
 
@@ -85,6 +86,26 @@ public class SQLServerDateTimeOffsetHandler extends JDBCDateTimeValueHandler {
             }
         }
         return super.getValueFromObject(session, type, object, copy, validateValue);
+    }
+
+    @Nullable
+    @Override
+    public Object getValueFromDisplayText(
+        @NotNull DBCSession session,
+        @NotNull DBSTypedObject type,
+        @Nullable String text,
+        boolean copy,
+        boolean validateValue
+    ) throws DBCException {
+        ZonedDateTime value = parseZonedText(session, type, text);
+        if (value == null) {
+            return getValueFromObject(session, type, text, copy, validateValue);
+        }
+        if (value.getOffset().getTotalSeconds() % 60 != 0) {
+            // Old local mean time offsets have seconds, which datetimeoffset does not support
+            return value.toInstant().atOffset(ZoneOffset.UTC);
+        }
+        return value.toOffsetDateTime();
     }
 
     @NotNull

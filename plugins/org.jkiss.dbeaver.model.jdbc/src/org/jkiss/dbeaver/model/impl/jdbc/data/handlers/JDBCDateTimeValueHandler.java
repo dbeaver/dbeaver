@@ -28,10 +28,12 @@ import org.jkiss.dbeaver.model.exec.DBCStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.impl.data.DateTimeCustomValueHandler;
+import org.jkiss.dbeaver.model.impl.data.formatters.DateTimeDataFormatter;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.sql.SQLState;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
+import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -68,6 +70,42 @@ public class JDBCDateTimeValueHandler extends DateTimeCustomValueHandler {
             };
         }
         return value;
+    }
+
+    @Nullable
+    @Override
+    public Object getValueFromDisplayText(
+        @NotNull DBCSession session,
+        @NotNull DBSTypedObject type,
+        @Nullable String text,
+        boolean copy,
+        boolean validateValue
+    ) throws DBCException {
+        ZonedDateTime value = parseZonedText(session, type, text);
+        return getValueFromObject(session, type, value == null ? text : Timestamp.from(value.toInstant()), copy, validateValue);
+    }
+
+    /**
+     * Reads timestamp text in the timezone it is displayed in.
+     *
+     * @return null if the text has to be parsed as any other string
+     */
+    @Nullable
+    protected ZonedDateTime parseZonedText(@NotNull DBCSession session, @NotNull DBSTypedObject type, @Nullable String text) {
+        if (CommonUtils.isEmpty(text) || session.isUseNativeDateTimeFormat()) {
+            return null;
+        }
+        // Dates and times are displayed without conversion
+        String formatterId = getFormatterId(type);
+        if (!DBDDataFormatter.TYPE_NAME_TIMESTAMP.equals(formatterId) && !DBDDataFormatter.TYPE_NAME_TIMESTAMP_TZ.equals(formatterId)) {
+            return null;
+        }
+        try {
+            return getFormatter(type) instanceof DateTimeDataFormatter dateTimeFormatter ? dateTimeFormatter.parseZonedValue(text) : null;
+        } catch (ParseException e) {
+            // Not in the display format, such as infinity or a zero date
+            return null;
+        }
     }
 
     @Override
