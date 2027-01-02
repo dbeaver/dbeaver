@@ -38,6 +38,7 @@ import org.jkiss.dbeaver.model.edit.DBECommandContext;
 import org.jkiss.dbeaver.model.edit.DBEObjectManager;
 import org.jkiss.dbeaver.model.edit.DBEObjectRenamer;
 import org.jkiss.dbeaver.model.meta.IPropertyValueListProvider;
+import org.jkiss.dbeaver.model.meta.PropertyConstraints;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.preferences.DBPPropertyDescriptor;
 import org.jkiss.dbeaver.model.preferences.DBPPropertySource;
@@ -56,6 +57,8 @@ import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.BeanUtils;
 import org.jkiss.utils.CommonUtils;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.List;
 
@@ -188,6 +191,8 @@ public class CustomFormEditor {
                                 }
                             });
                         }
+                    } else if (editControl instanceof Spinner spinner) {
+                        spinner.addModifyListener(e -> updatePropertyValue(prop, String.valueOf(spinner.getSelection())));
                     } else if (editControl instanceof Text text) {
                         text.addModifyListener(e -> updatePropertyValue(prop, text.getText()));
                     } else if (editControl instanceof StyledText text) {
@@ -229,7 +234,18 @@ public class CustomFormEditor {
                 }
             } else {
                 Class<?> dataType = prop.getDataType();
-                if (value instanceof String) {
+                if (value instanceof String strValue && dataType == LocalDateTime.class) {
+                    if (CommonUtils.isEmptyTrimmed(strValue)) {
+                        value = null;
+                    } else {
+                        try {
+                            value = CustomLocalDateTimeCellEditor.parseDateTime(strValue);
+                        } catch (DateTimeParseException e) {
+                            // Not a complete date and time yet: keep the current value while the user is typing
+                            return;
+                        }
+                    }
+                } else if (value instanceof String) {
                     value = GeneralUtils.convertString((String) UIUtils.normalizePropertyValue(value), dataType);
                 }
                 Object oldPropValue = propertySource.getPropertyValue(null, prop.getId());
@@ -316,6 +332,13 @@ public class CustomFormEditor {
             infoComposite.setLayoutData(gd);
             return infoComposite;
 
+        }
+
+        if (propType == LocalDateTime.class) {
+            return createDateTimeEditor(parent, propertyDisplayName, value, readOnly);
+        }
+        if (!readOnly && isSpinnerProperty(property, propType)) {
+            return createSpinnerEditor(parent, propertyDisplayName, value, ((ObjectPropertyDescriptor) property).getConstraints());
         }
 
         if (DBSObject.class.isAssignableFrom(propType) || isLinkProperty(property)
@@ -451,6 +474,82 @@ public class CustomFormEditor {
         }
     }
 
+    /**
+     * Free text date and time (see {@link CustomLocalDateTimeCellEditor#parseDateTime}) with a button
+     * that opens a calendar with time fields.
+     */
+    @NotNull
+    private Text createDateTimeEditor(
+        @NotNull Composite parent,
+        @NotNull String propertyDisplayName,
+        @Nullable Object value,
+        boolean readOnly
+    ) {
+        Label label = UIUtils.createControlLabel(parent, propertyDisplayName);
+        CSSUtils.setWidgetDefaultBackGround(label);
+        Composite panel = UIUtils.createComposite(parent, 2);
+        ((GridLayout) panel.getLayout()).marginWidth = 0;
+        ((GridLayout) panel.getLayout()).marginHeight = 0;
+        panel.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING | GridData.VERTICAL_ALIGN_BEGINNING));
+        Text text = new Text(panel, SWT.BORDER | (readOnly ? SWT.READ_ONLY : SWT.NONE));
+        text.setText(objectValueToString(value));
+        if (!readOnly) {
+            Button button = new Button(panel, SWT.PUSH);
+            button.setImage(DBeaverIcons.getImage(UIIcon.DOTS_BUTTON));
+            button.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
+                LocalDateTime current;
+                try {
+                    current = CommonUtils.isEmptyTrimmed(text.getText()) ? null : CustomLocalDateTimeCellEditor.parseDateTime(text.getText());
+                } catch (DateTimeParseException ex) {
+                    current = null;
+                }
+                LocalDateTime selected = CustomLocalDateTimeCellEditor.selectDateTime(text.getShell(), current);
+                if (selected != null) {
+                    text.setText(CustomLocalDateTimeCellEditor.formatDateTime(selected));
+                }
+            }));
+        }
+        return text;
+    }
+
+    // An integer property with a minimum value is edited with a spinner: arrows plus digits-only input
+    private static boolean isSpinnerProperty(@NotNull DBPPropertyDescriptor property, @NotNull Class<?> propType) {
+        if (!(property instanceof ObjectPropertyDescriptor opd) || !isIntegerType(propType)) {
+            return false;
+        }
+        PropertyConstraints constraints = opd.getConstraints();
+        return constraints != null && constraints.min() != null;
+    }
+
+    private static boolean isIntegerType(@NotNull Class<?> type) {
+        return type == Integer.class || type == Integer.TYPE || type == Long.class || type == Long.TYPE ||
+            type == Short.class || type == Short.TYPE;
+    }
+
+    @NotNull
+    private static Spinner createSpinnerEditor(
+        @NotNull Composite parent,
+        @NotNull String propertyDisplayName,
+        @Nullable Object value,
+        @NotNull PropertyConstraints constraints
+    ) {
+        Label label = UIUtils.createControlLabel(parent, propertyDisplayName);
+        CSSUtils.setWidgetDefaultBackGround(label);
+        int min = constraints.min() == null ? 0 : constraints.min().intValue();
+        int max = constraints.max() == null ? Integer.MAX_VALUE : constraints.max().intValue();
+        Spinner spinner = new Spinner(parent, SWT.BORDER);
+        spinner.setValues(toSpinnerValue(value, min, max), min, max, 0, 1, 10);
+        spinner.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING | GridData.VERTICAL_ALIGN_BEGINNING));
+        return spinner;
+    }
+
+    private static int toSpinnerValue(@Nullable Object value, int min, int max) {
+        if (!(value instanceof Number number)) {
+            return min;
+        }
+        return (int) Math.max(min, Math.min(max, number.longValue()));
+    }
+
     private static boolean isLinkProperty(@NotNull DBPPropertyDescriptor property) {
         return property instanceof ObjectPropertyDescriptor opd &&
             (opd.isLinkPossible() || opd.isHref());
@@ -507,7 +606,16 @@ public class CustomFormEditor {
                 combo.setText(stringValue);
             }
         } else {
-            if (editorControl instanceof Text text) {
+            if (editorControl instanceof Spinner spinner) {
+                int newValue = toSpinnerValue(value, spinner.getMinimum(), spinner.getMaximum());
+                if (spinner.getSelection() != newValue) {
+                    spinner.setSelection(newValue);
+                }
+            } else if (editorControl instanceof Text text) {
+                if (propertyType == LocalDateTime.class && isSameDateTime(text.getText(), value)) {
+                    // Keep the text as typed (e.g. without seconds) while it means the same value
+                    return;
+                }
                 if (!CommonUtils.equalObjects(text.getText(), stringValue)) {
                     text.setText(stringValue);
                 }
@@ -524,7 +632,18 @@ public class CustomFormEditor {
         }
     }
 
+    private static boolean isSameDateTime(@NotNull String text, @Nullable Object value) {
+        try {
+            return value != null && !CommonUtils.isEmptyTrimmed(text) && value.equals(CustomLocalDateTimeCellEditor.parseDateTime(text));
+        } catch (DateTimeParseException e) {
+            return false;
+        }
+    }
+
     private static String objectValueToString(Object value) {
+        if (value instanceof LocalDateTime dateTime) {
+            return CustomLocalDateTimeCellEditor.formatDateTime(dateTime);
+        }
         if (value instanceof DBPQualifiedObject qo) {
             return qo.getFullyQualifiedName(DBPEvaluationContext.UI);
         } if (value instanceof DBPNamedObject namedObject) {

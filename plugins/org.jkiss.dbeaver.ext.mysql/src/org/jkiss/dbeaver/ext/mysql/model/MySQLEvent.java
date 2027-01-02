@@ -21,6 +21,8 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
+import org.jkiss.dbeaver.model.meta.IPropertyValueListProvider;
+import org.jkiss.dbeaver.model.meta.IPropertyValueValidator;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -30,17 +32,35 @@ import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.text.DateFormat;
-import java.text.SimpleDateFormat;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Date;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * MySQLEvent
  */
-public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQualifiedObject {
+public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQualifiedObject, DBPNamedObject2 {
 
     private static final String CAT_DETAILS = "Details";
+
+    public static final String EVENT_TYPE_ONE_TIME = "ONE TIME";
+    public static final String EVENT_TYPE_RECURRING = "RECURRING";
+    private static final String[] EVENT_TYPES = {EVENT_TYPE_ONE_TIME, EVENT_TYPE_RECURRING};
+    // Units of ON SCHEDULE EVERY (https://dev.mysql.com/doc/refman/8.4/en/create-event.html)
+    private static final String[] INTERVAL_FIELDS = {
+        "YEAR", "QUARTER", "MONTH", "DAY", "HOUR", "MINUTE", "WEEK", "SECOND",
+        "YEAR_MONTH", "DAY_HOUR", "DAY_MINUTE", "DAY_SECOND", "HOUR_MINUTE", "HOUR_SECOND", "MINUTE_SECOND"
+    };
+    private static final String DEFAULT_INTERVAL_FIELD = "DAY";
+    private static final String[] COMPLETION_OPTIONS = {"PRESERVE", "NOT PRESERVE"};
+    // Values of INFORMATION_SCHEMA.EVENTS.STATUS; any other value means the event is disabled on a replica
+    static final String STATUS_ENABLED = "ENABLED";
+    static final String STATUS_DISABLED = "DISABLED";
+    private static final Pattern NUMERIC_INTERVAL = Pattern.compile("\\d+");
+    private static final DateTimeFormatter SCHEDULE_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private MySQLCatalog catalog;
     private boolean persisted;
@@ -50,12 +70,12 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
     private String eventBody;
     private String eventDefinition;
     private String eventType;
-    private Date executeAt;
+    private LocalDateTime executeAt;
     private String intervalValue;
     private String intervalField;
     private String sqlMode;
-    private Date starts;
-    private Date ends;
+    private LocalDateTime starts;
+    private LocalDateTime ends;
     private String status;
     private String onCompletion;
     private Date created;
@@ -80,6 +100,8 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
     public MySQLEvent(MySQLCatalog catalog, String name) {
         this.catalog = catalog;
         this.name = name;
+        this.eventType = EVENT_TYPE_ONE_TIME;
+        this.status = STATUS_ENABLED;
 
         this.persisted = false;
     }
@@ -92,12 +114,12 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         this.eventBody = JDBCUtils.safeGetString(dbResult, "EVENT_BODY");
         this.eventDefinition = JDBCUtils.safeGetString(dbResult, "EVENT_DEFINITION");
         this.eventType = JDBCUtils.safeGetString(dbResult, "EVENT_TYPE");
-        this.executeAt = JDBCUtils.safeGetTimestamp(dbResult, "EXECUTE_AT");
+        this.executeAt = toLocalDateTime(JDBCUtils.safeGetTimestamp(dbResult, "EXECUTE_AT"));
         this.intervalValue = JDBCUtils.safeGetString(dbResult, "INTERVAL_VALUE");
         this.intervalField = JDBCUtils.safeGetString(dbResult, "INTERVAL_FIELD");
         this.sqlMode = JDBCUtils.safeGetString(dbResult, "SQL_MODE");
-        this.starts = JDBCUtils.safeGetTimestamp(dbResult, "STARTS");
-        this.ends = JDBCUtils.safeGetTimestamp(dbResult, "ENDS");
+        this.starts = toLocalDateTime(JDBCUtils.safeGetTimestamp(dbResult, "STARTS"));
+        this.ends = toLocalDateTime(JDBCUtils.safeGetTimestamp(dbResult, "ENDS"));
         this.status = JDBCUtils.safeGetString(dbResult, "STATUS");
         this.onCompletion = JDBCUtils.safeGetString(dbResult, "ON_COMPLETION");
         this.created = JDBCUtils.safeGetTimestamp(dbResult, "CREATED");
@@ -112,18 +134,19 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
 
     @NotNull
     @Override
-    @Property(viewable = true, order = 1)
+    @Property(viewable = true, editable = true, order = 1)
     public String getName() {
         return name;
     }
 
-    public void setName(String name) {
+    @Override
+    public void setName(@NotNull String name) {
         this.name = name;
     }
 
     @Nullable
     @Override
-    @Property(viewable = true, length = PropertyLength.MULTILINE, category = CAT_DETAILS, order = 100, updatable = true)
+    @Property(viewable = true, length = PropertyLength.MULTILINE, category = CAT_DETAILS, order = 100, editable = true, updatable = true)
     public String getDescription() {
         return eventComment;
     }
@@ -148,22 +171,69 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         this.persisted = persisted;
     }
 
-    @Property(viewable = true, order = 10)
+    @Nullable
+    private static LocalDateTime toLocalDateTime(@Nullable Timestamp timestamp) {
+        return timestamp == null ? null : timestamp.toLocalDateTime();
+    }
+
+    @Property(viewable = true, editable = true, updatable = true, listProvider = EventTypeListProvider.class, order = 10)
     public String getEventType() {
         return eventType;
     }
 
-    @Property(viewable = true, order = 11)
-    public Date getExecuteAt() {
+    public void setEventType(String eventType) {
+        this.eventType = eventType;
+        if (isRecurring()) {
+            // A recurring event needs an interval: start with "every 1 day"
+            if (CommonUtils.isEmpty(intervalValue)) {
+                intervalValue = "1";
+            }
+            if (CommonUtils.isEmpty(intervalField)) {
+                intervalField = DEFAULT_INTERVAL_FIELD;
+            }
+        }
+    }
+
+    boolean isRecurring() {
+        return EVENT_TYPE_RECURRING.equalsIgnoreCase(eventType);
+    }
+
+    @Property(viewable = true, editable = true, updatable = true, order = 11, visibleIf = OneTimeEventValidator.class)
+    public LocalDateTime getExecuteAt() {
         return executeAt;
     }
 
-    @Property(viewable = true, order = 12, updatable = true)
-    public String getIntervalValue() {
-        return intervalValue;
+    public void setExecuteAt(LocalDateTime executeAt) {
+        this.executeAt = executeAt;
     }
 
-    @Property(viewable = true, order = 13, updatable = true)
+    /**
+     * Number of interval units. A compound interval value (e.g. '1 12' for DAY_HOUR) is not a number:
+     * it is kept as is in the event definition, but shown empty.
+     */
+    @Nullable
+    @Property(viewable = true, editable = true, order = 12, updatable = true, min = 1, visibleIf = RecurringEventValidator.class)
+    public Long getIntervalValue() {
+        String value = intervalValue == null ? null : intervalValue.trim();
+        if (value != null && value.length() > 2 && value.startsWith("'") && value.endsWith("'")) {
+            value = value.substring(1, value.length() - 1).trim();
+        }
+        return value != null && NUMERIC_INTERVAL.matcher(value).matches() ? CommonUtils.toLong(value) : null;
+    }
+
+    public void setIntervalValue(@Nullable Long intervalValue) {
+        this.intervalValue = intervalValue == null ? null : String.valueOf(intervalValue);
+    }
+
+    /**
+     * Sets the interval value as written in ON SCHEDULE EVERY, e.g. '1 12' for a compound DAY_HOUR interval.
+     */
+    void setIntervalExpression(@Nullable String intervalValue) {
+        this.intervalValue = intervalValue;
+    }
+
+    @Property(viewable = true, editable = true, order = 13, updatable = true, listProvider = IntervalFieldListProvider.class,
+        visibleIf = RecurringEventValidator.class)
     public String getIntervalField() {
         return intervalField;
     }
@@ -188,22 +258,39 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         return sqlMode;
     }
 
-    @Property(category = CAT_DETAILS, order = 33)
-    public Date getStarts() {
+    @Property(editable = true, updatable = true, order = 15, visibleIf = RecurringEventValidator.class)
+    public LocalDateTime getStarts() {
         return starts;
     }
 
-    @Property(category = CAT_DETAILS, order = 34)
-    public Date getEnds() {
+    public void setStarts(LocalDateTime starts) {
+        this.starts = starts;
+    }
+
+    @Property(editable = true, updatable = true, order = 16, visibleIf = RecurringEventValidator.class)
+    public LocalDateTime getEnds() {
         return ends;
     }
 
-    @Property(category = DBConstants.CAT_STATISTICS, order = 35, updatable = true)
+    public void setEnds(LocalDateTime ends) {
+        this.ends = ends;
+    }
+
+    @Property(viewable = true, editable = true, updatable = true, order = 17)
+    public boolean isEnabled() {
+        return STATUS_ENABLED.equals(status);
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.status = enabled ? STATUS_ENABLED : STATUS_DISABLED;
+    }
+
+    @Property(category = DBConstants.CAT_STATISTICS, order = 35)
     public String getStatus() {
         return status;
     }
 
-    @Property(category = CAT_DETAILS, order = 36, updatable = true)
+    @Property(order = 18, editable = true, updatable = true, listProvider = CompletionListProvider.class)
     public String getOnCompletion() {
         return onCompletion;
     }
@@ -250,36 +337,70 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         if (eventFullDefinitionText != null) {
             return eventFullDefinitionText;
         }
-        DateFormat dateFormat = new SimpleDateFormat(DBConstants.DEFAULT_TIMESTAMP_FORMAT);
         StringBuilder sql = new StringBuilder();
         sql.append(CommonUtils.getOption(options, OPTION_OBJECT_ALTER) ? "ALTER" : "CREATE");
         sql.append(" EVENT ").append(DBUtils.getQuotedIdentifier(this)).append("\n");
-        if (intervalValue != null && intervalField != null) {
-            sql.append("ON SCHEDULE EVERY ").append(intervalValue).append(" ").append(intervalField).append("\n");
-        } else if (executeAt != null) {
-            sql.append("ON SCHEDULE AT '").append(dateFormat.format(executeAt)).append("'\n");
-        } else {
-            sql.append("ON SCHEDULE AT CURRENT_TIMESTAMP\n");
-        }
-        if (starts != null) {
-            sql.append("STARTS '").append(dateFormat.format(starts)).append("'\n");
-        }
-        if (ends != null) {
-            sql.append("ENDS '").append(dateFormat.format(ends)).append("'\n");
-        }
+        appendSchedule(sql);
         if (!CommonUtils.isEmpty(onCompletion)) {
             sql.append("ON COMPLETION ").append(onCompletion).append("\n");
         }
-        sql.append(
-            "ENABLED".equals(status) ? "ENABLE" :
-                "DISABLED".equals(status) ? "DISABLE" : "DISABLE ON SLAVE"
-        ).append("\n");
+        appendStatus(sql);
 
         if (!CommonUtils.isEmpty(eventComment)) {
             sql.append("COMMENT '").append(SQLUtils.escapeString(getDataSource(), eventComment)).append("'\n");
         }
         sql.append("DO ").append(eventDefinition);
         return sql.toString();
+    }
+
+    /**
+     * ENABLE/DISABLE clause. An event replicated from a source (STATUS SLAVESIDE_DISABLED or REPLICA_SIDE_DISABLED)
+     * keeps DISABLE ON SLAVE, which both MySQL and MariaDB accept.
+     */
+    void appendStatus(@NotNull StringBuilder sql) {
+        if (status == null || STATUS_ENABLED.equals(status)) {
+            sql.append("ENABLE");
+        } else if (STATUS_DISABLED.equals(status)) {
+            sql.append("DISABLE");
+        } else {
+            sql.append("DISABLE ON SLAVE");
+        }
+        sql.append("\n");
+    }
+
+    /**
+     * ON SCHEDULE clause: EVERY with optional STARTS/ENDS for a recurring event, AT for a one-time event.
+     */
+    void appendSchedule(@NotNull StringBuilder sql) {
+        boolean hasInterval = !CommonUtils.isEmpty(intervalValue) && !CommonUtils.isEmpty(intervalField);
+        boolean recurring = eventType == null ? hasInterval : isRecurring();
+        if (recurring && hasInterval) {
+            sql.append("ON SCHEDULE EVERY ").append(formatIntervalValue(intervalValue)).append(" ").append(intervalField).append("\n");
+            if (starts != null) {
+                sql.append("STARTS '").append(SCHEDULE_TIME_FORMAT.format(starts)).append("'\n");
+            }
+            if (ends != null) {
+                sql.append("ENDS '").append(SCHEDULE_TIME_FORMAT.format(ends)).append("'\n");
+            }
+        } else if (executeAt != null) {
+            sql.append("ON SCHEDULE AT '").append(SCHEDULE_TIME_FORMAT.format(executeAt)).append("'\n");
+        } else {
+            sql.append("ON SCHEDULE AT CURRENT_TIMESTAMP\n");
+        }
+    }
+
+    // A compound interval such as DAY_HOUR needs a quoted value, e.g. EVERY '1 12' DAY_HOUR
+    @NotNull
+    private static String formatIntervalValue(@NotNull String value) {
+        String trimmed = value.trim();
+        if (NUMERIC_INTERVAL.matcher(trimmed).matches()) {
+            return trimmed;
+        }
+        if (trimmed.length() >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+            // INFORMATION_SCHEMA.EVENTS returns compound values already quoted, e.g. '1 12'
+            return trimmed;
+        }
+        return "'" + trimmed.replace("'", "''") + "'";
     }
 
     public void setEventDefinition(String eventDefinition) {
@@ -303,9 +424,6 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         this.intervalField = intervalField;
     }
 
-    public void setIntervalValue(String intervalValue) {
-        this.intervalValue = intervalValue;
-    }
 
     public void setStatus(String status) {
         this.status = status;
@@ -325,5 +443,55 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         return DBUtils.getFullQualifiedName(getDataSource(),
                 catalog,
                 this);
+    }
+
+    public static class EventTypeListProvider implements IPropertyValueListProvider<MySQLEvent> {
+        @Override
+        public boolean allowCustomValue() {
+            return false;
+        }
+
+        @Override
+        public Object[] getPossibleValues(MySQLEvent object) {
+            return EVENT_TYPES;
+        }
+    }
+
+    public static class IntervalFieldListProvider implements IPropertyValueListProvider<MySQLEvent> {
+        @Override
+        public boolean allowCustomValue() {
+            return false;
+        }
+
+        @Override
+        public Object[] getPossibleValues(MySQLEvent object) {
+            return INTERVAL_FIELDS;
+        }
+    }
+
+    public static class CompletionListProvider implements IPropertyValueListProvider<MySQLEvent> {
+        @Override
+        public boolean allowCustomValue() {
+            return false;
+        }
+
+        @Override
+        public Object[] getPossibleValues(MySQLEvent object) {
+            return COMPLETION_OPTIONS;
+        }
+    }
+
+    public static class RecurringEventValidator implements IPropertyValueValidator<MySQLEvent, Object> {
+        @Override
+        public boolean isValidValue(@NotNull MySQLEvent object, @Nullable Object value) throws IllegalArgumentException {
+            return object.isRecurring();
+        }
+    }
+
+    public static class OneTimeEventValidator implements IPropertyValueValidator<MySQLEvent, Object> {
+        @Override
+        public boolean isValidValue(@NotNull MySQLEvent object, @Nullable Object value) throws IllegalArgumentException {
+            return !object.isRecurring();
+        }
     }
 }
