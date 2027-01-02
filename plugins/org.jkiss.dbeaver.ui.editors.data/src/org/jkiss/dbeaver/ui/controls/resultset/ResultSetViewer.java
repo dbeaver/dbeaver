@@ -137,6 +137,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -194,6 +195,8 @@ public class ResultSetViewer extends Viewer
     private ResultSetFilterPanel filtersPanel;
     @Nullable
     private FilterSettingsDialog filterSettingsDialog;
+    @Nullable
+    private FilterVisibilityEdits pendingVisibilityEdits;
     private final SashForm viewerSash;
 
     private final VerticalFolder panelSwitchFolder;
@@ -838,20 +841,47 @@ public class ResultSetViewer extends Viewer
         return model.getDataFilter();
     }
 
-    public void setDataFilter(@NotNull final DBDDataFilter dataFilter, boolean refreshData)
-    {
-        //if (!model.getDataFilter().equals(dataFilter))
-        {
-            //model.setDataFilter(dataFilter);
-            if (refreshData) {
-                refreshWithFilter(dataFilter);
-            } else {
-                fireResultSetRefresh();
-                model.setDataFilter(dataFilter);
-                refreshPresentations(true, false, true);
-                updateFiltersText();
-            }
+    public void setDataFilter(@NotNull final DBDDataFilter dataFilter, boolean refreshData) {
+        if (refreshData) {
+            refreshWithFilter(dataFilter);
+        } else {
+            Predicate<DBDAttributeConstraint> explicitVisibility = takeVisibilityEdits(dataFilter);
+            fireResultSetRefresh();
+            model.setDataFilter(dataFilter, explicitVisibility);
+            refreshPresentations(true, false, true);
+            updateFiltersText();
         }
+    }
+
+    private record FilterVisibilityEdits(
+        @NotNull DBDDataFilter filter,
+        @NotNull Predicate<DBDAttributeConstraint> edits
+    ) {
+    }
+
+    void setDataFilter(
+        @NotNull DBDDataFilter dataFilter,
+        boolean refreshData,
+        @NotNull Predicate<DBDAttributeConstraint> explicitVisibility
+    ) {
+        // Keep the public viewer hooks overridable. Only this apply operation carries the dialog edits.
+        FilterVisibilityEdits previous = pendingVisibilityEdits;
+        pendingVisibilityEdits = new FilterVisibilityEdits(dataFilter, explicitVisibility);
+        try {
+            setDataFilter(dataFilter, refreshData);
+        } finally {
+            pendingVisibilityEdits = previous;
+        }
+    }
+
+    @NotNull
+    private Predicate<DBDAttributeConstraint> takeVisibilityEdits(@Nullable DBDDataFilter filter) {
+        FilterVisibilityEdits pending = pendingVisibilityEdits;
+        if (pending == null || pending.filter() != filter) {
+            return constraint -> false;
+        }
+        pendingVisibilityEdits = null;
+        return pending.edits();
     }
 
     @Override
@@ -2646,6 +2676,7 @@ public class ResultSetViewer extends Viewer
             HistoryStateItem item = stateHistory.get(i);
             if (item.dataContainer == dataContainer && item.filter != null && item.filter.equalFilters(dataFilter, false)) {
                 item.filter = dataFilter; // Update data filter - it may contain some orderings
+                item.navigatorVisibility = model.captureNavigatorVisibility();
                 curState = item;
                 historyPosition = i;
                 return;
@@ -2659,6 +2690,7 @@ public class ResultSetViewer extends Viewer
             dataContainer,
             dataFilter,
             curRow == null ? -1 : curRow.getVisualNumber());
+        curState.navigatorVisibility = model.captureNavigatorVisibility();
         stateHistory.add(curState);
         historyPosition = stateHistory.size() - 1;
     }
@@ -4174,6 +4206,7 @@ public class ResultSetViewer extends Viewer
             setNewState(container.getDataContainer(), model.getDataFilter());
         }
         curState.filter = new DBDDataFilter(bindingsModel.getDataFilter());
+        curState.navigatorVisibility = bindingsModel.captureNavigatorVisibility();
         navigateEntity(monitor, newWindow, navigation.getTargetEntity(), navigation.getTargetFilter());
     }
 
@@ -4263,7 +4296,8 @@ public class ResultSetViewer extends Viewer
             segmentSize = (state.rowNumber / segmentSize + 1) * segmentSize;
         }
 
-        runDataPump(state.dataContainer, state.filter, 0, segmentSize, state.rowNumber, true, false, false, null);
+        runDataPump(state.dataContainer, state.filter, 0, segmentSize, state.rowNumber, true, false, false, null,
+            state.navigatorVisibility, constraint -> false);
     }
 
     @Override
@@ -4445,7 +4479,8 @@ public class ResultSetViewer extends Viewer
 
             dataReceiver.setNextSegmentRead(false);
             // Trick - in fact it is not a refresh but "execute" action
-            runDataPump(dataContainer, dataFilter, 0, segmentSize, 0, true, false, false, finalizer);
+            runDataPump(dataContainer, dataFilter, 0, segmentSize, 0, true, false, false, finalizer,
+                null, constraint -> true);
         } else {
             DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_execute_query_title, ResultSetMessages.error_viewer_detached);
         }
@@ -4498,6 +4533,7 @@ public class ResultSetViewer extends Viewer
     }
 
     public void refreshWithFilter(@Nullable DBDDataFilter filter) {
+        Predicate<DBDAttributeConstraint> explicitVisibility = takeVisibilityEdits(filter);
         if (!checkForChanges()) {
             return;
         }
@@ -4519,7 +4555,9 @@ public class ResultSetViewer extends Viewer
                 true,
                 false,
                 true,
-                null);
+                null,
+                null,
+                explicitVisibility);
         }
     }
 
@@ -4787,6 +4825,23 @@ public class ResultSetViewer extends Viewer
         final boolean refresh, // Refresh. Nothing was changed but refresh from server or scroll happened
         @Nullable final Runnable finalizer)
     {
+        return runDataPump(dataContainer, dataFilter, offset, maxRows, focusRow, saveHistory, scroll, refresh,
+            finalizer, null, constraint -> false);
+    }
+
+    private boolean runDataPump(
+        @NotNull final DBSDataContainer dataContainer,
+        @Nullable final DBDDataFilter dataFilter,
+        final int offset,
+        final int maxRows,
+        final int focusRow,
+        final boolean saveHistory,
+        final boolean scroll,
+        final boolean refresh,
+        @Nullable final Runnable finalizer,
+        @Nullable final ResultSetModel.NavigatorVisibilityState historyVisibility,
+        @NotNull final Predicate<DBDAttributeConstraint> explicitVisibility)
+    {
         if (!scroll) {
             fireResultSetRefresh();
         }
@@ -4819,7 +4874,9 @@ public class ResultSetViewer extends Viewer
             focusRow,
             saveHistory,
             scroll,
-            finalizer);
+            finalizer,
+            historyVisibility,
+            explicitVisibility);
         dataPumpJob.setOffset(offset);
         dataPumpJob.setMaxRows(maxRows);
         dataPumpJob.setRefresh(refresh);
@@ -5706,6 +5763,8 @@ public class ResultSetViewer extends Viewer
 
         DBSDataContainer dataContainer;
         DBDDataFilter filter;
+        @Nullable
+        ResultSetModel.NavigatorVisibilityState navigatorVisibility;
         int rowNumber;
 
         HistoryStateItem(DBSDataContainer dataContainer, @Nullable DBDDataFilter filter, int rowNumber) {
@@ -5761,6 +5820,9 @@ public class ResultSetViewer extends Viewer
         private final boolean scroll;
         private final Map<IStatefulControl, Object> presentationState;
         private final Runnable finalizer;
+        @Nullable
+        private final ResultSetModel.NavigatorVisibilityState historyVisibility;
+        private final Predicate<DBDAttributeConstraint> explicitVisibility;
 
         ResultSetDataPumpJob(
             @NotNull DBSDataContainer dataContainer,
@@ -5770,13 +5832,17 @@ public class ResultSetViewer extends Viewer
             int focusRow,
             boolean saveHistory,
             boolean scroll,
-            @Nullable Runnable finalizer)
+            @Nullable Runnable finalizer,
+            @Nullable ResultSetModel.NavigatorVisibilityState historyVisibility,
+            @NotNull Predicate<DBDAttributeConstraint> explicitVisibility)
         {
             super(dataContainer, executionSource, executionContext, progressControl);
             this.focusRow = focusRow;
             this.saveHistory = saveHistory;
             this.scroll = scroll;
             this.finalizer = finalizer;
+            this.historyVisibility = historyVisibility;
+            this.explicitVisibility = explicitVisibility;
             this.presentationState = savePresentationState();
         }
 
@@ -5917,8 +5983,15 @@ public class ResultSetViewer extends Viewer
                 if (!scroll) {
                     final DBDDataFilter dataFilter = executionSource.getDataFilter();
                     if (dataFilter != null) {
-                        boolean visibilityChanged = !model.getDataFilter().equalVisibility(dataFilter);
-                        model.updateDataFilter(dataFilter, true);
+                        DBDDataFilter previousFilter = new DBDDataFilter(model.getDataFilter());
+                        model.updateDataFilter(dataFilter, true,
+                            error == null ? historyVisibility : null,
+                            error == null ? explicitVisibility : constraint -> false);
+                        if (saveHistory && error == null && curState != null) {
+                            // Save the baseline after the final visibility merge, before notifying the UI.
+                            curState.navigatorVisibility = model.captureNavigatorVisibility();
+                        }
+                        boolean visibilityChanged = !previousFilter.equalVisibility(model.getDataFilter());
                         // New data filter may have different columns visibility
                         redrawData(visibilityChanged, false);
                     }

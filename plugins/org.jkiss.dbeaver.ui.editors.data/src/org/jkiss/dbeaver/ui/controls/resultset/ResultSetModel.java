@@ -42,6 +42,7 @@ import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 /**
  * Result set model
@@ -53,6 +54,8 @@ public class ResultSetModel implements DBDResultSetModel {
     // Attributes
     private DBDAttributeBinding[] attributes = new DBDAttributeBinding[0];
     private List<DBDAttributeBinding> visibleAttributes = new ArrayList<>();
+    private final Set<NavigatorAttributeKey> navigatorHiddenAttributes = new HashSet<>();
+    private final Set<NavigatorAttributeKey> navigatorHiddenPreviouslyVisibleAttributes = new HashSet<>();
     private DBDAttributeBinding documentAttribute = null;
     private DBDDataFilter dataFilter;
     private DBSEntity singleSourceEntity;
@@ -320,11 +323,31 @@ public class ResultSetModel implements DBDResultSetModel {
     public void setAttributeVisibility(@NotNull DBDAttributeBinding attribute, boolean visible) {
         DBDAttributeConstraint constraint = dataFilter.getConstraint(attribute);
         if (constraint != null && constraint.isVisible() != visible) {
+            recordManualVisibilityChange(attribute, constraint.isVisible(), visible);
+            setAttributeVisibilityInternal(attribute, visible);
+        }
+    }
+
+    private boolean recordManualVisibilityChange(@NotNull DBDAttributeBinding attribute, boolean previousVisibility, boolean visibility) {
+        if (previousVisibility != visibility &&
+            (attribute.getParentObject() == null || attribute.getParentObject() == documentAttribute))
+        {
+            navigatorHiddenPreviouslyVisibleAttributes.remove(new NavigatorAttributeKey(attribute));
+            return true;
+        }
+        return false;
+    }
+
+    private void setAttributeVisibilityInternal(@NotNull DBDAttributeBinding attribute, boolean visible) {
+        DBDAttributeConstraint constraint = dataFilter.getConstraint(attribute);
+        if (constraint != null && constraint.isVisible() != visible) {
             constraint.setVisible(visible);
             if (attribute.getParentObject() == null || attribute.getParentObject() == documentAttribute) {
                 if (visible) {
-                    final int position = Math.min(constraint.getVisualPosition(), visibleAttributes.size());
-                    visibleAttributes.add(position, attribute);
+                    if (!visibleAttributes.contains(attribute)) {
+                        final int position = Math.min(constraint.getVisualPosition(), visibleAttributes.size());
+                        visibleAttributes.add(position, attribute);
+                    }
                 } else {
                     visibleAttributes.remove(attribute);
                 }
@@ -745,11 +768,16 @@ public class ResultSetModel implements DBDResultSetModel {
         @NotNull DBDAttributeBinding[] newAttributes,
         @Nullable DBCResultSetProperties properties
     ) {
+        DBSDataContainer previousDataContainer = getDataContainer();
         DBCStatement sourceStatement = resultSet.getSourceStatement();
         if (sourceStatement != null) {
             this.executionSource = sourceStatement.getStatementSource();
         } else {
             this.executionSource = null;
+        }
+        if (!Objects.equals(previousDataContainer, getDataContainer())) {
+            navigatorHiddenAttributes.clear();
+            navigatorHiddenPreviouslyVisibleAttributes.clear();
         }
         if (resultSet instanceof DBCResultSetTrace rst) {
             this.trace = rst.getExecutionTrace();
@@ -858,19 +886,169 @@ public class ResultSetModel implements DBDResultSetModel {
         this.resultProperties = null;
         this.attributes = new DBDAttributeBinding[0];
         this.visibleAttributes.clear();
+        this.navigatorHiddenAttributes.clear();
+        this.navigatorHiddenPreviouslyVisibleAttributes.clear();
         this.documentAttribute = null;
         this.singleSourceEntity = null;
     }
 
-    void updateDataFilter() {
-        // Init data filter
-        if (metadataChanged) {
-            this.dataFilter = createDataFilter();
-        } else {
-            DBDDataFilter prevFilter = dataFilter;
-            this.dataFilter = createDataFilter();
-            updateDataFilter(prevFilter, false);
+    // Bindings are recreated on refresh; use metadata positions rather than visual ordering.
+    private record NavigatorAttributeKey(@NotNull String name, int ordinalPosition, @Nullable NavigatorAttributeKey parent) {
+        private NavigatorAttributeKey(@NotNull DBDAttributeBinding attribute) {
+            this(attribute.getName(), attribute.getOrdinalPosition(),
+                attribute.getParentObject() == null ? null : new NavigatorAttributeKey(attribute.getParentObject()));
         }
+    }
+
+    private record ColumnVisibility(boolean visible, boolean navigatorHidden, boolean navigatorOwned) {
+    }
+
+    record NavigatorVisibilityState(
+        @NotNull DBSEntity entity,
+        @NotNull Map<NavigatorAttributeKey, ColumnVisibility> columns
+    ) {
+    }
+
+    @Nullable
+    NavigatorVisibilityState captureNavigatorVisibility() {
+        if (!(getDataContainer() instanceof DBSEntity entity)) {
+            return null;
+        }
+        Map<NavigatorAttributeKey, ColumnVisibility> columns = new HashMap<>();
+        for (DBDAttributeBinding attribute : attributes) {
+            DBDAttributeConstraint constraint = dataFilter.getConstraint(attribute);
+            if (constraint != null) {
+                NavigatorAttributeKey key = new NavigatorAttributeKey(attribute);
+                columns.put(key, new ColumnVisibility(
+                    constraint.isVisible(),
+                    navigatorHiddenAttributes.contains(key),
+                    navigatorHiddenPreviouslyVisibleAttributes.contains(key)));
+            }
+        }
+        return new NavigatorVisibilityState(entity, Map.copyOf(columns));
+    }
+
+    private void restoreNavigatorVisibility(
+        @NotNull NavigatorVisibilityState state,
+        @NotNull Set<NavigatorAttributeKey> manualVisibilityChanges
+    ) {
+        if (!Objects.equals(state.entity(), getDataContainer())) {
+            return;
+        }
+        // Restore the historical baseline before applying any subsequent navigator filter changes.
+        for (DBDAttributeBinding attribute : attributes) {
+            NavigatorAttributeKey key = new NavigatorAttributeKey(attribute);
+            ColumnVisibility visibility = state.columns().get(key);
+            if (visibility == null) {
+                continue;
+            }
+            setAttributeVisibilityInternal(attribute, visibility.visible());
+            if (visibility.navigatorHidden()) {
+                navigatorHiddenAttributes.add(key);
+            } else {
+                navigatorHiddenAttributes.remove(key);
+            }
+            if (visibility.navigatorOwned()) {
+                navigatorHiddenPreviouslyVisibleAttributes.add(key);
+            } else {
+                navigatorHiddenPreviouslyVisibleAttributes.remove(key);
+            }
+            manualVisibilityChanges.remove(key);
+        }
+        visibleAttributes.sort(POSITION_SORTER);
+    }
+
+    @NotNull
+    private Set<NavigatorAttributeKey> getNavigatorHiddenAttributes() {
+        Set<NavigatorAttributeKey> hiddenAttributes = new HashSet<>();
+        DBSObjectFilter columnFilter = getNavigatorColumnFilter();
+
+        if (columnFilter != null) {
+            for (DBDAttributeBinding attribute : attributes) {
+                if (!columnFilter.matches(attribute.getName())) {
+                    hiddenAttributes.add(new NavigatorAttributeKey(attribute));
+                }
+            }
+        }
+
+        return hiddenAttributes;
+    }
+
+    void updateDataFilter() {
+        updateDataFilter(false);
+    }
+
+    private void updateDataFilter(boolean deferNavigatorVisibility) {
+        DBDDataFilter prevFilter = dataFilter;
+        this.dataFilter = createDataFilter();
+
+        if (metadataChanged) {
+            Set<NavigatorAttributeKey> currentNavigatorHiddenAttributes = getNavigatorHiddenAttributes();
+            navigatorHiddenPreviouslyVisibleAttributes.clear();
+
+            for (DBDAttributeBinding attribute : attributes) {
+                NavigatorAttributeKey key = new NavigatorAttributeKey(attribute);
+                if (DBDAttributeConstraint.isVisibleByDefault(attribute) &&
+                    currentNavigatorHiddenAttributes.contains(key))
+                {
+                    navigatorHiddenPreviouslyVisibleAttributes.add(key);
+                }
+            }
+
+            navigatorHiddenAttributes.clear();
+            navigatorHiddenAttributes.addAll(currentNavigatorHiddenAttributes);
+        } else {
+            updateDataFilter(prevFilter, false);
+            if (!deferNavigatorVisibility) {
+                synchronizeNavigatorVisibility(prevFilter, Collections.emptySet());
+            }
+        }
+    }
+
+    private void synchronizeNavigatorVisibility(
+        @NotNull DBDDataFilter previousFilter,
+        @NotNull Set<NavigatorAttributeKey> manualVisibilityChanges
+    ) {
+        Set<NavigatorAttributeKey> currentNavigatorHiddenAttributes = getNavigatorHiddenAttributes();
+
+        if (executionSource != null &&
+            executionSource.getDataContainer() instanceof DBSEntity &&
+            !navigatorHiddenAttributes.equals(currentNavigatorHiddenAttributes))
+        {
+            // Apply only navigator visibility transitions that were not overridden by the incoming filter.
+            for (DBDAttributeBinding attribute : attributes) {
+                if (!DBDAttributeConstraint.isVisibleByDefault(attribute)) {
+                    continue;
+                }
+
+                NavigatorAttributeKey key = new NavigatorAttributeKey(attribute);
+                if (manualVisibilityChanges.contains(key)) {
+                    continue;
+                }
+
+                boolean wasHidden = navigatorHiddenAttributes.contains(key);
+                boolean isHidden = currentNavigatorHiddenAttributes.contains(key);
+
+                if (!wasHidden && isHidden) {
+                    DBDAttributeConstraint previousConstraint = previousFilter.getConstraint(attribute, true);
+                    if (previousConstraint != null && previousConstraint.isVisible()) {
+                        navigatorHiddenPreviouslyVisibleAttributes.add(key);
+                    }
+
+                    setAttributeVisibilityInternal(attribute, false);
+                } else if (wasHidden && !isHidden) {
+                    if (navigatorHiddenPreviouslyVisibleAttributes.remove(key)) {
+                        setAttributeVisibilityInternal(attribute, true);
+                    }
+                }
+            }
+
+            visibleAttributes.sort(POSITION_SORTER);
+        }
+
+        navigatorHiddenPreviouslyVisibleAttributes.retainAll(currentNavigatorHiddenAttributes);
+        navigatorHiddenAttributes.clear();
+        navigatorHiddenAttributes.addAll(currentNavigatorHiddenAttributes);
     }
 
     public void setData(@NotNull DBRProgressMonitor monitor, @NotNull List<Object[]> rows) {
@@ -902,8 +1080,13 @@ public class ResultSetModel implements DBDResultSetModel {
             }
         }
 
+        // Explicit filters are merged after the read. Compare their visibility with the previous
+        // result-set state before applying navigator transitions, not with an already synchronized state.
+        boolean deferNavigatorVisibility =
+            executionSource instanceof ResultSetExecutionSource source && source.getDataFilter() != null;
+
         // Add new data
-        updateDataFilter();
+        updateDataFilter(deferNavigatorVisibility);
 
         if (singleSourceEntity == null) {
             singleSourceEntity = DBExecUtils.detectSingleSourceTable(
@@ -912,7 +1095,7 @@ public class ResultSetModel implements DBDResultSetModel {
 
         updateColorMapping(false);
         appendData(monitor, rows, true);
-        updateDataFilter();
+        updateDataFilter(deferNavigatorVisibility);
 
         this.visibleAttributes.sort(POSITION_SORTER);
 
@@ -1151,6 +1334,28 @@ public class ResultSetModel implements DBDResultSetModel {
      * @return true if visible attributes were changed. Spreadsheet has to be refreshed
      */
     boolean setDataFilter(@NotNull DBDDataFilter dataFilter) {
+        return setDataFilter(dataFilter, constraint -> false);
+    }
+
+    boolean setDataFilter(
+        @NotNull DBDDataFilter dataFilter,
+        @NotNull Predicate<DBDAttributeConstraint> explicitVisibility
+    ) {
+        for (DBDAttributeBinding attribute : attributes) {
+            NavigatorAttributeKey key = new NavigatorAttributeKey(attribute);
+            if (navigatorHiddenPreviouslyVisibleAttributes.contains(key)) {
+                DBDAttributeConstraint previousConstraint = this.dataFilter.getConstraint(attribute, true);
+                DBDAttributeConstraint newConstraint = dataFilter.getConstraint(attribute);
+                if (newConstraint == null) {
+                    newConstraint = dataFilter.getConstraint(attribute, true);
+                }
+                if (newConstraint != null && explicitVisibility.test(newConstraint)) {
+                    navigatorHiddenPreviouslyVisibleAttributes.remove(key);
+                } else if (previousConstraint != null && newConstraint != null) {
+                    recordManualVisibilityChange(attribute, previousConstraint.isVisible(), newConstraint.isVisible());
+                }
+            }
+        }
         this.dataFilter = dataFilter;
         // Check if filter misses some attributes
         List<DBDAttributeConstraint> newConstraints = new ArrayList<>();
@@ -1181,6 +1386,16 @@ public class ResultSetModel implements DBDResultSetModel {
     }
 
     void updateDataFilter(@NotNull DBDDataFilter filter, boolean forceUpdate) {
+        updateDataFilter(filter, forceUpdate, null, constraint -> false);
+    }
+
+    void updateDataFilter(
+        @NotNull DBDDataFilter filter,
+        boolean forceUpdate,
+        @Nullable NavigatorVisibilityState historyVisibility,
+        @NotNull Predicate<DBDAttributeConstraint> explicitVisibility
+    ) {
+        Set<NavigatorAttributeKey> manualVisibilityChanges = forceUpdate ? new HashSet<>() : Collections.emptySet();
         this.visibleAttributes.clear();
         Collections.addAll(this.visibleAttributes, this.attributes);
         List<DBDAttributeConstraint> missingConstraints = new ArrayList<>();
@@ -1217,6 +1432,16 @@ public class ResultSetModel implements DBDResultSetModel {
             }
             filterConstraint.setOrderPosition(constraint.getOrderPosition());
             filterConstraint.setOrderDescending(constraint.isOrderDescending());
+            if (forceUpdate && filterConstraint.getAttribute() instanceof DBDAttributeBinding binding) {
+                NavigatorAttributeKey key = new NavigatorAttributeKey(binding);
+                if (metadataChanged || explicitVisibility.test(constraint)) {
+                    // Explicit visibility is authoritative, even if its value has not changed.
+                    navigatorHiddenPreviouslyVisibleAttributes.remove(key);
+                    manualVisibilityChanges.add(key);
+                } else if (recordManualVisibilityChange(binding, filterConstraint.isVisible(), constraint.isVisible())) {
+                    manualVisibilityChanges.add(key);
+                }
+            }
             filterConstraint.setVisible(constraint.isVisible());
             if (constraint.getVisualPosition() != DBDAttributeConstraint.NULL_VISUAL_POSITION) {
                 filterConstraint.setVisualPosition(constraint.getVisualPosition());
@@ -1240,25 +1465,26 @@ public class ResultSetModel implements DBDResultSetModel {
         if (!missingConstraints.isEmpty()) {
             this.dataFilter.addConstraints(missingConstraints);
         }
-
-        if (filter.getConstraintsCount() != attributes.length) {
-            // Update visibility
-            for (Iterator<DBDAttributeBinding> iter = visibleAttributes.iterator(); iter.hasNext(); ) {
-                final DBDAttributeBinding attr = iter.next();
-                if (filter.getConstraint(attr, true) == null) {
-                    // No constraint for this attribute: use default visibility
-                    if (!DBDAttributeConstraint.isVisibleByDefault(attr)) {
-                        iter.remove();
-                    }
-                }
-            }
-        }
+        // Partial filters may omit attributes; use the merged constraints to determine visibility.
+        visibleAttributes.removeIf(attribute -> {
+            DBDAttributeConstraint constraint = this.dataFilter.getConstraint(attribute);
+            return constraint != null
+                ? !constraint.isVisible()
+                : !DBDAttributeConstraint.isVisibleByDefault(attribute);
+        });
 
         this.visibleAttributes.sort(POSITION_SORTER);
 
         this.dataFilter.setWhere(filter.getWhere());
         this.dataFilter.setOrder(filter.getOrder());
         this.dataFilter.setAnyConstraint(filter.isAnyConstraint());
+
+        if (forceUpdate) {
+            if (historyVisibility != null) {
+                restoreNavigatorVisibility(historyVisibility, manualVisibilityChanges);
+            }
+            synchronizeNavigatorVisibility(this.dataFilter, manualVisibilityChanges);
+        }
 
         updateColorMapping(true);
     }
@@ -1322,23 +1548,27 @@ public class ResultSetModel implements DBDResultSetModel {
         }
     }
 
-    private void fillVisibleAttributes() {
-        this.visibleAttributes.clear();
-
-        boolean entityDataView = executionSource != null && executionSource.getDataContainer() instanceof DBSEntity;
-
-        DBSObjectFilter columnFilter = null;
-        if (entityDataView) {
-            // Detect column filter
-            DBSEntity entity = (DBSEntity) executionSource.getDataContainer();
+    @Nullable
+    private DBSObjectFilter getNavigatorColumnFilter() {
+        if (executionSource != null &&
+            executionSource.getDataContainer() instanceof DBSEntity entity)
+        {
             DBPDataSourceContainer container = entity.getDataSource().getContainer();
             if (container.getPreferenceStore().getBoolean(ResultSetPreferences.RESULT_SET_USE_NAVIGATOR_FILTERS) && attributes.length > 0) {
                 DBSEntityAttribute entityAttribute = attributes[0].getEntityAttribute();
                 if (entityAttribute != null) {
-                    columnFilter = container.getObjectFilter(entityAttribute.getClass(), entity, false);
+                    return container.getObjectFilter(entityAttribute.getClass(), entity, false);
                 }
             }
         }
+        return null;
+    }
+
+    private void fillVisibleAttributes() {
+        this.visibleAttributes.clear();
+
+        boolean entityDataView = executionSource != null && executionSource.getDataContainer() instanceof DBSEntity;
+        DBSObjectFilter columnFilter = getNavigatorColumnFilter();
 
         // Filter pseudo attributes if we query single entity
         for (DBDAttributeBinding binding : this.attributes) {
