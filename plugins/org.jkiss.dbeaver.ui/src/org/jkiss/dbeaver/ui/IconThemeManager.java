@@ -23,6 +23,7 @@ import org.eclipse.e4.ui.model.application.descriptor.basic.MPartDescriptor;
 import org.eclipse.e4.ui.model.application.ui.MUILabel;
 import org.eclipse.e4.ui.model.application.ui.advanced.MPlaceholder;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
+import org.eclipse.e4.ui.model.application.ui.menu.MToolItem;
 import org.eclipse.e4.ui.workbench.IPresentationEngine;
 import org.eclipse.e4.ui.workbench.modeling.EModelService;
 import org.eclipse.jface.action.ActionContributionItem;
@@ -286,6 +287,10 @@ public final class IconThemeManager {
             return refreshed;
         }
         Object model = widget.getData(E4_MODEL_ELEMENT);
+        if (model instanceof MToolItem && trackedImages.containsKey(image)) {
+            // A handler can override the model's default icon. Reapply the theme to the icon on the button.
+            return refreshed;
+        }
         if (model == null && widget instanceof ToolItem) {
             // Eclipse TrimStack stores minimized view models as the item's unnamed data.
             model = widget.getData();
