@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,8 +18,10 @@ package org.jkiss.dbeaver.tools.transfer.stream;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.*;
+import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLQueryContainer;
 import org.jkiss.dbeaver.model.struct.DBSAttributeBase;
 import org.jkiss.utils.CommonUtils;
 
@@ -46,6 +48,15 @@ public class StreamMappingAttribute implements DBPNamedObject, DBPImageProvider 
     @Override
     public String getName() {
         return DBUtils.getObjectFullName(attribute, DBPEvaluationContext.UI);
+    }
+
+    @NotNull
+    public String getDisplayName() {
+        if (DBUtils.getAdapter(SQLQueryContainer.class, container.getSource()) != null) {
+            String label = attribute instanceof DBDAttributeBinding binding ? binding.getLabel() : attribute.getName();
+            return (StreamMappingContainer.getQueryColumnPosition(attribute) + 1) + ". " + label;
+        }
+        return getName();
     }
 
     @NotNull
