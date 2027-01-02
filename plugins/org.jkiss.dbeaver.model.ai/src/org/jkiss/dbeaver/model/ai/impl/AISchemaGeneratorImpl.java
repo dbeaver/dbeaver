@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableForeignKey;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableForeignKeyColumn;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.utils.GeneralUtils;
@@ -214,7 +215,7 @@ public class AISchemaGeneratorImpl implements AISchemaGenerator {
                                 fkScript = null;
                             }
                         } else {
-                            fkScript = describeForeignKey(monitor, refKey);
+                            fkScript = describeForeignKey(monitor, executionContext, options, refKey);
                         }
                         if (!CommonUtils.isEmpty(fkScript)) {
                             DBStructUtils.addDDLLine(ddl, fkScript);
@@ -279,7 +280,7 @@ public class AISchemaGeneratorImpl implements AISchemaGenerator {
         }
 
         if (options.sendForeignKeys()) {
-            describeForeignKeys(monitor, options, table).forEach(joiner::add);
+            describeForeignKeys(monitor, executionContext, options, table).forEach(joiner::add);
         }
 
         ddl.append(joiner);
@@ -353,6 +354,7 @@ public class AISchemaGeneratorImpl implements AISchemaGenerator {
     @NotNull
     private List<String> describeForeignKeys(
         @NotNull DBRProgressMonitor monitor,
+        @Nullable DBCExecutionContext executionContext,
         @NotNull AISchemaGenerationOptions options,
         @NotNull DBSEntity object
     ) throws DBException {
@@ -366,7 +368,7 @@ public class AISchemaGeneratorImpl implements AISchemaGenerator {
             if (!options.includesObject(monitor, association)) {
                 continue;
             }
-            String fkDescription = describeForeignKey(monitor, association);
+            String fkDescription = describeForeignKey(monitor, executionContext, options, association);
             if (!CommonUtils.isEmpty(fkDescription)) {
                 fkDdls.add(fkDescription);
             }
@@ -378,13 +380,13 @@ public class AISchemaGeneratorImpl implements AISchemaGenerator {
     @Nullable
     private String describeForeignKey(
         @NotNull DBRProgressMonitor monitor,
+        @Nullable DBCExecutionContext executionContext,
+        @NotNull AISchemaGenerationOptions options,
         @NotNull DBSEntityAssociation association
     ) throws DBException {
         if (!(association instanceof DBSEntityReferrer referrer)) {
             return null;
         }
-
-        StringBuilder description = new StringBuilder();
 
         DBSEntity refEntity = association.getAssociatedEntity();
         List<? extends DBSEntityAttributeRef> refAttrs = referrer.getAttributeReferences(monitor);
@@ -392,17 +394,27 @@ public class AISchemaGeneratorImpl implements AISchemaGenerator {
             return null;
         }
 
-        String attrs = refAttrs.stream()
-            .map(DBSEntityAttributeRef::getAttribute)
-            .filter(Objects::nonNull)
-            .map(DBPNamedObject::getName)
-            .collect(Collectors.joining(", ", "(", ")"));
+        StringJoiner columns = new StringJoiner(", ", "(", ")");
+        StringJoiner targets = new StringJoiner(", ", "(", ")");
+        boolean completeMapping = true;
+        for (DBSEntityAttributeRef ref : refAttrs) {
+            DBSEntityAttribute column = ref.getAttribute();
+            if (column == null || DBUtils.isHiddenObject(column) || !options.includesObject(monitor, column)) {
+                return null;
+            }
+            columns.add(DBUtils.getQuotedIdentifier(column));
+            DBSEntityAttribute target = ref instanceof DBSTableForeignKeyColumn fk ? fk.getReferencedColumn() : null;
+            if (target == null || DBUtils.isHiddenObject(target) || !options.includesObject(monitor, target)) {
+                completeMapping = false;
+            } else {
+                targets.add(DBUtils.getQuotedIdentifier(target));
+            }
+        }
 
-        description.append("FOREIGN KEY ")
-            .append(attrs)
-            .append(" REFERENCES ").append(refEntity.getName());
-
-        return description.toString();
+        String name = options.useFQN() || requiresFqn(refEntity, executionContext)
+            ? DBUtils.getObjectFullName(refEntity, DBPEvaluationContext.DDL)
+            : refEntity.getName();
+        return "FOREIGN KEY " + columns + " REFERENCES " + name + (completeMapping ? targets.toString() : "");
     }
 
     @NotNull
