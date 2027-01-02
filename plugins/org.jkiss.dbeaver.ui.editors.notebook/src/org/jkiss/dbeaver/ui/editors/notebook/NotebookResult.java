@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -50,12 +50,14 @@ import org.jkiss.dbeaver.model.sql.parser.SQLRuleManager;
 import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
 import org.jkiss.dbeaver.model.sql.parser.SQLSemanticProcessor;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
+import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.controls.resultset.IResultSetContainer;
 import org.jkiss.dbeaver.ui.controls.resultset.IResultSetDecorator;
 import org.jkiss.dbeaver.ui.controls.resultset.QueryResultsDecorator;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetListenerAdapter;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetViewer;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
+import org.jkiss.dbeaver.ui.css.CSSUtils;
 import org.jkiss.dbeaver.ui.editors.notebook.messages.NotebookMessages;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditor;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorParametersProvider;
@@ -369,9 +371,15 @@ final class NotebookResult extends Composite implements IResultSetContainer {
     }
 
     private void setStatus(@NotNull String text, boolean error) {
-        status.setForeground(error ? JFaceColors.getErrorText(getDisplay()) : null);
         status.setText(text.replace("&", "&&").replace('\n', ' ').replace('\r', ' '));
         status.setToolTipText(text);
+        if (error) {
+            status.setForeground(JFaceColors.getErrorText(getDisplay()));
+        } else {
+            // Restore the label's theme immediately, with a readable fallback before CSS is available.
+            status.setForeground(UIStyles.getContrastColor(status.getBackground()));
+            CSSUtils.applyStyles(status);
+        }
     }
 
     @NotNull

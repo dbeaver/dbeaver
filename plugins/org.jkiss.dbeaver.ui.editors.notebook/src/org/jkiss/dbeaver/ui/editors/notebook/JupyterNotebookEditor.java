@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,6 +28,7 @@ import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -36,6 +37,8 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.FileDialog;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.ToolBar;
+import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.ISaveablePart2;
@@ -57,7 +60,6 @@ import org.jkiss.dbeaver.model.navigator.NavigatorResources;
 import org.jkiss.dbeaver.model.runtime.DBRProgressListener;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.UIServiceConnections;
-import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.actions.DataSourcePropertyTester;
@@ -105,7 +107,7 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
             });
         }
     };
-    private Button save;
+    private ToolItem save;
     private boolean dirty;
 
     // Distinguish successive attempts even when both have no waiting SQL cells.
@@ -190,9 +192,12 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
         });
         connection.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
         connection.setToolTipText(NotebookMessages.connection);
-        save = UIUtils.createPushButton(parent, NotebookMessages.save, DBeaverIcons.getImage(UIIcon.SAVE));
+        var toolbar = new ToolBar(parent, SWT.FLAT | SWT.HORIZONTAL);
+        save = UIUtils.createToolItem(
+            toolbar, NotebookMessages.save, UIIcon.SAVE,
+            SelectionListener.widgetSelectedAdapter(event -> getSite().getPage().saveEditor(this, false))
+        );
         save.setEnabled(isDirty());
-        save.addListener(SWT.Selection, event -> getSite().getPage().saveEditor(this, false));
         content = new Composite(parent, SWT.NONE);
         content.setLayout(new FillLayout());
         content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1));

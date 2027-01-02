@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,6 +26,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ui.CompositeBorderPainter;
 import org.jkiss.dbeaver.ui.css.CSSUtils;
 
 import java.util.function.IntConsumer;
@@ -56,10 +57,12 @@ final class NotebookSqlCell extends Composite {
         layout.marginWidth = layout.marginHeight = 0;
         setLayout(layout);
 
-        query = new Composite(this, SWT.BORDER);
+        query = new Composite(this, SWT.NONE);
+        new CompositeBorderPainter(query);
+        stack.marginWidth = stack.marginHeight = 2;
         query.setLayout(stack);
         query.setLayoutData(querySize);
-        preview = new StyledText(query, SWT.MULTI | SWT.READ_ONLY | SWT.H_SCROLL | SWT.V_SCROLL);
+        preview = new StyledText(query, SWT.MULTI | SWT.READ_ONLY | SWT.WRAP | SWT.V_SCROLL);
         preview.setData(CSSUtils.CSS_DISABLED, Boolean.TRUE);
         preview.setFont(JFaceResources.getTextFont());
         // Match JFace TextViewer's 2 px left margin and SourceViewer's 1 px gaps beside the zero-width rulers.
@@ -67,6 +70,11 @@ final class NotebookSqlCell extends Composite {
         preview.setTabs(4);
         preview.setText(cell.source());
         preview.addListener(SWT.MouseVerticalWheel, event -> scroll(preview, event));
+        preview.addListener(SWT.Resize, event -> {
+            if (stack.topControl == preview) {
+                resizeQuery(preview);
+            }
+        });
         stack.topControl = preview;
         querySize.heightHint = editorHeight(preview);
 
@@ -104,7 +112,8 @@ final class NotebookSqlCell extends Composite {
     }
 
     void scroll(@NotNull StyledText text, @NotNull Event event) {
-        if (text.getLineCount() <= MAX_EDITOR_LINES) {
+        var bar = text.getVerticalBar();
+        if (bar.getMaximum() <= bar.getThumb()) {
             event.doit = false;
             notifyListeners(SWT.MouseVerticalWheel, event);
         }
@@ -118,11 +127,14 @@ final class NotebookSqlCell extends Composite {
         }
     }
 
-    private static int editorHeight(@NotNull StyledText text) {
-        int lines = Math.min(text.getLineCount(), MAX_EDITOR_LINES);
-        // Cocoa's computeTrim includes the horizontal scrollbar even when it overlays the text.
-        int trim = (text.getScrollbarsMode() & SWT.SCROLLBAR_OVERLAY) == 0 ? text.computeTrim(0, 0, 0, 0).height : 0;
-        return text.getLineHeight() * lines + trim + 4;
+    private int editorHeight(@NotNull StyledText text) {
+        int lines = text.getLineCount();
+        int height = Math.min(lines, MAX_EDITOR_LINES) * text.getLineHeight();
+        if (lines < MAX_EDITOR_LINES && text.getClientArea().width > 0) {
+            // Line pixels include soft wraps and are relative to the current scroll position.
+            height = Math.min(text.getLinePixel(lines) - text.getLinePixel(0), MAX_EDITOR_LINES * text.getLineHeight());
+        }
+        return height + text.getTopMargin() + text.getBottomMargin() + 2 * stack.marginHeight;
     }
 
     private void resizeCell() {
