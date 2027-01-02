@@ -162,6 +162,44 @@ public class AIChatSession {
         return backend.storage();
     }
 
+    public boolean canUseNotebook(@NotNull AIChatConversation conversation) {
+        return !conversation.isTemporary() && !conversation.isRemoved() && !conversation.getMessages().isEmpty()
+            && getStorage().supportsConversationNotebooks();
+    }
+
+    @Nullable
+    public String readNotebook(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull AIChatConversation conversation
+    ) throws DBException {
+        ChatBackend currentBackend = backend;
+        String sessionId = currentBackend.sessionIdProvider().getSessionId(monitor);
+        synchronized (conversation.getPersistenceLock()) {
+            checkNotebookAccess(conversation);
+            return currentBackend.storage().readConversationNotebook(sessionId, conversation.getId().toString()).content();
+        }
+    }
+
+    public void saveNotebook(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull AIChatConversation conversation,
+        @NotNull String content
+    ) throws DBException {
+        ChatBackend currentBackend = backend;
+        String sessionId = currentBackend.sessionIdProvider().getSessionId(monitor);
+        synchronized (conversation.getPersistenceLock()) {
+            checkNotebookAccess(conversation);
+            currentBackend.storage().saveConversationNotebook(
+                sessionId, conversation.getId().toString(), new AIChatStorage.ConversationNotebook(content));
+        }
+    }
+
+    private void checkNotebookAccess(@NotNull AIChatConversation conversation) throws DBException {
+        if (getConversation(conversation.getId()) != conversation || !canUseNotebook(conversation)) {
+            throw new DBException("Conversation notebook is unavailable");
+        }
+    }
+
     @Nullable
     public AIDatabaseContext createDatabaseContext(
         @NotNull DBRProgressMonitor monitor,

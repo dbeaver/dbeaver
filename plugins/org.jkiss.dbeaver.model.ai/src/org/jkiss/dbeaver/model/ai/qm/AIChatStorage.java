@@ -34,6 +34,29 @@ import java.util.UUID;
  */
 public interface AIChatStorage {
 
+    record ConversationNotebook(@Nullable String content) {
+    }
+
+    default boolean supportsConversationNotebooks() {
+        return false;
+    }
+
+    @NotNull
+    default ConversationNotebook readConversationNotebook(
+        @NotNull String sessionId,
+        @NotNull String conversationId
+    ) throws DBException {
+        throw new DBException("Conversation notebooks are not supported");
+    }
+
+    default void saveConversationNotebook(
+        @NotNull String sessionId,
+        @NotNull String conversationId,
+        @NotNull ConversationNotebook notebook
+    ) throws DBException {
+        throw new DBException("Conversation notebooks are not supported");
+    }
+
     @NotNull
     List<QMAIConversationHistory> findConversations(@NotNull String sessionId) throws DBException;
 
