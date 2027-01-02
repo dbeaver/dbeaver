@@ -86,8 +86,11 @@ public class FilterSerializer<T extends DataSourceDescriptor> {
         @NotNull T dataSource,
         boolean serialiseCustomUserFilters
     ) throws IOException {
-        Collection<FilterMapping> filterMappings = dataSource.getObjectFilters();
-        if (!CommonUtils.isEmpty(filterMappings)) {
+        Collection<FilterMapping> filterMappings = serialiseCustomUserFilters
+            ? dataSource.getUserFilters()
+            : dataSource.getConnectionFilters();
+        // Personal settings are a standalone JSON array, even after the last filter is removed.
+        if (serialiseCustomUserFilters || !CommonUtils.isEmpty(filterMappings)) {
             if (arrayName != null) {
                 json.name(arrayName);
             }

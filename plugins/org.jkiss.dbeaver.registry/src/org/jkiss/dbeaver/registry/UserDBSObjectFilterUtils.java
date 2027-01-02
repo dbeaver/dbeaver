@@ -40,12 +40,7 @@ public final class UserDBSObjectFilterUtils {
     private static final FilterSerializer<DataSourceDescriptor> filterSerializer = new FilterSerializer<>();
 
     public static boolean hasUserFilters(@NotNull DBPDataSourceContainer dataSource) {
-        DBPObjectSettingsProvider settingsProvider = DBUtils.getAdapter(DBPObjectSettingsProvider.class, dataSource.getProject());
-        if (settingsProvider == null) {
-            return false;
-        }
-        Map<String, String> settings = settingsProvider.getObjectSettings(SMObjectType.datasource, dataSource.getId());
-        return settings != null && settings.containsKey(USER_FILTER_KEY);
+        return dataSource instanceof DataSourceDescriptor descriptor && !descriptor.getUserFilters().isEmpty();
     }
 
     public static void clearUserObjectFilters(@NotNull DBPDataSourceContainer dataSource) throws DBException {
@@ -62,7 +57,14 @@ public final class UserDBSObjectFilterUtils {
 
     public static void updateUserObjectFilters(@NotNull DBPDataSourceContainer dataSource) throws DBException {
         DBPObjectSettingsProvider settingsProvider = DBUtils.getAdapter(DBPObjectSettingsProvider.class, dataSource.getProject());
-        if (settingsProvider == null || !(dataSource instanceof DataSourceDescriptor dataSourceDescriptor)) {
+        if (!(dataSource instanceof DataSourceDescriptor dataSourceDescriptor)) {
+            return;
+        }
+        if (settingsProvider == null) {
+            throw new DBException("Personal settings are not available for data source '" + dataSource.getId() + "'");
+        }
+        if (!hasUserFilters(dataSource)) {
+            clearUserObjectFilters(dataSource);
             return;
         }
         try {
@@ -71,10 +73,9 @@ public final class UserDBSObjectFilterUtils {
                 dataSource.getId(),
                 Map.of(USER_FILTER_KEY, filterSerializer.serializeCustomUserFilters(dataSourceDescriptor))
             );
-        } catch (IOException logged) {
-            log.warn("Error while serializing filter object settings", logged);
+        } catch (IOException e) {
+            throw new DBException("Error while serializing filter object settings", e);
         }
-
     }
 
     public static void setUserObjectFilters(@NotNull DataSourceDescriptor dataSourceDescriptor, @NotNull Map<String, String> userSettings) {
