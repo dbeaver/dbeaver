@@ -470,6 +470,10 @@ public class ResultSetMessages extends NLS {
     public static String pref_page_database_resultsets_label_use_sql_tip;
     public static String pref_page_database_resultsets_label_order_mode;
     public static String pref_page_database_resultsets_label_order_mode_tip;
+    public static String pref_page_database_resultsets_label_initial_focus;
+    public static String pref_page_database_resultsets_label_initial_focus_tip;
+    public static String pref_page_database_resultsets_initial_focus_grid;
+    public static String pref_page_database_resultsets_initial_focus_filter;
     public static String pref_page_database_resultsets_label_order_policy;
     public static String pref_page_database_resultsets_label_order_policy_tip;
     public static String pref_page_database_resultsets_label_fetch_size;

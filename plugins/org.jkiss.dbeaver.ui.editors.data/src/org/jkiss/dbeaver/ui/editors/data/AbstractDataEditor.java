@@ -67,6 +67,7 @@ public abstract class AbstractDataEditor<OBJECT_TYPE extends DBSObject> extends 
     private Composite parent;
     private DBPProject project;
     private IContextActivation rscContext;
+    private boolean initialFocusPending = true;
 
     @Override
     public void createPartControl(Composite parent)
@@ -103,6 +104,8 @@ public abstract class AbstractDataEditor<OBJECT_TYPE extends DBSObject> extends 
             PlatformUI.getWorkbench().getService(IContextService.class).deactivateContext(rscContext);
             rscContext = null;
         }
+        // The initial focus applies only to the first opening of the editor
+        initialFocusPending = false;
         super.deactivatePart();
     }
 
@@ -210,11 +213,21 @@ public abstract class AbstractDataEditor<OBJECT_TYPE extends DBSObject> extends 
     public void setFocus()
     {
         createResultSetView();
+        if (resultSetView != null && initialFocusPending && isFilterInitialFocus() && resultSetView.focusFilterPanel()) {
+            refreshActions();
+            return;
+        }
         if (resultSetView != null && !resultSetView.getActivePresentation().getControl().isDisposed()) {
             resultSetView.getActivePresentation().getControl().setFocus();
         }
 
         refreshActions();
+    }
+
+    private static boolean isFilterInitialFocus() {
+        return ResultSetInitialFocus.fromString(
+            DBWorkbench.getPlatform().getPreferenceStore().getString(ResultSetPreferences.RESULT_SET_INITIAL_FOCUS)
+        ) == ResultSetInitialFocus.FILTER;
     }
 
     private void refreshActions() {
