@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ui.dialogs;
 
+import org.eclipse.jface.preference.IPreferenceNode;
 import org.eclipse.jface.preference.PreferenceManager;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Shell;
@@ -53,10 +54,21 @@ public class WizardDialogModeless extends WorkbenchPreferenceDialog {
     }
 
     public static void showPage(@Nullable Shell parentShell, @Nullable String pageId) throws DBException {
+        showPage(parentShell, pageId, null);
+    }
+
+    /** Restrict the preference tree to the given root and its descendants, or show all pages if the root is null. */
+    public static void showPage(
+        @Nullable Shell parentShell,
+        @Nullable String pageId,
+        @Nullable String rootPageId
+    ) throws DBException {
+        var pageFilter = rootPageId == null ? null : createPageFilter(rootPageId);
         var dialog = openDialog;
-        if (dialog == null) {
+        boolean newDialog = dialog == null;
+        if (newDialog) {
             dialog = new WizardDialogModeless(parentShell, pageId);
-            dialog.open();
+            dialog.create();
         } else {
             // Preference links may have restricted the shared dialog to a subset of pages.
             // showOnly requires non-null page IDs; remove only page restrictions, keeping capability and search filters.
@@ -71,8 +83,29 @@ public class WizardDialogModeless extends WorkbenchPreferenceDialog {
                 }
                 dialog.setCurrentPageId(pageId);
             }
+        }
+        if (pageFilter != null) {
+            dialog.getTreeViewer().addFilter(pageFilter);
+        }
+        if (newDialog) {
+            dialog.open();
+        } else {
             dialog.getShell().forceActive();
         }
+    }
+
+    @NotNull
+    private static PreferenceNodeFilter createPageFilter(@NotNull String rootPageId) throws DBException {
+        IPreferenceNode root = PlatformUI.getWorkbench().getPreferenceManager().find(rootPageId);
+        if (root == null || WorkbenchActivityHelper.filterItem(root)) {
+            throw new DBException("Preference page not found: " + rootPageId);
+        }
+        // PreferenceNodeFilter includes ancestors of matching pages, but not their children.
+        PreferenceManager subtree = new PreferenceManager();
+        subtree.addToRoot(root);
+        return new PreferenceNodeFilter(subtree.getElements(PreferenceManager.PRE_ORDER).stream()
+            .map(IPreferenceNode::getId)
+            .toArray(String[]::new));
     }
 
     @Override

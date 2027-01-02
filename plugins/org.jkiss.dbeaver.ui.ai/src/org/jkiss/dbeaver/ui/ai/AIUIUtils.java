@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2027 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.controls.AIPermissionsDialog;
 import org.jkiss.dbeaver.ui.ai.internal.AIUIMessages;
 import org.jkiss.dbeaver.ui.ai.preferences.AIPreferencePageEngines;
+import org.jkiss.dbeaver.ui.ai.preferences.AIPreferencePageMain;
 import org.jkiss.dbeaver.ui.dialogs.WizardDialogModeless;
 
 
@@ -79,7 +80,7 @@ public class AIUIUtils {
             return;
         }
         try {
-            WizardDialogModeless.showPage(shell, pageId);
+            WizardDialogModeless.showPage(shell, pageId, AIPreferencePageMain.PAGE_ID);
         } catch (DBException e) {
             DBWorkbench.getPlatformUI().showError(AIUIMessages.ai_engines_page_group_settings, null, e);
         }
