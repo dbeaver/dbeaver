@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.ext.sqlite.SQLiteExtensionLoading;
 import org.jkiss.dbeaver.ext.sqlite.SQLiteExtensionLoadingException;
 import org.jkiss.dbeaver.ext.sqlite.SQLiteExtensionPermissionStore;
 import org.jkiss.dbeaver.ext.sqlite.SQLiteExtensionSettings;
+import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
@@ -113,7 +114,7 @@ public class SQLiteDataSource extends GenericDataSource {
         SQLiteAffinity affinity;
         if (typeName.startsWith(SQLConstants.DATA_TYPE_INT)) {
             affinity = SQLiteAffinity.INTEGER;
-        } else if (typeName.contains("CHAR") || typeName.contains("CLOB") || typeName.contains("TEXT") || typeName.startsWith("DATE") || typeName.startsWith("TIME")) {
+        } else if (typeName.contains("CHAR") || typeName.contains("CLOB") || typeName.contains("TEXT") || isDateTimeTypeName(typeName)) {
             affinity = SQLiteAffinity.TEXT;
         } else if (typeName.contains("BLOB") || typeName.contains("GUID")) {
             affinity = SQLiteAffinity.BLOB;
@@ -126,6 +127,20 @@ public class SQLiteDataSource extends GenericDataSource {
             affinity = defaultAffinity();
         }
         return super.getLocalDataType(affinity.name());
+    }
+
+    @NotNull
+    @Override
+    public DBPDataKind resolveDataKind(@NotNull String typeName, int valueType) {
+        if (isDateTimeTypeName(typeName.toUpperCase(Locale.ENGLISH))) {
+            // DATE/TIME types have TEXT affinity in SQLite, but keep their temporal semantics for UI and formatting
+            return DBPDataKind.DATETIME;
+        }
+        return super.resolveDataKind(typeName, valueType);
+    }
+
+    private static boolean isDateTimeTypeName(@NotNull String upperTypeName) {
+        return upperTypeName.startsWith("DATE") || upperTypeName.startsWith("TIME");
     }
 
     private static SQLiteAffinity defaultAffinity() {
